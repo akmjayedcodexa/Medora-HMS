@@ -98,6 +98,9 @@ describe('Request validation schemas', () => {
     expect(createDoctorSchema.safeParse({ fullName: 'X Y', licenseNumber: '!!', departmentId: 1, specialization: 'A', qualifications: 'B', phone: '12345678', joinedDate: '2024-01-15' }).success).toBe(false);
 
     expect(createAdmissionSchema.safeParse({ patientId: 1, cabinId: 1, doctorId: 1, admissionReason: 'Observation' }).success).toBe(true);
+    // Optional fields sent as null by API clients are normalised to undefined.
+    expect(createAdmissionSchema.safeParse({ patientId: 1, cabinId: 1, doctorId: 1, admissionReason: 'Observation', expectedDischargeDate: null, notes: null }).success).toBe(true);
+    expect(createDoctorSchema.safeParse({ fullName: 'Dr. Nullable Email', licenseNumber: 'LIC-NULL-1', departmentId: 1, specialization: 'Cardiology', qualifications: 'MBBS', email: null, phone: '+86 25 5550 9998', joinedDate: '2024-01-15' }).success).toBe(true);
     expect(createAdmissionSchema.safeParse({ patientId: 1, cabinId: 1, doctorId: 1, admissionReason: 'Observation', expectedDischargeDate: '2026-13-40' }).success).toBe(false);
   });
 

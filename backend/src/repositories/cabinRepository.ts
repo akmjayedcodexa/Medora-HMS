@@ -14,6 +14,9 @@ export interface CabinRow extends RowDataPacket {
   status: CabinStatus;
   notes: string | null;
   admissionCount: number;
+  activeAdmissionCode: string | null;
+  occupantName: string | null;
+  occupiedSince: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -21,6 +24,9 @@ export interface CabinRow extends RowDataPacket {
 const CABIN_COLUMNS = `
   c.id, c.cabin_number AS cabinNumber, c.floor, c.cabin_type AS cabinType, c.daily_rate AS dailyRate,
   c.status, c.notes, (SELECT COUNT(*) FROM admissions a WHERE a.cabin_id = c.id) AS admissionCount,
+  (SELECT a.admission_code FROM admissions a WHERE a.cabin_id = c.id AND a.status = 'admitted' LIMIT 1) AS activeAdmissionCode,
+  (SELECT p.full_name FROM admissions a INNER JOIN patients p ON p.id = a.patient_id WHERE a.cabin_id = c.id AND a.status = 'admitted' LIMIT 1) AS occupantName,
+  (SELECT a.admitted_at FROM admissions a WHERE a.cabin_id = c.id AND a.status = 'admitted' LIMIT 1) AS occupiedSince,
   c.created_at AS createdAt, c.updated_at AS updatedAt
 `;
 
@@ -130,7 +136,8 @@ export async function findCabinForUpdate(id: number, db: DbConnection): Promise<
   const rows = await queryRows<CabinRow>(
     db,
     `SELECT c.id, c.cabin_number AS cabinNumber, c.floor, c.cabin_type AS cabinType, c.daily_rate AS dailyRate,
-            c.status, c.notes, 0 AS admissionCount, c.created_at AS createdAt, c.updated_at AS updatedAt
+            c.status, c.notes, 0 AS admissionCount, NULL AS activeAdmissionCode, NULL AS occupantName,
+            NULL AS occupiedSince, c.created_at AS createdAt, c.updated_at AS updatedAt
      FROM cabins c WHERE c.id = ? LIMIT 1 FOR UPDATE`,
     [id],
   );

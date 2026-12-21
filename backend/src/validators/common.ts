@@ -3,8 +3,9 @@ import { isValidDateString, TIME_PATTERN } from '../utils/schedule';
 import { isValidMoney, normalizeMoney } from '../utils/money';
 import { isStrongPassword, PASSWORD_POLICY_MESSAGE } from '../utils/password';
 
-/** Treat empty query-string values and empty optional inputs as undefined. */
+/** Treat null, undefined and blank optional inputs as undefined. */
 export const emptyToUndefined = (value: unknown): unknown => {
+  if (value === null || value === undefined) return undefined;
   if (typeof value === 'string' && value.trim() === '') return undefined;
   return value;
 };
