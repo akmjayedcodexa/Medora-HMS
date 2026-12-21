@@ -2,5 +2,2233 @@ openapi: 3.0.3
 info:
   title: Medora HMS API
   version: 1.0.0
-  description: Placeholder — replaced with the full specification.
-paths: {}
+  description: |
+    RESTful JSON API for **Medora HMS** — Hospital Administration and Operations Management.
+
+    ### Authentication
+    * Call `POST /api/auth/login` to receive a short-lived **access token** (15 minutes by default) and an HttpOnly, SameSite=Strict **refresh cookie** (`medora_refresh`, scoped to `/api/auth`).
+    * Send the access token as `Authorization: Bearer <token>` on protected endpoints.
+    * Access tokens are stored in frontend memory only; refresh tokens are never exposed to JavaScript.
+    * Logout, password changes, account blocking and token rotation revoke tokens server-side in `revoked_tokens` / `token_version`.
+    * Cookie-authenticated endpoints (`/api/auth/refresh`, `/api/auth/logout`) require the custom header `X-Requested-With: medora-web`.
+
+    ### Roles
+    * `staff` — clinical and operational modules (doctors, patients, appointments, cabins, admissions, operations, billing).
+    * `admin` — all staff capabilities plus user approvals, blocking/unblocking, account management and audit logs.
+
+    ### Response envelope
+    Success: `{ "success": true, "data": ..., "meta": ... }`. Errors: `{ "success": false, "error": { "code": "...", "message": "...", "details": [...] } }`.
+  contact:
+    name: Medora HMS Project Team
+servers:
+  - url: http://localhost:4000
+    description: Local development server
+tags:
+  - name: Health
+    description: Service liveness
+  - name: Auth
+    description: Registration, login, refresh, logout and current account
+  - name: Profile
+    description: Signed-in user's own profile and password
+  - name: Dashboard
+    description: Live operational metrics, charts and activity feed
+  - name: Notifications
+    description: Real system notifications for the signed-in user
+  - name: Search
+    description: Global quick search across core records
+  - name: Users
+    description: Administrator account approval and management
+  - name: Departments
+    description: Clinical department CRUD
+  - name: Doctors
+    description: Doctor CRUD, availability and archiving
+  - name: Patients
+    description: Patient registration, records and archive
+  - name: Appointments
+    description: Outpatient booking, calendar data, rescheduling and statuses
+  - name: Cabins
+    description: Cabin CRUD, maintenance status and occupancy summary
+  - name: Admissions
+    description: Inpatient admission and discharge workflows
+  - name: Operations
+    description: Surgical operation scheduling and lifecycle
+  - name: Invoices
+    description: Billing, itemised charges, payments and payment history
+  - name: Activity Logs
+    description: Administrator-only audit trail
+
+security:
+  - bearerAuth: []
+
+paths:
+  /api/health:
+    get:
+      tags: [Health]
+      summary: Service health check
+      security: []
+      responses:
+        '200':
+          description: API process is running
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean, example: true }
+                  data:
+                    type: object
+                    properties:
+                      status: { type: string, example: ok }
+                      service: { type: string, example: Medora HMS API }
+                      timestamp: { type: string, format: date-time }
+
+  /api/auth/register:
+    post:
+      tags: [Auth]
+      summary: Register a hospital staff account
+      description: Public registration always creates a `staff` account with status `pending`. An administrator must approve it before the user can sign in. Unknown fields (such as `role`) are rejected.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterRequest' }
+      responses:
+        '201':
+          description: Registration submitted, awaiting administrator approval
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean, example: true }
+                  data:
+                    type: object
+                    properties:
+                      id: { type: integer, example: 7 }
+                      fullName: { type: string, example: Priya Raman }
+                      email: { type: string, format: email }
+                      status: { type: string, example: pending }
+        '409':
+          description: Email already registered
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /api/auth/login:
+    post:
+      tags: [Auth]
+      summary: Sign in and start a session
+      description: Returns a short-lived access token and sets the HttpOnly refresh cookie. Failed attempts are rate limited per IP (10 per 15 minutes).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200':
+          description: Authenticated session
+          headers:
+            Set-Cookie:
+              description: HttpOnly SameSite=Strict refresh cookie scoped to /api/auth
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthResponse' }
+        '401':
+          description: Invalid email or password
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example:
+                success: false
+                error: { code: INVALID_CREDENTIALS, message: Invalid email address or password. }
+        '403':
+          description: Account pending, rejected or blocked (`ACCOUNT_PENDING`, `ACCOUNT_REJECTED`, `ACCOUNT_BLOCKED`)
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /api/auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Rotate refresh token and obtain a new access token
+      description: 'Requires the `medora_refresh` cookie and the `X-Requested-With: medora-web` header. The previous refresh token is revoked on success.'
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/TrustedClientHeader'
+      responses:
+        '200':
+          description: New access token issued and refresh cookie rotated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthResponse' }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: CSRF/client verification failed or account blocked
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+
+  /api/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Revoke current tokens and clear the refresh cookie
+      description: 'Idempotent. Revokes the presented access token (if valid) and refresh cookie (if valid) server-side and writes an audit entry. Requires `X-Requested-With: medora-web`.'
+      security:
+        - bearerAuth: []
+        - {}
+      parameters:
+        - $ref: '#/components/parameters/TrustedClientHeader'
+      responses:
+        '204':
+          description: Signed out; refresh cookie cleared
+        '403':
+          description: Client verification header missing
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+
+  /api/auth/me:
+    get:
+      tags: [Auth]
+      summary: Get the currently authenticated account
+      responses:
+        '200':
+          description: Current account
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserResponse' }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/profile:
+    get:
+      tags: [Profile]
+      summary: Get own profile
+      responses:
+        '200':
+          description: Own account details
+          content: { application/json: { schema: { $ref: '#/components/schemas/UserResponse' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    put:
+      tags: [Profile]
+      summary: Update own name and email
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProfileUpdateRequest' }
+      responses:
+        '200':
+          description: Updated profile
+          content: { application/json: { schema: { $ref: '#/components/schemas/UserResponse' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /api/profile/password:
+    patch:
+      tags: [Profile]
+      summary: Change own password
+      description: Requires the current password. On success every session is invalidated (`token_version` increments), the refresh cookie is cleared and the user must sign in again.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PasswordChangeRequest' }
+      responses:
+        '200':
+          description: Password changed; all sessions signed out
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean, example: true }
+                  data:
+                    type: object
+                    properties:
+                      message: { type: string }
+        '400':
+          description: Current password incorrect
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /api/dashboard:
+    get:
+      tags: [Dashboard]
+      summary: Executive dashboard metrics, charts and worklists
+      description: All figures come from live database aggregates. Date-series charts are zero-filled for every day in the resolved range; the frontend shows an empty state when a series has no records. Outstanding payments are all-time unpaid balances; collected revenue is payments received in the selected range.
+      parameters:
+        - name: range
+          in: query
+          description: Preset range ending today. Ignored when `from` is supplied.
+          schema: { type: string, enum: [7d, 30d, 90d], default: 30d }
+        - $ref: '#/components/parameters/FromDate'
+        - $ref: '#/components/parameters/ToDate'
+      responses:
+        '200':
+          description: Dashboard payload
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DashboardResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /api/notifications:
+    get:
+      tags: [Notifications]
+      summary: List notifications for the signed-in user
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 15 }
+      responses:
+        '200':
+          description: Notifications newest first with unread count
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Notification' }
+                  meta:
+                    type: object
+                    properties:
+                      unreadCount: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/notifications/read-all:
+    post:
+      tags: [Notifications]
+      summary: Mark all own notifications as read
+      responses:
+        '200':
+          description: Number of notifications updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      updated: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/notifications/{id}/read:
+    patch:
+      tags: [Notifications]
+      summary: Mark one own notification as read
+      parameters: [{ $ref: '#/components/parameters/IdPath' }]
+      responses:
+        '200':
+          description: Updated notification
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data: { $ref: '#/components/schemas/Notification' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/search:
+    get:
+      tags: [Search]
+      summary: Global quick search
+      description: Case-insensitive lookup returning at most five matches in each group (active patients, active doctors, invoices, cabins).
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 80 }
+      responses:
+        '200':
+          description: Grouped search results
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SearchResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /api/users:
+    get:
+      tags: [Users]
+      summary: List accounts with filters and status counts (admin)
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - $ref: '#/components/parameters/SearchParam'
+        - name: status
+          in: query
+          schema: { type: string, enum: [pending, active, blocked, rejected] }
+        - name: role
+          in: query
+          schema: { type: string, enum: [admin, staff] }
+        - name: sortBy
+          in: query
+          schema: { type: string, enum: [fullName, email, role, status, createdAt, lastLoginAt] }
+        - $ref: '#/components/parameters/SortOrderParam'
+      responses:
+        '200':
+          description: Paginated accounts without password hashes; `meta.counts` has per-status totals
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/UserPublic' }
+                  meta: { $ref: '#/components/schemas/PaginationMeta' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    post:
+      tags: [Users]
+      summary: Create an active staff or administrator account (admin)
+      description: If `password` is omitted or blank a strong temporary password is generated and returned once in the response.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UserCreateRequest' }
+      responses:
+        '201':
+          description: Account created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      user: { $ref: '#/components/schemas/UserPublic' }
+                      temporaryPassword: { type: string, description: Present only when a password was generated }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /api/users/{id}:
+    get:
+      tags: [Users]
+      summary: Get one account (admin)
+      parameters: [{ $ref: '#/components/parameters/IdPath' }]
+      responses:
+        '200':
+          description: Account
+          content: { application/json: { schema: { $ref: '#/components/schemas/UserResponse' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Users]
+      summary: Update an account's name, email or role (admin)
+      description: Administrators cannot change their own role, and the final active administrator cannot be demoted.
+      parameters: [{ $ref: '#/components/parameters/IdPath' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UserUpdateRequest' }
+      responses:
+        '200':
+          description: Updated account
+          content: { application/json: { schema: { $ref: '#/components/schemas/UserResponse' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /api/users/{id}/approve:
+    post:
+      tags: [Users]
+      summary: Approve a pending registration (admin)
+      parameters: [{ $ref: '#/components/parameters/IdPath' }]
+      responses:
+        '200':
+          description: Account activated
+          content: { application/json: { schema: { $ref: '#/components/schemas/UserResponse' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/users/{id}/reject:
+    post:
+      tags: [Users]
+      summary: Reject a pending registration (admin)
+      parameters: [{ $ref: '#/components/parameters/IdPath' }]
+      responses:
+        '200':
+          description: Registration rejected
+          content: { application/json: { schema: { $ref: '#/components/schemas/UserResponse' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/users/{id}/block:
+    post:
+      tags: [Users]
+      summary: Block an active account and revoke its sessions (admin)
+      description: Blocking increments `token_version`, so previously issued access and refresh tokens are rejected immediately by the authentication middleware. Self-blocking and blocking the final active administrator are rejected with 409.
+      parameters: [{ $ref: '#/components/parameters/IdPath' }]
+      responses:
+        '200':
+          description: Account blocked
+          content: { application/json: { schema: { $ref: '#/components/schemas/UserResponse' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/users/{id}/unblock:
+    post:
+      tags: [Users]
+      summary: Unblock a blocked account (admin)
+      parameters: [{ $ref: '#/components/parameters/IdPath' }]
+      responses:
+        '200':
+          description: Account reactivated
+          content: { application/json: { schema: { $ref: '#/components/schemas/UserResponse' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/departments:
+    get:
+      tags: [Departments]
+      summary: List departments with active doctor counts
+      parameters:
+        - $ref: '#/components/parameters/SearchParam'
+      responses:
+        '200':
+          description: All departments alphabetically
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Department' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    post:
+      tags: [Departments]
+      summary: Create a department
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DepartmentRequest' }
+      responses:
+        '201':
+          description: Department created
+          content: { application/json: { schema: { $ref: '#/components/schemas/DepartmentResponse' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /api/departments/{id}:
+    get:
+      tags: [Departments]
+      summary: Get one department
+      parameters: [{ $ref: '#/components/parameters/IdPath' }]
+      responses:
+        '200':
+          description: Department
+          content: { application/json: { schema: { $ref: '#/components/schemas/DepartmentResponse' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Departments]
+      summary: Update a department
+      parameters: [{ $ref: '#/components/parameters/IdPath' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DepartmentRequest' }
+      responses:
+        '200':
+          description: Department updated
+          content: { application/json: { schema: { $ref: '#/components/schemas/DepartmentResponse' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    delete:
+      tags: [Departments]
+      summary: Delete a department when it has no doctors or appointments
+      parameters: [{ $ref: '#/components/parameters/IdPath' }]
+      responses:
+        '204': { description: Department deleted }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Department is referenced by doctors or appointments (`DEPARTMENT_IN_USE`)
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+
+  /api/doctors:
+    get:
+      tags: [Doctors]
+      summary: List doctors with search, filters, sorting and pagination
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: search
+          in: query
+          description: Matches name, license number, specialization or doctor code
+          schema: { type: string }
+        - name: departmentId
+          in: query
+          schema: { type: integer }
+        - name: availability
+          in: query
+          schema: { type: string, enum: [available, on_leave, unavailable] }
+        - name: includeArchived
+          in: query
+          schema: { type: boolean, default: false }
+        - name: sortBy
+          in: query
+          schema: { type: string, enum: [fullName, doctorCode, joinedDate, createdAt, specialization, departmentName, availabilityStatus], default: createdAt }
+        - $ref: '#/components/parameters/SortOrderParam'
+      responses:
+        '200':
+          description: Paginated doctors; `meta.summary` contains total, available, onLeave and archived counts
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Doctor' }
+                  meta: { $ref: '#/components/schemas/PaginationMeta' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    post:
+      tags: [Doctors]
+      summary: Create a doctor
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DoctorCreateRequest' }
+      responses:
+        '201':
+          description: Doctor created
+          content: { application/json: { schema: { $ref: '#/components/schemas/DoctorDetailResponse' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409':
+          description: License number already registered (`LICENSE_IN_USE`)
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /api/doctors/{id}:
+    get:
+      tags: [Doctors]
+      summary: Get a doctor profile with statistics and upcoming schedule
+      parameters: [{ $ref: '#/components/parameters/IdPath' }]
+      responses:
+        '200':
+          description: Doctor details
+          content: { application/json: { schema: { $ref: '#/components/schemas/DoctorDetailResponse' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Doctors]
+      summary: Update a non-archived doctor
+      parameters: [{ $ref: '#/components/parameters/IdPath' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DoctorUpdateRequest' }
+      responses:
+        '200':
+          description: Doctor updated
+          content: { application/json: { schema: { $ref: '#/components/schemas/DoctorDetailResponse' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    delete:
+      tags: [Doctors]
+      summary: Archive a doctor (soft delete)
+      description: Refused with 409 while the doctor has upcoming appointments, scheduled operations or active admissions. Historical records are preserved.
+      parameters: [{ $ref: '#/components/parameters/IdPath' }]
+      responses:
+        '204': { description: Doctor archived }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/doctors/{id}/availability:
+    patch:
+      tags: [Doctors]
+      summary: Change a doctor's availability status
+      parameters: [{ $ref: '#/components/parameters/IdPath' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [availabilityStatus]
+              additionalProperties: false
+              properties:
+                availabilityStatus: { type: string, enum: [available, on_leave, unavailable] }
+      responses:
+        '200':
+          description: Availability updated
+          content: { application/json: { schema: { $ref: '#/components/schemas/DoctorDetailResponse' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /api/doctors/{id}/restore:
+    patch:
+      tags: [Doctors]
+      summary: Restore an archived doctor
+      parameters: [{ $ref: '#/components/parameters/IdPath' }]
+      responses:
+        '200':
+          description: Doctor restored
+          content: { application/json: { schema: { $ref: '#/components/schemas/DoctorDetailResponse' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/patients:
+    get:
+      tags: [Patients]
+      summary: List patients with search, filters, sorting and pagination
+      description: When `status` is omitted archived patients are excluded.
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: search
+          in: query
+          description: Matches full name, patient ID or phone
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { type: string, enum: [active, admitted, discharged, archived] }
+        - name: gender
+          in: query
+          schema: { type: string, enum: [male, female, other] }
+        - name: sortBy
+          in: query
+          schema: { type: string, enum: [fullName, patientCode, createdAt, dateOfBirth, status], default: createdAt }
+        - $ref: '#/components/parameters/SortOrderParam'
+      responses:
+        '200':
+          description: Paginated patients; `meta.summary` has status counts and totalRegistered
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Patient' }
+                  meta: { $ref: '#/components/schemas/PaginationMeta' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    post:
+      tags: [Patients]
+      summary: Register a patient
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PatientRequest' }
+      responses:
+        '201':
+          description: Patient registered with generated collision-resistant patient ID
+          content: { application/json: { schema: { $ref: '#/components/schemas/PatientDetailResponse' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /api/patients/{id}:
+    get:
+      tags: [Patients]
+      summary: Get patient profile with appointments, admissions, operations and invoices
+      parameters: [{ $ref: '#/components/parameters/IdPath' }]
+      responses:
+        '200':
+          description: Patient detail
+          content: { application/json: { schema: { $ref: '#/components/schemas/PatientDetailResponse' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Patients]
+      summary: Update a non-archived patient's demographics
+      parameters: [{ $ref: '#/components/parameters/IdPath' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PatientRequest' }
+      responses:
+        '200':
+          description: Patient updated
+          content: { application/json: { schema: { $ref: '#/components/schemas/PatientDetailResponse' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    delete:
+      tags: [Patients]
+      summary: Archive a patient (soft delete)
+      description: Refused with 409 while the patient has an active admission, upcoming appointments, scheduled operations or unpaid invoices. Clinical and financial history is never cascade-deleted.
+      parameters: [{ $ref: '#/components/parameters/IdPath' }]
+      responses:
+        '204': { description: Patient archived }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/patients/{id}/restore:
+    patch:
+      tags: [Patients]
+      summary: Restore an archived patient
+      parameters: [{ $ref: '#/components/parameters/IdPath' }]
+      responses:
+        '200':
+          description: Patient restored with status active
+          content: { application/json: { schema: { $ref: '#/components/schemas/PatientDetailResponse' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/appointments:
+    get:
+      tags: [Appointments]
+      summary: List or calendar-query appointments
+      description: For the calendar view request a date window with `from`/`to`, `limit=200` and `sortBy=appointmentDate&sortOrder=asc`.
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: search
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { type: string, enum: [scheduled, completed, cancelled, no_show] }
+        - name: doctorId
+          in: query
+          schema: { type: integer }
+        - name: patientId
+          in: query
+          schema: { type: integer }
+        - name: departmentId
+          in: query
+          schema: { type: integer }
+        - $ref: '#/components/parameters/FromDate'
+        - $ref: '#/components/parameters/ToDate'
+        - name: sortBy
+          in: query
+          schema: { type: string, enum: [appointmentDate, startTime, patientName, doctorName, departmentName, status, createdAt, appointmentCode], default: appointmentDate }
+        - $ref: '#/components/parameters/SortOrderParam'
+      responses:
+        '200':
+          description: Paginated appointments; `meta.summary` has global status counts
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Appointment' }
+                  meta: { $ref: '#/components/schemas/PaginationMeta' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    post:
+      tags: [Appointments]
+      summary: Book an appointment
+      description: Server-side validation requires a future date/time within clinic hours (08:00–20:00), an available non-archived doctor, a non-archived patient and no overlap with any scheduled appointment or operation for either the doctor or the patient. Advisory locks serialise concurrent bookings.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AppointmentRequest' }
+      responses:
+        '201':
+          description: Appointment booked
+          content: { application/json: { schema: { $ref: '#/components/schemas/AppointmentResponse' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409':
+          description: Doctor unavailable/archived or schedule conflict (`DOCTOR_UNAVAILABLE`, `DOCTOR_SCHEDULE_CONFLICT`, `PATIENT_SCHEDULE_CONFLICT`, `SLOT_BUSY`)
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /api/appointments/{id}:
+    get:
+      tags: [Appointments]
+      summary: Get one appointment
+      parameters: [{ $ref: '#/components/parameters/IdPath' }]
+      responses:
+        '200':
+          description: Appointment
+          content: { application/json: { schema: { $ref: '#/components/schemas/AppointmentResponse' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Appointments]
+      summary: Reschedule or edit a scheduled appointment
+      parameters: [{ $ref: '#/components/parameters/IdPath' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AppointmentRequest' }
+      responses:
+        '200':
+          description: Appointment updated
+          content: { application/json: { schema: { $ref: '#/components/schemas/AppointmentResponse' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /api/appointments/{id}/status:
+    patch:
+      tags: [Appointments]
+      summary: Mark a scheduled appointment completed, cancelled or no-show
+      parameters: [{ $ref: '#/components/parameters/IdPath' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              additionalProperties: false
+              properties:
+                status: { type: string, enum: [completed, cancelled, no_show] }
+      responses:
+        '200':
+          description: Status updated
+          content: { application/json: { schema: { $ref: '#/components/schemas/AppointmentResponse' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Appointment already finalised (`APPOINTMENT_FINALIZED`)
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /api/cabins:
+    get:
+      tags: [Cabins]
+      summary: List cabins with occupancy summary
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - name: limit
+          in: query
+          description: Up to 200 (default 100; occupancy grid requests all cabins)
+          schema: { type: integer, minimum: 1, maximum: 200, default: 100 }
+        - name: search
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { type: string, enum: [available, occupied, maintenance] }
+        - name: cabinType
+          in: query
+          schema: { type: string, enum: [general, vip, icu] }
+        - name: floor
+          in: query
+          schema: { type: integer, minimum: 0, maximum: 100 }
+        - name: sortBy
+          in: query
+          schema: { type: string, enum: [cabinNumber, floor, cabinType, dailyRate, status, createdAt], default: cabinNumber }
+        - $ref: '#/components/parameters/SortOrderParam'
+      responses:
+        '200':
+          description: Paginated cabins; `meta.summary` has total/available/occupied/maintenance counts, occupancyRate, byType and floors
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Cabin' }
+                  meta: { $ref: '#/components/schemas/PaginationMeta' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    post:
+      tags: [Cabins]
+      summary: Create a cabin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CabinCreateRequest' }
+      responses:
+        '201':
+          description: Cabin created
+          content: { application/json: { schema: { $ref: '#/components/schemas/CabinResponse' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /api/cabins/{id}:
+    get:
+      tags: [Cabins]
+      summary: Get one cabin
+      parameters: [{ $ref: '#/components/parameters/IdPath' }]
+      responses:
+        '200':
+          description: Cabin
+          content: { application/json: { schema: { $ref: '#/components/schemas/CabinResponse' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Cabins]
+      summary: Update a cabin that is not occupied
+      parameters: [{ $ref: '#/components/parameters/IdPath' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CabinUpdateRequest' }
+      responses:
+        '200':
+          description: Cabin updated
+          content: { application/json: { schema: { $ref: '#/components/schemas/CabinResponse' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Cabin is occupied (`CABIN_OCCUPIED`) or duplicate cabin number (`CABIN_NUMBER_IN_USE`)
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    delete:
+      tags: [Cabins]
+      summary: Delete a cabin with no admission history
+      description: Occupied cabins and cabins referenced by any admission are refused with 409; such cabins should be marked as maintenance instead.
+      parameters: [{ $ref: '#/components/parameters/IdPath' }]
+      responses:
+        '204': { description: Cabin deleted }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/cabins/{id}/status:
+    patch:
+      tags: [Cabins]
+      summary: Toggle a non-occupied cabin between available and maintenance
+      parameters: [{ $ref: '#/components/parameters/IdPath' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              additionalProperties: false
+              properties:
+                status: { type: string, enum: [available, maintenance] }
+      responses:
+        '200':
+          description: Status updated
+          content: { application/json: { schema: { $ref: '#/components/schemas/CabinResponse' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /api/admissions:
+    get:
+      tags: [Admissions]
+      summary: List admissions and current inpatient stays
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: search
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { type: string, enum: [admitted, discharged] }
+        - name: patientId
+          in: query
+          schema: { type: integer }
+        - name: doctorId
+          in: query
+          schema: { type: integer }
+        - name: cabinId
+          in: query
+          schema: { type: integer }
+        - $ref: '#/components/parameters/FromDate'
+        - $ref: '#/components/parameters/ToDate'
+        - name: sortBy
+          in: query
+          schema: { type: string, enum: [admittedAt, dischargedAt, patientName, cabinNumber, doctorName, status, createdAt, admissionCode], default: admittedAt }
+        - $ref: '#/components/parameters/SortOrderParam'
+      responses:
+        '200':
+          description: Paginated admissions including linked invoice info; `meta.summary` has admitted/discharged counts
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Admission' }
+                  meta: { $ref: '#/components/schemas/PaginationMeta' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    post:
+      tags: [Admissions]
+      summary: Admit a patient into an available cabin
+      description: Runs in a transaction with row locks (`SELECT … FOR UPDATE`) on the patient and cabin, then inserts the admission and updates cabin → occupied and patient → admitted atomically. Concurrent attempts to allocate the same cabin fail with 409.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdmissionCreateRequest' }
+      responses:
+        '201':
+          description: Admission created
+          content: { application/json: { schema: { $ref: '#/components/schemas/AdmissionResponse' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409':
+          description: Cabin occupied/unavailable, patient already admitted/archived, or doctor unavailable (`CABIN_OCCUPIED`, `CABIN_UNAVAILABLE`, `PATIENT_ALREADY_ADMITTED`, `DOCTOR_UNAVAILABLE`)
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /api/admissions/{id}:
+    get:
+      tags: [Admissions]
+      summary: Get one admission
+      parameters: [{ $ref: '#/components/parameters/IdPath' }]
+      responses:
+        '200':
+          description: Admission
+          content: { application/json: { schema: { $ref: '#/components/schemas/AdmissionResponse' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/admissions/{id}/discharge:
+    post:
+      tags: [Admissions]
+      summary: Discharge an admitted patient
+      description: Transactionally locks the patient, cabin and admission, marks the stay discharged, releases the cabin to available and updates the patient to discharged.
+      parameters: [{ $ref: '#/components/parameters/IdPath' }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                dischargeNotes: { type: string, maxLength: 500, nullable: true }
+      responses:
+        '200':
+          description: Patient discharged
+          content: { application/json: { schema: { $ref: '#/components/schemas/AdmissionResponse' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Already discharged (`ADMISSION_ALREADY_DISCHARGED`)
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /api/operations:
+    get:
+      tags: [Operations]
+      summary: List surgical operations
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: search
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { type: string, enum: [scheduled, completed, cancelled] }
+        - name: doctorId
+          in: query
+          schema: { type: integer }
+        - name: patientId
+          in: query
+          schema: { type: integer }
+        - $ref: '#/components/parameters/FromDate'
+        - $ref: '#/components/parameters/ToDate'
+        - name: sortBy
+          in: query
+          schema: { type: string, enum: [operationDate, startTime, operationName, patientName, doctorName, cost, status, createdAt], default: operationDate }
+        - $ref: '#/components/parameters/SortOrderParam'
+      responses:
+        '200':
+          description: Paginated operations; `meta.summary` has scheduled/completed/cancelled counts and completedValue
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Operation' }
+                  meta: { $ref: '#/components/schemas/PaginationMeta' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    post:
+      tags: [Operations]
+      summary: Schedule a surgical operation
+      description: Requires a future slot within theatre hours (07:00–22:00), an available doctor and a conflict-free slot for both doctor and patient (checked against scheduled appointments and operations).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OperationRequest' }
+      responses:
+        '201':
+          description: Operation scheduled
+          content: { application/json: { schema: { $ref: '#/components/schemas/OperationResponse' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /api/operations/{id}:
+    get:
+      tags: [Operations]
+      summary: Get one operation
+      parameters: [{ $ref: '#/components/parameters/IdPath' }]
+      responses:
+        '200':
+          description: Operation
+          content: { application/json: { schema: { $ref: '#/components/schemas/OperationResponse' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Operations]
+      summary: Edit or reschedule a scheduled operation
+      parameters: [{ $ref: '#/components/parameters/IdPath' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OperationRequest' }
+      responses:
+        '200':
+          description: Operation updated
+          content: { application/json: { schema: { $ref: '#/components/schemas/OperationResponse' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /api/operations/{id}/status:
+    patch:
+      tags: [Operations]
+      summary: Mark a scheduled operation completed or cancelled
+      parameters: [{ $ref: '#/components/parameters/IdPath' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              additionalProperties: false
+              properties:
+                status: { type: string, enum: [completed, cancelled] }
+      responses:
+        '200':
+          description: Status updated
+          content: { application/json: { schema: { $ref: '#/components/schemas/OperationResponse' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /api/invoices:
+    get:
+      tags: [Invoices]
+      summary: List invoices with financial summary
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: search
+          in: query
+          description: Invoice number, patient name/code or admission code
+          schema: { type: string }
+        - name: status
+          in: query
+          description: '`overdue` means unpaid and due date before today'
+          schema: { type: string, enum: [unpaid, paid, overdue] }
+        - name: patientId
+          in: query
+          schema: { type: integer }
+        - name: from
+          in: query
+          description: Issued date lower bound
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          description: Issued date upper bound
+          schema: { type: string, format: date }
+        - name: sortBy
+          in: query
+          schema: { type: string, enum: [invoiceNumber, issuedDate, dueDate, totalAmount, status, patientName, createdAt], default: issuedDate }
+        - $ref: '#/components/parameters/SortOrderParam'
+      responses:
+        '200':
+          description: Paginated invoices; `meta.summary` has totalInvoices, totalBilled, totalCollected, totalOutstanding, unpaidCount, overdueCount
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Invoice' }
+                  meta: { $ref: '#/components/schemas/PaginationMeta' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    post:
+      tags: [Invoices]
+      summary: Create an invoice
+      description: |
+        Charge lines can be supplied manually and/or generated automatically:
+        * `includeCabinCharge` (default true) — when `admissionId` is supplied, calculates the cabin charge from the discharged stay using the inclusive calendar-day rule (minimum one day) and the cabin's daily rate.
+        * `includeOperationCharges` — adds completed operations performed for the patient during the stay dates.
+        The linked admission must be discharged and belong to the patient. Only one invoice may exist per admission (`409 ADMISSION_ALREADY_INVOICED`). All totals are calculated with exact integer-cent arithmetic.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InvoiceCreateRequest' }
+      responses:
+        '201':
+          description: Invoice issued
+          content: { application/json: { schema: { $ref: '#/components/schemas/InvoiceDetailResponse' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /api/invoices/payments:
+    get:
+      tags: [Invoices]
+      summary: Payment history (all recorded payments, newest first)
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: search
+          in: query
+          description: Invoice number, patient name/code or reference
+          schema: { type: string }
+        - name: method
+          in: query
+          schema: { type: string, enum: [cash, card, bank_transfer, insurance] }
+        - $ref: '#/components/parameters/SortOrderParam'
+      responses:
+        '200':
+          description: Paginated payments; `meta.totalCollected` is the sum of matching payments
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/PaymentHistory' }
+                  meta: { $ref: '#/components/schemas/PaginationMeta' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /api/invoices/{id}:
+    get:
+      tags: [Invoices]
+      summary: Get an invoice with items and payment history
+      parameters: [{ $ref: '#/components/parameters/IdPath' }]
+      responses:
+        '200':
+          description: Full invoice detail
+          content: { application/json: { schema: { $ref: '#/components/schemas/InvoiceDetailResponse' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Invoices]
+      summary: Edit an unpaid invoice (due date, notes and charge lines)
+      description: Replaces the invoice's charge lines with the supplied list. Paid invoices are immutable (`409 INVOICE_PAID_NOT_EDITABLE`).
+      parameters: [{ $ref: '#/components/parameters/IdPath' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InvoiceUpdateRequest' }
+      responses:
+        '200':
+          description: Invoice updated
+          content: { application/json: { schema: { $ref: '#/components/schemas/InvoiceDetailResponse' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    delete:
+      tags: [Invoices]
+      summary: Delete an unpaid invoice
+      description: Only unpaid invoices can be deleted; paid invoices are protected financial records.
+      parameters: [{ $ref: '#/components/parameters/IdPath' }]
+      responses:
+        '204': { description: Invoice deleted }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/invoices/{id}/pay:
+    post:
+      tags: [Invoices]
+      summary: Record full payment and mark an invoice paid
+      description: Locks the invoice row, sums charge lines exactly, inserts an append-only payment row and marks the invoice paid. Duplicate payment attempts return 409.
+      parameters: [{ $ref: '#/components/parameters/IdPath' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InvoicePayRequest' }
+      responses:
+        '200':
+          description: Invoice paid; payment history populated
+          content: { application/json: { schema: { $ref: '#/components/schemas/InvoiceDetailResponse' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Already paid (`INVOICE_ALREADY_PAID`)
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /api/activity-logs:
+    get:
+      tags: [Activity Logs]
+      summary: Search and filter the audit trail (admin only)
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: search
+          in: query
+          description: Description, action, resource ID, user name or email
+          schema: { type: string }
+        - name: action
+          in: query
+          schema: { type: string, example: invoice.paid }
+        - name: resourceType
+          in: query
+          schema: { type: string, example: invoice }
+        - name: userId
+          in: query
+          schema: { type: integer }
+        - $ref: '#/components/parameters/FromDate'
+        - $ref: '#/components/parameters/ToDate'
+      responses:
+        '200':
+          description: Paginated audit entries newest first; `meta.facets` lists distinct actions and resource types for filter controls
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/ActivityLog' }
+                  meta: { $ref: '#/components/schemas/PaginationMeta' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Short-lived access token returned by login/refresh.
+
+  parameters:
+    IdPath:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1 }
+    PageParam:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 1, default: 1 }
+    LimitParam:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 10 }
+    SearchParam:
+      name: search
+      in: query
+      schema: { type: string, maxLength: 120 }
+    FromDate:
+      name: from
+      in: query
+      description: Inclusive start date (YYYY-MM-DD)
+      schema: { type: string, format: date }
+    ToDate:
+      name: to
+      in: query
+      description: Inclusive end date (YYYY-MM-DD)
+      schema: { type: string, format: date }
+    SortOrderParam:
+      name: sortOrder
+      in: query
+      schema: { type: string, enum: [asc, desc], default: desc }
+    TrustedClientHeader:
+      name: X-Requested-With
+      in: header
+      required: true
+      description: CSRF/client-verification header for cookie-authenticated endpoints
+      schema: { type: string, enum: [medora-web] }
+
+  responses:
+    ValidationError:
+      description: Request validation failed (`VALIDATION_ERROR`) with field-level details
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+          example:
+            success: false
+            error:
+              code: VALIDATION_ERROR
+              message: Please correct the highlighted fields.
+              details: [{ field: email, message: Enter a valid email address. }]
+    Unauthorized:
+      description: Missing, expired, revoked or invalid access token
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+    Forbidden:
+      description: Authenticated but not allowed (role restriction, pending/blocked account)
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+    NotFound:
+      description: Resource not found
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+    Conflict:
+      description: Business rule or uniqueness conflict
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+    TooManyRequests:
+      description: Rate limit exceeded (`RATE_LIMITED`)
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [success, error]
+      properties:
+        success: { type: boolean, example: false }
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, example: CONFLICT }
+            message: { type: string }
+            details:
+              type: array
+              items:
+                type: object
+                properties:
+                  field: { type: string }
+                  message: { type: string }
+
+    PaginationMeta:
+      type: object
+      properties:
+        page: { type: integer }
+        limit: { type: integer }
+        total: { type: integer }
+        totalPages: { type: integer }
+      additionalProperties: true
+
+    RegisterRequest:
+      type: object
+      required: [fullName, email, password, confirmPassword]
+      additionalProperties: false
+      properties:
+        fullName: { type: string, minLength: 2, maxLength: 120 }
+        email: { type: string, format: email }
+        password:
+          type: string
+          description: 8–72 characters with uppercase, lowercase, number and special character
+        confirmPassword: { type: string }
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      additionalProperties: false
+      properties:
+        email: { type: string, format: email }
+        password: { type: string }
+
+    AuthResponse:
+      type: object
+      properties:
+        success: { type: boolean, example: true }
+        data:
+          type: object
+          properties:
+            user: { $ref: '#/components/schemas/UserPublic' }
+            accessToken: { type: string, description: Short-lived JWT access token }
+
+    ProfileUpdateRequest:
+      type: object
+      required: [fullName, email]
+      additionalProperties: false
+      properties:
+        fullName: { type: string, minLength: 2, maxLength: 120 }
+        email: { type: string, format: email }
+
+    PasswordChangeRequest:
+      type: object
+      required: [currentPassword, newPassword, confirmPassword]
+      additionalProperties: false
+      properties:
+        currentPassword: { type: string }
+        newPassword: { type: string }
+        confirmPassword: { type: string }
+
+    UserPublic:
+      type: object
+      properties:
+        id: { type: integer }
+        fullName: { type: string }
+        email: { type: string, format: email }
+        role: { type: string, enum: [admin, staff] }
+        status: { type: string, enum: [pending, active, blocked, rejected] }
+        approvedBy: { type: integer, nullable: true }
+        approvedAt: { type: string, nullable: true }
+        lastLoginAt: { type: string, nullable: true }
+        createdAt: { type: string }
+
+    UserResponse:
+      type: object
+      properties:
+        success: { type: boolean }
+        data: { $ref: '#/components/schemas/UserPublic' }
+
+    UserCreateRequest:
+      type: object
+      required: [fullName, email]
+      additionalProperties: false
+      properties:
+        fullName: { type: string, minLength: 2, maxLength: 120 }
+        email: { type: string, format: email }
+        role: { type: string, enum: [admin, staff], default: staff }
+        password: { type: string, description: Blank/omitted generates a temporary password }
+
+    UserUpdateRequest:
+      type: object
+      required: [fullName, email, role]
+      additionalProperties: false
+      properties:
+        fullName: { type: string }
+        email: { type: string, format: email }
+        role: { type: string, enum: [admin, staff] }
+
+    Department:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        code: { type: string }
+        description: '{ type: string, nullable: true }'
+        location: { type: string, nullable: true }
+        phone: { type: string, nullable: true }
+        doctorCount: { type: integer }
+        createdAt: { type: string }
+        updatedAt: { type: string }
+
+    DepartmentRequest:
+      type: object
+      required: [name, code]
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 2, maxLength: 100 }
+        code: { type: string, pattern: '^[A-Za-z0-9-]{2,12}$' }
+        description: '{ type: string, maxLength: 500, nullable: true }'
+        location: { type: string, maxLength: 120, nullable: true }
+        phone: { type: string, nullable: true }
+
+    DepartmentResponse:
+      type: object
+      properties:
+        success: { type: boolean }
+        data: { $ref: '#/components/schemas/Department' }
+
+    DoctorBase:
+      type: object
+      required: [fullName, licenseNumber, departmentId, specialization, qualifications, phone, joinedDate]
+      properties:
+        fullName: { type: string, minLength: 2, maxLength: 120 }
+        licenseNumber: { type: string, description: Unique license number (case-insensitive) }
+        departmentId: { type: integer }
+        specialization: { type: string, maxLength: 120 }
+        qualifications: { type: string, maxLength: 255 }
+        email: { type: string, format: email, nullable: true }
+        phone: { type: string }
+        joinedDate: { type: string, format: date, description: Cannot be in the future }
+
+    DoctorCreateRequest:
+      allOf:
+        - $ref: '#/components/schemas/DoctorBase'
+        - type: object
+          properties:
+            availabilityStatus: { type: string, enum: [available, on_leave, unavailable], default: available }
+          additionalProperties: false
+
+    DoctorUpdateRequest:
+      allOf:
+        - $ref: '#/components/schemas/DoctorBase'
+        - type: object
+          additionalProperties: false
+
+    Doctor:
+      type: object
+      properties:
+        id: { type: integer }
+        doctorCode: { type: string, example: DOC-20261221-A1B2C3D4 }
+        fullName: { type: string }
+        licenseNumber: { type: string }
+        departmentId: { type: integer }
+        departmentName: { type: string }
+        departmentCode: { type: string }
+        specialization: { type: string }
+        qualifications: { type: string }
+        email: { type: string, nullable: true }
+        phone: { type: string }
+        availabilityStatus: { type: string, enum: [available, on_leave, unavailable] }
+        joinedDate: { type: string, format: date }
+        isArchived: { type: boolean }
+        archivedAt: { type: string, nullable: true }
+        totalAppointments: { type: integer }
+        totalOperations: { type: integer }
+        createdAt: { type: string }
+        updatedAt: { type: string }
+
+    DoctorDetailResponse:
+      type: object
+      properties:
+        success: { type: boolean }
+        data:
+          allOf:
+            - $ref: '#/components/schemas/Doctor'
+            - type: object
+              properties:
+                stats:
+                  type: object
+                  properties:
+                    totalAppointments: { type: integer }
+                    completedAppointments: { type: integer }
+                    upcomingAppointments: { type: integer }
+                    totalOperations: { type: integer }
+                    scheduledOperations: { type: integer }
+                    activeAdmissions: { type: integer }
+                upcomingAppointments: { type: array, items: { type: object } }
+                upcomingOperations: { type: array, items: { type: object } }
+
+    PatientRequest:
+      type: object
+      required: [fullName, dateOfBirth, gender, phone, address]
+      additionalProperties: false
+      properties:
+        fullName: { type: string, maxLength: 120 }
+        dateOfBirth: { type: string, format: date }
+        gender: { type: string, enum: [male, female, other] }
+        phone: { type: string }
+        email: { type: string, format: email, nullable: true }
+        address: { type: string, minLength: 5, maxLength: 300 }
+        bloodGroup: { type: string, enum: ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-', 'unknown'], default: unknown }
+        emergencyContactName: { type: string, nullable: true, description: Must be paired with emergencyContactPhone }
+        emergencyContactPhone: { type: string, nullable: true }
+
+    Patient:
+      type: object
+      properties:
+        id: { type: integer }
+        patientCode: { type: string, example: PT-20261221-A3F9C2D1 }
+        fullName: { type: string }
+        dateOfBirth: { type: string, format: date }
+        gender: { type: string, enum: [male, female, other] }
+        phone: { type: string }
+        email: { type: string, nullable: true }
+        address: { type: string }
+        bloodGroup: { type: string }
+        emergencyContactName: { type: string, nullable: true }
+        emergencyContactPhone: { type: string, nullable: true }
+        status: { type: string, enum: [active, admitted, discharged, archived] }
+        archivedAt: { type: string, nullable: true }
+        createdAt: { type: string }
+        updatedAt: { type: string }
+
+    PatientDetailResponse:
+      type: object
+      properties:
+        success: { type: boolean }
+        data:
+          allOf:
+            - $ref: '#/components/schemas/Patient'
+            - type: object
+              properties:
+                appointments: { type: array, items: { type: object } }
+                admissions: { type: array, items: { type: object } }
+                operations: { type: array, items: { type: object } }
+                invoices: { type: array, items: { type: object } }
+
+    AppointmentRequest:
+      type: object
+      required: [patientId, doctorId, appointmentDate, startTime, reason]
+      additionalProperties: false
+      properties:
+        patientId: { type: integer }
+        doctorId: { type: integer }
+        appointmentDate: { type: string, format: date, description: Must be today or later with a future start time }
+        startTime: { type: string, example: '09:30' }
+        durationMinutes: { type: integer, enum: [15, 30, 45, 60, 90, 120], default: 30 }
+        reason: { type: string, minLength: 3, maxLength: 255 }
+        notes: { type: string, maxLength: 500, nullable: true }
+
+    Appointment:
+      type: object
+      properties:
+        id: { type: integer }
+        appointmentCode: { type: string }
+        patientId: { type: integer }
+        patientCode: { type: string }
+        patientName: { type: string }
+        patientPhone: { type: string }
+        doctorId: { type: integer }
+        doctorName: { type: string }
+        doctorSpecialization: { type: string }
+        departmentId: { type: integer }
+        departmentName: { type: string }
+        appointmentDate: { type: string, format: date }
+        startTime: { type: string, example: '09:30:00' }
+        endTime: { type: string, example: '10:00:00' }
+        status: { type: string, enum: [scheduled, completed, cancelled, no_show] }
+        reason: { type: string }
+        notes: { type: string, nullable: true }
+        createdBy: { type: integer, nullable: true }
+        createdByName: { type: string, nullable: true }
+        createdAt: { type: string }
+        updatedAt: { type: string }
+
+    AppointmentResponse:
+      type: object
+      properties:
+        success: { type: boolean }
+        data: { $ref: '#/components/schemas/Appointment' }
+
+    CabinCreateRequest:
+      type: object
+      required: [cabinNumber, floor, cabinType, dailyRate]
+      additionalProperties: false
+      properties:
+        cabinNumber: { type: string, example: CAB-401 }
+        floor: { type: integer, minimum: 0, maximum: 100 }
+        cabinType: { type: string, enum: [general, vip, icu] }
+        dailyRate: { type: string, description: Non-negative decimal with up to 2 decimal places, example: '650.00' }
+        status: { type: string, enum: [available, maintenance], default: available }
+        notes: { type: string, maxLength: 255, nullable: true }
+
+    CabinUpdateRequest:
+      type: object
+      required: [cabinNumber, floor, cabinType, dailyRate]
+      additionalProperties: false
+      properties:
+        cabinNumber: { type: string }
+        floor: { type: integer }
+        cabinType: { type: string, enum: [general, vip, icu] }
+        dailyRate: { type: string }
+        status: { type: string, enum: [available, maintenance] }
+        notes: { type: string, maxLength: 255, nullable: true }
+
+    Cabin:
+      type: object
+      properties:
+        id: { type: integer }
+        cabinNumber: { type: string }
+        floor: { type: integer }
+        cabinType: { type: string, enum: [general, vip, icu] }
+        dailyRate: { type: string, example: '450.00' }
+        status: { type: string, enum: [available, occupied, maintenance] }
+        notes: { type: string, nullable: true }
+        admissionCount: { type: integer }
+        createdAt: { type: string }
+        updatedAt: { type: string }
+
+    CabinResponse:
+      type: object
+      properties:
+        success: { type: boolean }
+        data: { $ref: '#/components/schemas/Cabin' }
+
+    AdmissionCreateRequest:
+      type: object
+      required: [patientId, cabinId, doctorId, admissionReason]
+      additionalProperties: false
+      properties:
+        patientId: { type: integer }
+        cabinId: { type: integer, description: Must currently be available }
+        doctorId: { type: integer, description: Must be active and available }
+        expectedDischargeDate: { type: string, format: date, nullable: true }
+        admissionReason: { type: string, minLength: 3, maxLength: 255 }
+        notes: { type: string, maxLength: 500, nullable: true }
+
+    Admission:
+      type: object
+      properties:
+        id: { type: integer }
+        admissionCode: { type: string }
+        patientId: { type: integer }
+        patientCode: { type: string }
+        patientName: { type: string }
+        cabinId: { type: integer }
+        cabinNumber: { type: string }
+        cabinType: { type: string }
+        floor: { type: integer }
+        dailyRate: { type: string }
+        doctorId: { type: integer }
+        doctorName: { type: string }
+        admittedAt: { type: string }
+        expectedDischargeDate: { type: string, nullable: true }
+        dischargedAt: { type: string, nullable: true }
+        status: { type: string, enum: [admitted, discharged] }
+        admissionReason: { type: string }
+        notes: { type: string, nullable: true }
+        dischargeNotes: { type: string, nullable: true }
+        invoiceId: { type: integer, nullable: true }
+        invoiceNumber: { type: string, nullable: true }
+        invoiceStatus: { type: string, nullable: true }
+
+    AdmissionResponse:
+      type: object
+      properties:
+        success: { type: boolean }
+        data: { $ref: '#/components/schemas/Admission' }
+
+    OperationRequest:
+      type: object
+      required: [patientId, doctorId, operationName, operationDate, startTime, cost]
+      additionalProperties: false
+      properties:
+        patientId: { type: integer }
+        doctorId: { type: integer }
+        operationName: { type: string, minLength: 3, maxLength: 180 }
+        operationDate: { type: string, format: date, description: Must be today or later with a future start time }
+        startTime: { type: string, example: '08:30' }
+        durationMinutes: { type: integer, minimum: 30, maximum: 480, multipleOf: 15, default: 60 }
+        cost: { type: string, description: Non-negative decimal with up to 2 decimal places, example: '7400.00' }
+        notes: { type: string, maxLength: 500, nullable: true }
+
+    Operation:
+      type: object
+      properties:
+        id: { type: integer }
+        operationCode: { type: string }
+        patientId: { type: integer }
+        patientCode: { type: string }
+        patientName: { type: string }
+        doctorId: { type: integer }
+        doctorName: { type: string }
+        doctorSpecialization: { type: string }
+        operationName: { type: string }
+        operationDate: { type: string, format: date }
+        startTime: { type: string }
+        endTime: { type: string }
+        cost: { type: string }
+        status: { type: string, enum: [scheduled, completed, cancelled] }
+        notes: { type: string, nullable: true }
+        createdBy: { type: integer, nullable: true }
+        createdByName: { type: string, nullable: true }
+        createdAt: { type: string }
+        updatedAt: { type: string }
+
+    OperationResponse:
+      type: object
+      properties:
+        success: { type: boolean }
+        data: { $ref: '#/components/schemas/Operation' }
+
+    InvoiceItemInput:
+      type: object
+      required: [category, description, quantity, unitPrice]
+      additionalProperties: false
+      properties:
+        category: { type: string, enum: [cabin, operation, additional_service] }
+        description: '{ type: string, minLength: 2, maxLength: 255 }'
+        quantity: { type: integer, minimum: 1, maximum: 9999 }
+        unitPrice: { type: string, description: Non-negative decimal with up to 2 decimals }
+
+    InvoiceCreateRequest:
+      type: object
+      required: [patientId, dueDate]
+      additionalProperties: false
+      properties:
+        patientId: { type: integer }
+        admissionId: { type: integer, nullable: true, description: A discharged admission belonging to the patient, not yet invoiced }
+        dueDate: { type: string, format: date, description: Today or later }
+        notes: { type: string, maxLength: 500, nullable: true }
+        includeCabinCharge: { type: boolean, default: true }
+        includeOperationCharges: { type: boolean, default: false }
+        items:
+          type: array
+          maxItems: 50
+          items: { $ref: '#/components/schemas/InvoiceItemInput' }
+
+    InvoiceUpdateRequest:
+      type: object
+      required: [dueDate, items]
+      additionalProperties: false
+      properties:
+        dueDate: { type: string, format: date, description: On or after the invoice issue date }
+        notes: { type: string, maxLength: 500, nullable: true }
+        items:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items: { $ref: '#/components/schemas/InvoiceItemInput' }
+
+    InvoicePayRequest:
+      type: object
+      required: [paymentMethod]
+      additionalProperties: false
+      properties:
+        paymentMethod: { type: string, enum: [cash, card, bank_transfer, insurance] }
+        reference: { type: string, maxLength: 80, nullable: true }
+
+    Invoice:
+      type: object
+      properties:
+        id: { type: integer }
+        invoiceNumber: { type: string }
+        patientId: { type: integer }
+        patientCode: { type: string }
+        patientName: { type: string }
+        admissionId: { type: integer, nullable: true }
+        admissionCode: { type: string, nullable: true }
+        status: { type: string, enum: [unpaid, paid] }
+        issuedDate: { type: string, format: date }
+        dueDate: { type: string, format: date }
+        paidAt: { type: string, nullable: true }
+        totalAmount: { type: string, example: '30180.00' }
+        amountPaid: { type: string, example: '30180.00' }
+        balanceDue: { type: string, example: '0.00' }
+        createdAt: { type: string }
+        updatedAt: { type: string }
+
+    InvoiceDetailResponse:
+      type: object
+      properties:
+        success: { type: boolean }
+        data:
+          allOf:
+            - $ref: '#/components/schemas/Invoice'
+            - type: object
+              properties:
+                patientPhone: { type: string }
+                patientEmail: { type: string, nullable: true }
+                patientAddress: { type: string }
+                admittedAt: { type: string, nullable: true }
+                dischargedAt: { type: string, nullable: true }
+                cabinNumber: { type: string, nullable: true }
+                notes: { type: string, nullable: true }
+                createdBy: { type: integer, nullable: true }
+                createdByName: { type: string, nullable: true }
+                items:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      id: { type: integer }
+                      category: { type: string, enum: [cabin, operation, additional_service] }
+                      description: '{ type: string }'
+                      quantity: { type: integer }
+                      unitPrice: { type: string }
+                      lineTotal: { type: string }
+                      sourceType: { type: string, enum: [manual, admission, operation] }
+                      sourceId: { type: integer, nullable: true }
+                payments:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      id: { type: integer }
+                      amount: { type: string }
+                      paymentMethod: { type: string }
+                      reference: { type: string, nullable: true }
+                      receivedByName: { type: string, nullable: true }
+                      paidAt: { type: string }
+
+    PaymentHistory:
+      type: object
+      properties:
+        id: { type: integer }
+        invoiceId: { type: integer }
+        invoiceNumber: { type: string }
+        patientId: { type: integer }
+        patientCode: { type: string }
+        patientName: { type: string }
+        amount: { type: string }
+        paymentMethod: { type: string, enum: [cash, card, bank_transfer, insurance] }
+        reference: { type: string, nullable: true }
+        receivedByName: { type: string, nullable: true }
+        paidAt: { type: string }
+
+    ActivityLog:
+      type: object
+      properties:
+        id: { type: integer }
+        userId: { type: integer, nullable: true }
+        userName: { type: string, nullable: true }
+        userEmail: { type: string, nullable: true }
+        userRole: { type: string, nullable: true }
+        action: { type: string, example: invoice.paid }
+        resourceType: { type: string, example: invoice }
+        resourceId: { type: string, nullable: true }
+        description: '{ type: string }'
+        ipAddress: { type: string, nullable: true }
+        createdAt: { type: string }
+
+    Notification:
+      type: object
+      properties:
+        id: { type: integer }
+        type: { type: string }
+        title: { type: string }
+        message: { type: string }
+        link: { type: string, nullable: true }
+        isRead: { type: boolean }
+        createdAt: { type: string }
+
+    SearchResponse:
+      type: object
+      properties:
+        success: { type: boolean }
+        data:
+          type: object
+          properties:
+            patients: { type: array, items: { $ref: '#/components/schemas/SearchHit' } }
+            doctors: { type: array, items: { $ref: '#/components/schemas/SearchHit' } }
+            invoices: { type: array, items: { $ref: '#/components/schemas/SearchHit' } }
+            cabins: { type: array, items: { $ref: '#/components/schemas/SearchHit' } }
+        meta:
+          type: object
+          properties:
+            query: { type: string }
+            total: { type: integer }
+
+    SearchHit:
+      type: object
+      properties:
+        id: { type: integer }
+        title: { type: string }
+        subtitle: { type: string }
+        link: { type: string }
+
+    DashboardResponse:
+      type: object
+      properties:
+        success: { type: boolean }
+        data:
+          type: object
+          properties:
+            range:
+              type: object
+              properties:
+                from: { type: string, format: date }
+                to: { type: string, format: date }
+                days: { type: integer }
+            metrics:
+              type: object
+              properties:
+                totalPatients: { type: integer }
+                totalDoctors: { type: integer }
+                todaysAppointments: { type: integer }
+                admittedPatients: { type: integer }
+                availableCabins: { type: integer }
+                occupiedCabins: { type: integer }
+                maintenanceCabins: { type: integer }
+                totalCabins: { type: integer }
+                upcomingOperations: { type: integer }
+                outstandingPayments: { type: string }
+                collectedRevenue: { type: string }
+            charts:
+              type: object
+              properties:
+                patientRegistrations:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      date: { type: string, format: date }
+                      count: { type: integer }
+                appointments:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      date: { type: string, format: date }
+                      total: { type: integer }
+                      completed: { type: integer }
+                      cancelled: { type: integer }
+                revenue:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      date: { type: string, format: date }
+                      collected: { type: string }
+                cabinOccupancy:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      cabinType: { type: string }
+                      total: { type: integer }
+                      available: { type: integer }
+                      occupied: { type: integer }
+                      maintenance: { type: integer }
+            todayAppointments: { type: array, items: { type: object } }
+            upcomingOperations: { type: array, items: { type: object } }
+            recentAdmissions: { type: array, items: { type: object } }
+            cabins: { type: array, items: { type: object } }
+            recentActivity: { type: array, items: { type: object } }

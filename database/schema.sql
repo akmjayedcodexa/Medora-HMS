@@ -71,7 +71,7 @@ CREATE TABLE departments (
 -- ---------------------------------------------------------------------
 CREATE TABLE doctors (
   id                  BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  doctor_code         VARCHAR(20)     NOT NULL,
+  doctor_code         VARCHAR(24)     NOT NULL,
   full_name           VARCHAR(120)    NOT NULL,
   license_number      VARCHAR(40)     NOT NULL,
   department_id       BIGINT UNSIGNED NOT NULL,
