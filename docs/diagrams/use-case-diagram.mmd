@@ -1,0 +1,62 @@
+flowchart LR
+    Staff["Hospital Staff"]
+    Admin["System Administrator"]
+
+    subgraph SYS["Medora HMS"]
+        direction TB
+        UC01(["Sign in / refresh session"])
+        UC02(["Register staff account"])
+        UC03(["Manage doctors & availability"])
+        UC04(["Manage departments"])
+        UC05(["Register & manage patients"])
+        UC06(["Book / reschedule appointment"])
+        UC07(["Mark appointment outcome"])
+        UC08(["Admit patient to cabin"])
+        UC09(["Discharge patient"])
+        UC10(["Schedule / complete operation"])
+        UC11(["Create & edit invoice"])
+        UC12(["Record payment & print invoice"])
+        UC13(["Approve / reject registration"])
+        UC14(["Block / unblock accounts"])
+        UC15(["Review audit log"])
+        UC16(["Update own profile & password"])
+        UC17(["Search & filter hospital records"])
+    end
+
+    Staff --> UC01
+    Staff --> UC02
+    Staff --> UC03
+    Staff --> UC04
+    Staff --> UC05
+    Staff --> UC06
+    Staff --> UC07
+    Staff --> UC08
+    Staff --> UC09
+    Staff --> UC10
+    Staff --> UC11
+    Staff --> UC12
+    Staff --> UC16
+    Staff --> UC17
+    Admin --> UC01
+    Admin --> UC03
+    Admin --> UC04
+    Admin --> UC05
+    Admin --> UC06
+    Admin --> UC08
+    Admin --> UC09
+    Admin --> UC10
+    Admin --> UC11
+    Admin --> UC12
+    Admin --> UC13
+    Admin --> UC14
+    Admin --> UC15
+    Admin --> UC16
+    Admin --> UC17
+
+    UC08 -. "includes (transaction)" .-> UC09
+    UC08 -. "includes" .-> UC18(["Validate cabin availability & prevent double allocation"])
+    UC06 -. "includes" .-> UC19(["Detect doctor & patient slot conflicts"])
+    UC11 -. "extends" .-> UC20(["Auto-calculate cabin & operation charges"])
+    UC12 -. "includes" .-> UC21(["Revoke/clear payment status & audit"])
+    UC13 -. "includes" .-> UC22(["Write audit log entry"])
+    UC14 -. "includes" .-> UC22
