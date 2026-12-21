@@ -1,0 +1,99 @@
+import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { authApi } from '../services/auth';
+import { restoreSession, setAccessToken, setSessionExpiredHandler } from '../services/api';
+import type { UserPublic } from '../types';
+
+type AuthStatus = 'loading' | 'authenticated' | 'unauthenticated';
+
+interface AuthContextValue {
+  user: UserPublic | null;
+  status: AuthStatus;
+  isAuthenticated: boolean;
+  isAdmin: boolean;
+  login: (email: string, password: string) => Promise<UserPublic>;
+  logout: () => Promise<void>;
+  clearSession: () => void;
+  updateUser: (user: UserPublic) => void;
+}
+
+const AuthContext = createContext<AuthContextValue | undefined>(undefined);
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient();
+  const [user, setUser] = useState<UserPublic | null>(null);
+  const [status, setStatus] = useState<AuthStatus>('loading');
+
+  const clearLocalSession = useCallback(() => {
+    setAccessToken(null);
+    setUser(null);
+    setStatus('unauthenticated');
+    queryClient.clear();
+  }, [queryClient]);
+
+  // Attempt to restore the session from the HttpOnly refresh cookie on load.
+  useEffect(() => {
+    let cancelled = false;
+    restoreSession()
+      .then((session) => {
+        if (cancelled) return;
+        setUser(session.user);
+        setStatus('authenticated');
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setAccessToken(null);
+        setUser(null);
+        setStatus('unauthenticated');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // When a refresh attempt fails mid-session, drop local auth and route guards redirect to /login.
+  useEffect(() => {
+    setSessionExpiredHandler(clearLocalSession);
+    return () => setSessionExpiredHandler(null);
+  }, [clearLocalSession]);
+
+  const login = useCallback(async (email: string, password: string) => {
+    const session = await authApi.login(email, password);
+    setAccessToken(session.accessToken);
+    setUser(session.user);
+    setStatus('authenticated');
+    return session.user;
+  }, []);
+
+  const logout = useCallback(async () => {
+    try {
+      await authApi.logout();
+    } catch {
+      // Even if the network call fails, clear the local session immediately.
+    } finally {
+      clearLocalSession();
+    }
+  }, [clearLocalSession]);
+
+  const value = useMemo<AuthContextValue>(
+    () => ({
+      user,
+      status,
+      isAuthenticated: status === 'authenticated' && Boolean(user),
+      isAdmin: user?.role === 'admin',
+      login,
+      logout,
+      clearSession: clearLocalSession,
+      updateUser: (next: UserPublic) => setUser(next),
+    }),
+    [user, status, login, logout, clearLocalSession],
+  );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+export function useAuth(): AuthContextValue {
+  const context = useContext(AuthContext);
+  if (!context) throw new Error('useAuth must be used inside an AuthProvider');
+  return context;
+}
