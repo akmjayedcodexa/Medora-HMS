@@ -1,0 +1,247 @@
+import { useEffect, useState } from 'react';
+import { Alert, Box, Button, CircularProgress, MenuItem, TextField } from '@mui/material';
+import { Controller, useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { SideDrawer } from '../../components/common/SideDrawer';
+import { useToast } from '../../contexts/ToastContext';
+import { departmentsApi, doctorsApi } from '../../services/clinical';
+import type { Doctor } from '../../types';
+import { getErrorMessage, parseApiError } from '../../utils/errors';
+import { todayISO } from '../../utils/format';
+
+const schema = z.object({
+  fullName: z.string().trim().min(2, 'Enter the doctor’s full name.').max(120, 'Name is too long.'),
+  licenseNumber: z
+    .string()
+    .trim()
+    .min(4, 'License number must be at least 4 characters.')
+    .max(40, 'License number is too long.')
+    .regex(/^[A-Za-z0-9][A-Za-z0-9/-]*$/, 'Use letters, numbers, hyphens and slashes only.'),
+  departmentId: z.number({ invalid_type_error: 'Select a department.' }).int().positive('Select a department.'),
+  specialization: z.string().trim().min(2, 'Enter a specialization.').max(120, 'Specialization is too long.'),
+  qualifications: z.string().trim().min(2, 'Enter qualifications.').max(255, 'Qualifications are too long.'),
+  email: z.union([z.literal(''), z.string().trim().email('Enter a valid email address.')]).optional(),
+  phone: z.string().trim().regex(/^[+\d][\d\s\-()]{6,24}$/, 'Enter a valid phone number.'),
+  joinedDate: z.string().min(1, 'Joining date is required.'),
+  availabilityStatus: z.enum(['available', 'on_leave', 'unavailable']),
+});
+
+type FormValues = z.infer<typeof schema>;
+
+interface Props {
+  open: boolean;
+  onClose: () => void;
+  doctor?: Doctor | null;
+  onSaved?: (doctor: Doctor) => void;
+}
+
+const availabilityOptions = [
+  { value: 'available', label: 'Available — can be scheduled' },
+  { value: 'on_leave', label: 'On leave' },
+  { value: 'unavailable', label: 'Unavailable' },
+];
+
+export function DoctorFormDrawer({ open, onClose, doctor, onSaved }: Props) {
+  const isEdit = Boolean(doctor);
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const departmentsQuery = useQuery({
+    queryKey: ['departments'],
+    queryFn: () => departmentsApi.list(),
+    enabled: open,
+    staleTime: 60_000,
+  });
+
+  const {
+    register,
+    handleSubmit,
+    control,
+    reset,
+    setError,
+    formState: { errors },
+  } = useForm<FormValues>({
+    resolver: zodResolver(schema),
+    defaultValues: {
+      fullName: '',
+      licenseNumber: '',
+      departmentId: 0,
+      specialization: '',
+      qualifications: '',
+      email: '',
+      phone: '',
+      joinedDate: todayISO(),
+      availabilityStatus: 'available',
+    },
+    mode: 'onTouched',
+  });
+
+  useEffect(() => {
+    if (!open) return;
+    setFormError(null);
+    reset({
+      fullName: doctor?.fullName ?? '',
+      licenseNumber: doctor?.licenseNumber ?? '',
+      departmentId: doctor?.departmentId ?? 0,
+      specialization: doctor?.specialization ?? '',
+      qualifications: doctor?.qualifications ?? '',
+      email: doctor?.email ?? '',
+      phone: doctor?.phone ?? '',
+      joinedDate: doctor?.joinedDate ?? todayISO(),
+      availabilityStatus: doctor?.availabilityStatus ?? 'available',
+    });
+  }, [open, doctor, reset]);
+
+  const mutation = useMutation({
+    mutationFn: async (values: FormValues) => {
+      const payload = {
+        fullName: values.fullName.trim(),
+        licenseNumber: values.licenseNumber.trim().toUpperCase(),
+        departmentId: values.departmentId,
+        specialization: values.specialization.trim(),
+        qualifications: values.qualifications.trim(),
+        email: values.email?.trim() || null,
+        phone: values.phone.trim(),
+        joinedDate: values.joinedDate,
+      };
+      if (isEdit && doctor) return doctorsApi.update(doctor.id, payload);
+      return doctorsApi.create({ ...payload, availabilityStatus: values.availabilityStatus });
+    },
+    onSuccess: async (saved) => {
+      await queryClient.invalidateQueries();
+      toast.success(isEdit ? `${saved.fullName}'s profile was updated.` : `${saved.fullName} was added to the medical staff.`);
+      onSaved?.(saved);
+      onClose();
+    },
+    onError: (error) => {
+      const parsed = parseApiError(error);
+      setFormError(parsed.message);
+      for (const detail of parsed.details) {
+        if (detail.field && detail.field in schema.shape) {
+          setError(detail.field as keyof FormValues, { type: 'server', message: detail.message });
+        }
+      }
+    },
+  });
+
+  const onSubmit = (values: FormValues) => {
+    setFormError(null);
+    mutation.mutate(values);
+  };
+
+  return (
+    <SideDrawer
+      open={open}
+      onClose={onClose}
+      disableClose={mutation.isPending}
+      title={isEdit ? 'Edit doctor profile' : 'Add a doctor'}
+      subtitle={isEdit ? `Update credentials and department for ${doctor?.fullName}.` : 'Register a clinician so they can be assigned to appointments, admissions and operations.'}
+      width={590}
+      footer={
+        <>
+          <Button color="inherit" onClick={onClose} disabled={mutation.isPending}>
+            Cancel
+          </Button>
+          <Button type="submit" form="doctor-form" variant="contained" disabled={mutation.isPending} startIcon={mutation.isPending ? <CircularProgress size={14} color="inherit" /> : undefined}>
+            {mutation.isPending ? 'Saving…' : isEdit ? 'Save changes' : 'Add doctor'}
+          </Button>
+        </>
+      }
+    >
+      <Box component="form" id="doctor-form" noValidate onSubmit={handleSubmit(onSubmit)} sx={{ display: 'flex', flexDirection: 'column', gap: 2.25 }}>
+        {formError && (
+          <Alert severity="error" onClose={() => setFormError(null)}>
+            {formError}
+          </Alert>
+        )}
+
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>
+          <TextField label="Full name" required placeholder="e.g. Aisha Rahman" error={Boolean(errors.fullName)} helperText={errors.fullName?.message} {...register('fullName')} />
+          <TextField
+            label="License number"
+            required
+            placeholder="e.g. LIC-CARD-1001"
+            error={Boolean(errors.licenseNumber)}
+            helperText={errors.licenseNumber?.message ?? 'Must be unique across all doctors.'}
+            inputProps={{ style: { textTransform: 'uppercase' } }}
+            {...register('licenseNumber')}
+          />
+          <Controller
+            name="departmentId"
+            control={control}
+            render={({ field }) => (
+              <TextField
+                select
+                label="Department"
+                required
+                value={field.value > 0 ? field.value : ''}
+                onChange={(event) => field.onChange(Number(event.target.value))}
+                error={Boolean(errors.departmentId)}
+                helperText={errors.departmentId?.message}
+                SelectProps={{ MenuProps: { PaperProps: { sx: { maxHeight: 300 } } } }}
+              >
+                <MenuItem value="" disabled>
+                  Select a department
+                </MenuItem>
+                {(departmentsQuery.data ?? []).map((department) => (
+                  <MenuItem key={department.id} value={department.id}>
+                    {department.name}
+                  </MenuItem>
+                ))}
+              </TextField>
+            )}
+          />
+          <TextField label="Specialization" required placeholder="e.g. Interventional Cardiology" error={Boolean(errors.specialization)} helperText={errors.specialization?.message} {...register('specialization')} />
+          <Box sx={{ gridColumn: { sm: 'span 2' } }}>
+            <TextField label="Qualifications" required placeholder="e.g. MBBS, MD (Cardiology), FACC" error={Boolean(errors.qualifications)} helperText={errors.qualifications?.message} {...register('qualifications')} />
+          </Box>
+          <TextField label="Email address" type="email" placeholder="name@medora.health" error={Boolean(errors.email)} helperText={errors.email?.message} {...register('email')} />
+          <TextField label="Phone number" required placeholder="+86 25 5550 2101" error={Boolean(errors.phone)} helperText={errors.phone?.message} {...register('phone')} />
+          <TextField
+            label="Joining date"
+            type="date"
+            required
+            InputLabelProps={{ shrink: true }}
+            inputProps={{ max: todayISO() }}
+            error={Boolean(errors.joinedDate)}
+            helperText={errors.joinedDate?.message}
+            {...register('joinedDate')}
+          />
+          {!isEdit ? (
+            <Controller
+              name="availabilityStatus"
+              control={control}
+              render={({ field }) => (
+                <TextField select label="Initial availability" value={field.value} onChange={field.onChange} error={Boolean(errors.availabilityStatus)} helperText={errors.availabilityStatus?.message}>
+                  {availabilityOptions.map((option) => (
+                    <MenuItem key={option.value} value={option.value}>
+                      {option.label}
+                    </MenuItem>
+                  ))}
+                </TextField>
+              )}
+            />
+          ) : (
+            <Box sx={{ display: 'flex', alignItems: 'center', px: 1.25, borderRadius: '9px', border: '1px dashed', borderColor: 'divider', backgroundColor: '#F8FAFC' }}>
+              <Box>
+                <Box component="span" sx={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: 'text.primary' }}>
+                  Availability is managed separately
+                </Box>
+                <Box component="span" sx={{ display: 'block', fontSize: 11.5, color: 'text.secondary' }}>
+                  Use the availability control on the profile to mark leave or unavailability.
+                </Box>
+              </Box>
+            </Box>
+          )}
+        </Box>
+
+        {departmentsQuery.isError && (
+          <Alert severity="warning">Departments could not be loaded. Close this panel and check your connection before trying again.</Alert>
+        )}
+      </Box>
+    </SideDrawer>
+  );
+}
