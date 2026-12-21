@@ -204,6 +204,7 @@ CREATE TABLE admissions (
   status                 ENUM('admitted', 'discharged') NOT NULL DEFAULT 'admitted',
   admission_reason       VARCHAR(255)    NOT NULL,
   notes                  VARCHAR(500)    NULL,
+  discharge_notes        VARCHAR(500)    NULL,
   created_by             BIGINT UNSIGNED NULL,
   created_at             TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at             TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
