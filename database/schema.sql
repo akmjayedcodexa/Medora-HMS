@@ -1,0 +1,406 @@
+-- =====================================================================
+-- Medora HMS — Database Schema (MySQL 8+, InnoDB, 3NF)
+-- Apply with:  mysql -u root -p medora_hms < database/schema.sql
+-- The schema is deterministic and rebuilds all tables when executed.
+-- =====================================================================
+
+SET NAMES utf8mb4;
+SET FOREIGN_KEY_CHECKS = 0;
+
+DROP TABLE IF EXISTS notifications;
+DROP TABLE IF EXISTS revoked_tokens;
+DROP TABLE IF EXISTS activity_logs;
+DROP TABLE IF EXISTS invoice_payments;
+DROP TABLE IF EXISTS invoice_items;
+DROP TABLE IF EXISTS invoices;
+DROP TABLE IF EXISTS operations;
+DROP TABLE IF EXISTS admissions;
+DROP TABLE IF EXISTS appointments;
+DROP TABLE IF EXISTS cabins;
+DROP TABLE IF EXISTS patients;
+DROP TABLE IF EXISTS doctors;
+DROP TABLE IF EXISTS departments;
+DROP TABLE IF EXISTS users;
+
+SET FOREIGN_KEY_CHECKS = 1;
+
+-- ---------------------------------------------------------------------
+-- 1. users — staff and administrator accounts
+-- ---------------------------------------------------------------------
+CREATE TABLE users (
+  id            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  full_name     VARCHAR(120)    NOT NULL,
+  email         VARCHAR(160)    NOT NULL,
+  password_hash VARCHAR(255)    NOT NULL,
+  role          ENUM('admin', 'staff') NOT NULL DEFAULT 'staff',
+  status        ENUM('pending', 'active', 'blocked', 'rejected') NOT NULL DEFAULT 'pending',
+  token_version INT UNSIGNED    NOT NULL DEFAULT 0,
+  approved_by   BIGINT UNSIGNED NULL,
+  approved_at   DATETIME        NULL,
+  last_login_at DATETIME        NULL,
+  created_at    TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at    TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_users_email (email),
+  KEY idx_users_status (status),
+  KEY idx_users_role_status (role, status),
+  CONSTRAINT fk_users_approver
+    FOREIGN KEY (approved_by) REFERENCES users (id)
+    ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------
+-- 2. departments — clinical departments
+-- ---------------------------------------------------------------------
+CREATE TABLE departments (
+  id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  name        VARCHAR(100)    NOT NULL,
+  code        VARCHAR(12)     NOT NULL,
+  description VARCHAR(500)    NULL,
+  location    VARCHAR(120)    NULL,
+  phone       VARCHAR(30)     NULL,
+  created_at  TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at  TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_departments_name (name),
+  UNIQUE KEY uq_departments_code (code)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------
+-- 3. doctors — clinicians; archived rather than hard-deleted
+-- ---------------------------------------------------------------------
+CREATE TABLE doctors (
+  id                  BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  doctor_code         VARCHAR(20)     NOT NULL,
+  full_name           VARCHAR(120)    NOT NULL,
+  license_number      VARCHAR(40)     NOT NULL,
+  department_id       BIGINT UNSIGNED NOT NULL,
+  specialization      VARCHAR(120)    NOT NULL,
+  qualifications      VARCHAR(255)    NOT NULL,
+  email               VARCHAR(160)    NULL,
+  phone               VARCHAR(30)     NOT NULL,
+  availability_status ENUM('available', 'on_leave', 'unavailable') NOT NULL DEFAULT 'available',
+  joined_date         DATE            NOT NULL,
+  is_archived         TINYINT(1)      NOT NULL DEFAULT 0,
+  archived_at         DATETIME        NULL,
+  created_at          TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at          TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_doctors_code (doctor_code),
+  UNIQUE KEY uq_doctors_license (license_number),
+  KEY idx_doctors_department (department_id),
+  KEY idx_doctors_availability (availability_status, is_archived),
+  KEY idx_doctors_name (full_name),
+  CONSTRAINT fk_doctors_department
+    FOREIGN KEY (department_id) REFERENCES departments (id)
+    ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT chk_doctors_archive CHECK (is_archived IN (0, 1))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------
+-- 4. patients — demographic and current-status records
+-- ---------------------------------------------------------------------
+CREATE TABLE patients (
+  id                      BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  patient_code            VARCHAR(24)     NOT NULL,
+  full_name               VARCHAR(120)    NOT NULL,
+  date_of_birth           DATE            NOT NULL,
+  gender                  ENUM('male', 'female', 'other') NOT NULL,
+  phone                   VARCHAR(30)     NOT NULL,
+  email                   VARCHAR(160)    NULL,
+  address                 VARCHAR(300)    NOT NULL,
+  blood_group             ENUM('A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-', 'unknown') NOT NULL DEFAULT 'unknown',
+  emergency_contact_name  VARCHAR(120)    NULL,
+  emergency_contact_phone VARCHAR(30)     NULL,
+  status                  ENUM('active', 'admitted', 'discharged', 'archived') NOT NULL DEFAULT 'active',
+  archived_at             DATETIME        NULL,
+  created_by              BIGINT UNSIGNED NULL,
+  created_at              TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at              TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_patients_code (patient_code),
+  KEY idx_patients_name (full_name),
+  KEY idx_patients_phone (phone),
+  KEY idx_patients_status (status),
+  KEY idx_patients_created_at (created_at),
+  CONSTRAINT fk_patients_creator
+    FOREIGN KEY (created_by) REFERENCES users (id)
+    ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------
+-- 5. cabins — inpatient beds / rooms and their physical attributes
+-- ---------------------------------------------------------------------
+CREATE TABLE cabins (
+  id           BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  cabin_number VARCHAR(16)     NOT NULL,
+  floor        INT             NOT NULL,
+  cabin_type   ENUM('general', 'vip', 'icu') NOT NULL,
+  daily_rate   DECIMAL(10, 2)  NOT NULL,
+  status       ENUM('available', 'occupied', 'maintenance') NOT NULL DEFAULT 'available',
+  notes        VARCHAR(255)    NULL,
+  created_at   TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at   TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_cabins_number (cabin_number),
+  KEY idx_cabins_status (status),
+  KEY idx_cabins_floor (floor, cabin_number),
+  KEY idx_cabins_type (cabin_type),
+  CONSTRAINT chk_cabins_rate CHECK (daily_rate >= 0),
+  CONSTRAINT chk_cabins_floor CHECK (floor BETWEEN 0 AND 100)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------
+-- 6. appointments — outpatient consultations and their lifecycle
+-- ---------------------------------------------------------------------
+CREATE TABLE appointments (
+  id               BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  appointment_code VARCHAR(24)     NOT NULL,
+  patient_id       BIGINT UNSIGNED NOT NULL,
+  doctor_id        BIGINT UNSIGNED NOT NULL,
+  department_id    BIGINT UNSIGNED NOT NULL,
+  appointment_date DATE            NOT NULL,
+  start_time       TIME            NOT NULL,
+  end_time         TIME            NOT NULL,
+  status           ENUM('scheduled', 'completed', 'cancelled', 'no_show') NOT NULL DEFAULT 'scheduled',
+  reason           VARCHAR(255)    NOT NULL,
+  notes            VARCHAR(500)    NULL,
+  created_by       BIGINT UNSIGNED NULL,
+  created_at       TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at       TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_appointments_code (appointment_code),
+  KEY idx_appointments_doctor_slot (doctor_id, appointment_date, status, start_time, end_time),
+  KEY idx_appointments_patient (patient_id, appointment_date),
+  KEY idx_appointments_date_status (appointment_date, status),
+  KEY idx_appointments_department (department_id),
+  CONSTRAINT fk_appointments_patient
+    FOREIGN KEY (patient_id) REFERENCES patients (id)
+    ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT fk_appointments_doctor
+    FOREIGN KEY (doctor_id) REFERENCES doctors (id)
+    ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT fk_appointments_department
+    FOREIGN KEY (department_id) REFERENCES departments (id)
+    ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT fk_appointments_creator
+    FOREIGN KEY (created_by) REFERENCES users (id)
+    ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT chk_appointments_time CHECK (end_time > start_time)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------
+-- 7. admissions — inpatient stays connecting patients, cabins and doctors
+-- ---------------------------------------------------------------------
+CREATE TABLE admissions (
+  id                     BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  admission_code         VARCHAR(24)     NOT NULL,
+  patient_id             BIGINT UNSIGNED NOT NULL,
+  cabin_id               BIGINT UNSIGNED NOT NULL,
+  doctor_id              BIGINT UNSIGNED NOT NULL,
+  admitted_at            DATETIME        NOT NULL,
+  expected_discharge_date DATE           NULL,
+  discharged_at          DATETIME        NULL,
+  status                 ENUM('admitted', 'discharged') NOT NULL DEFAULT 'admitted',
+  admission_reason       VARCHAR(255)    NOT NULL,
+  notes                  VARCHAR(500)    NULL,
+  created_by             BIGINT UNSIGNED NULL,
+  created_at             TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at             TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_admissions_code (admission_code),
+  KEY idx_admissions_patient_status (patient_id, status),
+  KEY idx_admissions_cabin_status (cabin_id, status),
+  KEY idx_admissions_doctor (doctor_id),
+  KEY idx_admissions_admitted_at (admitted_at),
+  CONSTRAINT fk_admissions_patient
+    FOREIGN KEY (patient_id) REFERENCES patients (id)
+    ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT fk_admissions_cabin
+    FOREIGN KEY (cabin_id) REFERENCES cabins (id)
+    ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT fk_admissions_doctor
+    FOREIGN KEY (doctor_id) REFERENCES doctors (id)
+    ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT fk_admissions_creator
+    FOREIGN KEY (created_by) REFERENCES users (id)
+    ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT chk_admissions_discharge CHECK (discharged_at IS NULL OR discharged_at >= admitted_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------
+-- 8. operations — scheduled surgical procedures
+-- ---------------------------------------------------------------------
+CREATE TABLE operations (
+  id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  operation_code  VARCHAR(24)     NOT NULL,
+  patient_id      BIGINT UNSIGNED NOT NULL,
+  doctor_id       BIGINT UNSIGNED NOT NULL,
+  operation_name  VARCHAR(180)    NOT NULL,
+  operation_date  DATE            NOT NULL,
+  start_time      TIME            NOT NULL,
+  end_time        TIME            NOT NULL,
+  cost            DECIMAL(12, 2)  NOT NULL,
+  status          ENUM('scheduled', 'completed', 'cancelled') NOT NULL DEFAULT 'scheduled',
+  notes           VARCHAR(500)    NULL,
+  created_by      BIGINT UNSIGNED NULL,
+  created_at      TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at      TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_operations_code (operation_code),
+  KEY idx_operations_doctor_slot (doctor_id, operation_date, status, start_time, end_time),
+  KEY idx_operations_patient (patient_id, operation_date),
+  KEY idx_operations_date_status (operation_date, status),
+  CONSTRAINT fk_operations_patient
+    FOREIGN KEY (patient_id) REFERENCES patients (id)
+    ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT fk_operations_doctor
+    FOREIGN KEY (doctor_id) REFERENCES doctors (id)
+    ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT fk_operations_creator
+    FOREIGN KEY (created_by) REFERENCES users (id)
+    ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT chk_operations_time CHECK (end_time > start_time),
+  CONSTRAINT chk_operations_cost CHECK (cost >= 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------
+-- 9. invoices — billing headers. Totals are derived from invoice_items,
+--    and payments are recorded in invoice_payments (no duplicated totals).
+-- ---------------------------------------------------------------------
+CREATE TABLE invoices (
+  id             BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  invoice_number VARCHAR(24)     NOT NULL,
+  patient_id     BIGINT UNSIGNED NOT NULL,
+  admission_id   BIGINT UNSIGNED NULL,
+  status         ENUM('unpaid', 'paid') NOT NULL DEFAULT 'unpaid',
+  issued_date    DATE            NOT NULL,
+  due_date       DATE            NOT NULL,
+  paid_at        DATETIME        NULL,
+  notes          VARCHAR(500)    NULL,
+  created_by     BIGINT UNSIGNED NULL,
+  created_at     TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at     TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_invoices_number (invoice_number),
+  UNIQUE KEY uq_invoices_admission (admission_id),
+  KEY idx_invoices_patient (patient_id),
+  KEY idx_invoices_status_due (status, due_date),
+  KEY idx_invoices_issued (issued_date),
+  CONSTRAINT fk_invoices_patient
+    FOREIGN KEY (patient_id) REFERENCES patients (id)
+    ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT fk_invoices_admission
+    FOREIGN KEY (admission_id) REFERENCES admissions (id)
+    ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT fk_invoices_creator
+    FOREIGN KEY (created_by) REFERENCES users (id)
+    ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT chk_invoices_due CHECK (due_date >= issued_date)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------
+-- 10. invoice_items — itemised charges (cabin, operation, additional service)
+-- ---------------------------------------------------------------------
+CREATE TABLE invoice_items (
+  id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  invoice_id  BIGINT UNSIGNED NOT NULL,
+  category    ENUM('cabin', 'operation', 'additional_service') NOT NULL,
+  description VARCHAR(255)    NOT NULL,
+  quantity    INT UNSIGNED    NOT NULL,
+  unit_price  DECIMAL(12, 2)  NOT NULL,
+  source_type ENUM('manual', 'admission', 'operation') NOT NULL DEFAULT 'manual',
+  source_id   BIGINT UNSIGNED NULL,
+  created_at  TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_invoice_items_source (invoice_id, category, source_type, source_id),
+  KEY idx_invoice_items_invoice (invoice_id),
+  CONSTRAINT fk_invoice_items_invoice
+    FOREIGN KEY (invoice_id) REFERENCES invoices (id)
+    ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT chk_invoice_items_quantity CHECK (quantity > 0),
+  CONSTRAINT chk_invoice_items_price CHECK (unit_price >= 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------
+-- 11. invoice_payments — append-only payment history
+-- ---------------------------------------------------------------------
+CREATE TABLE invoice_payments (
+  id             BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  invoice_id     BIGINT UNSIGNED NOT NULL,
+  amount         DECIMAL(12, 2)  NOT NULL,
+  payment_method ENUM('cash', 'card', 'bank_transfer', 'insurance') NOT NULL,
+  reference      VARCHAR(80)     NULL,
+  received_by    BIGINT UNSIGNED NULL,
+  paid_at        DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  created_at     TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_invoice_payments_invoice (invoice_id),
+  KEY idx_invoice_payments_paid_at (paid_at),
+  CONSTRAINT fk_invoice_payments_invoice
+    FOREIGN KEY (invoice_id) REFERENCES invoices (id)
+    ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT fk_invoice_payments_receiver
+    FOREIGN KEY (received_by) REFERENCES users (id)
+    ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT chk_invoice_payments_amount CHECK (amount > 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------
+-- 12. activity_logs — audit trail for significant system actions
+-- ---------------------------------------------------------------------
+CREATE TABLE activity_logs (
+  id            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id       BIGINT UNSIGNED NULL,
+  `action`      VARCHAR(80)     NOT NULL,
+  resource_type VARCHAR(50)     NOT NULL,
+  resource_id   VARCHAR(64)     NULL,
+  description   VARCHAR(255)    NOT NULL,
+  ip_address    VARCHAR(45)     NULL,
+  created_at    TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_activity_logs_user (user_id),
+  KEY idx_activity_logs_action (action),
+  KEY idx_activity_logs_resource (resource_type),
+  KEY idx_activity_logs_created (created_at),
+  CONSTRAINT fk_activity_logs_user
+    FOREIGN KEY (user_id) REFERENCES users (id)
+    ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------
+-- 13. revoked_tokens — server-side JWT revocation list (access + refresh)
+-- ---------------------------------------------------------------------
+CREATE TABLE revoked_tokens (
+  jti        VARCHAR(64)     NOT NULL,
+  user_id    BIGINT UNSIGNED NOT NULL,
+  token_type ENUM('access', 'refresh') NOT NULL,
+  expires_at DATETIME        NOT NULL,
+  revoked_at TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (jti),
+  KEY idx_revoked_tokens_user (user_id),
+  KEY idx_revoked_tokens_expiry (expires_at),
+  CONSTRAINT fk_revoked_tokens_user
+    FOREIGN KEY (user_id) REFERENCES users (id)
+    ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------
+-- 14. notifications — real, user-targeted system notifications
+-- ---------------------------------------------------------------------
+CREATE TABLE notifications (
+  id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id    BIGINT UNSIGNED NOT NULL,
+  type       VARCHAR(40)     NOT NULL,
+  title      VARCHAR(150)    NOT NULL,
+  message    VARCHAR(300)    NOT NULL,
+  link       VARCHAR(200)    NULL,
+  is_read    TINYINT(1)      NOT NULL DEFAULT 0,
+  created_at TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_notifications_user_unread (user_id, is_read, created_at),
+  CONSTRAINT fk_notifications_user
+    FOREIGN KEY (user_id) REFERENCES users (id)
+    ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT chk_notifications_read CHECK (is_read IN (0, 1))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
