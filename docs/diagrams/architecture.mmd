@@ -1,0 +1,37 @@
+flowchart TB
+    subgraph CLIENT["Client — Web Browser (desktop, tablet, mobile)"]
+        direction LR
+        UI["React 18 + TypeScript SPA<br/>Vite · React Router · Material UI custom theme"]
+        STATE["TanStack Query server-state cache<br/>React Hook Form + Zod · Axios"]
+        UI <--> STATE
+    end
+
+    subgraph FRONTEND["Frontend application :5173"]
+        ROUTES["Route guards & lazy pages"]
+        AUTHCTX["AuthContext — access token in memory only"]
+        ROUTES --- AUTHCTX
+    end
+
+    subgraph API["Backend REST API :4000 — Express + TypeScript"]
+        direction TB
+        MW["Middleware<br/>Helmet · CORS · rate limits · JWT auth · RBAC · Zod validation"]
+        RT["Routes /api/*"]
+        CTRL["Controllers (HTTP mapping)"]
+        SVC["Services (business rules, transactions, audit, notifications)"]
+        REPO["Repositories (parameterised MySQL queries)"]
+        MW --> RT --> CTRL --> SVC --> REPO
+    end
+
+    subgraph DATA["Data & Documentation"]
+        MYSQL[("MySQL 8.4 · InnoDB<br/>14 tables · FKs · indexes · row locks")]
+        SWAGGER["Swagger UI<br/>/api/docs · 68 operations"]
+    end
+
+    STATE -- "HTTPS JSON + Bearer access token<br/>HttpOnly refresh cookie" --> MW
+    REPO --> MYSQL
+    API --- SWAGGER
+
+    style CLIENT fill:#eef4fb,stroke:#16324F,color:#162337
+    style FRONTEND fill:#f1faf9,stroke:#0D9488,color:#162337
+    style API fill:#fff8ec,stroke:#D97706,color:#162337
+    style DATA fill:#f8fafc,stroke:#64748B,color:#162337

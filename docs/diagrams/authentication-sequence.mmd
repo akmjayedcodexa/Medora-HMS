@@ -1,0 +1,42 @@
+sequenceDiagram
+    autonumber
+    actor User
+    participant UI as React SPA
+    participant Auth as AuthContext / Axios
+    participant API as Express Auth Middleware
+    participant DB as MySQL
+
+    User->>UI: Submit email + password
+    UI->>API: POST /api/auth/login
+    API->>DB: Find user by email (bcrypt compare)
+    alt Invalid credentials
+        API-->>UI: 401 INVALID_CREDENTIALS
+    else Pending / rejected / blocked
+        API-->>UI: 403 ACCOUNT_PENDING / REJECTED / BLOCKED
+    else Active account
+        API->>DB: Update last_login_at, write auth.login audit
+        API-->>UI: 200 { user, accessToken (15 min) } + Set-Cookie medora_refresh (HttpOnly, SameSite=Strict, Path=/api/auth, 7 days)
+        UI->>Auth: Store access token in memory only
+    end
+
+    Note over UI,API: Every protected request
+    UI->>API: Authorization: Bearer <accessToken>
+    API->>API: Verify JWT signature, issuer, audience, expiry, type=access
+    API->>DB: Is jti in revoked_tokens? Load current user + token_version
+    alt Blocked account, stale token_version or revoked token
+        API-->>UI: 403 ACCOUNT_BLOCKED or 401 TOKEN_REVOKED / SESSION_INVALIDATED
+    else Active and valid
+        API-->>UI: Route handler response (role read from DB)
+    end
+
+    Note over UI,API: Access token expires (401)
+    UI->>API: POST /api/auth/refresh (cookie + X-Requested-With: medora-web)
+    API->>DB: Verify refresh JWT, account status, token_version, revocation
+    API->>DB: Revoke old refresh jti, insert audit cleanup
+    API-->>UI: 200 new accessToken + rotated refresh cookie
+    UI->>API: Retry the original request once
+
+    Note over UI,API: Logout / password change / admin block
+    UI->>API: POST /api/auth/logout (Bearer + cookie + client header)
+    API->>DB: Insert access & refresh jti into revoked_tokens, write auth.logout audit
+    API-->>UI: 204 + clear refresh cookie

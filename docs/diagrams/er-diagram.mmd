@@ -1,0 +1,166 @@
+erDiagram
+    USERS {
+        BIGINT id PK
+        VARCHAR full_name
+        VARCHAR email UK
+        VARCHAR password_hash
+        ENUM role "admin | staff"
+        ENUM status "pending | active | blocked | rejected"
+        INT token_version
+        BIGINT approved_by FK
+    }
+    DEPARTMENTS {
+        BIGINT id PK
+        VARCHAR name UK
+        VARCHAR code UK
+        VARCHAR location
+        VARCHAR phone
+    }
+    DOCTORS {
+        BIGINT id PK
+        VARCHAR doctor_code UK
+        VARCHAR full_name
+        VARCHAR license_number UK
+        BIGINT department_id FK
+        VARCHAR specialization
+        ENUM availability_status
+        DATE joined_date
+        BOOLEAN is_archived
+    }
+    PATIENTS {
+        BIGINT id PK
+        VARCHAR patient_code UK
+        VARCHAR full_name
+        DATE date_of_birth
+        ENUM gender
+        VARCHAR phone
+        ENUM blood_group
+        ENUM status "active | admitted | discharged | archived"
+        BIGINT created_by FK
+    }
+    CABINS {
+        BIGINT id PK
+        VARCHAR cabin_number UK
+        INT floor
+        ENUM cabin_type "general | vip | icu"
+        DECIMAL_10_2 daily_rate
+        ENUM status "available | occupied | maintenance"
+    }
+    APPOINTMENTS {
+        BIGINT id PK
+        VARCHAR appointment_code UK
+        BIGINT patient_id FK
+        BIGINT doctor_id FK
+        BIGINT department_id FK
+        DATE appointment_date
+        TIME start_time
+        TIME end_time
+        ENUM status "scheduled | completed | cancelled | no_show"
+        BIGINT created_by FK
+    }
+    ADMISSIONS {
+        BIGINT id PK
+        VARCHAR admission_code UK
+        BIGINT patient_id FK
+        BIGINT cabin_id FK
+        BIGINT doctor_id FK
+        DATETIME admitted_at
+        DATETIME discharged_at
+        ENUM status "admitted | discharged"
+        BIGINT created_by FK
+    }
+    OPERATIONS {
+        BIGINT id PK
+        VARCHAR operation_code UK
+        BIGINT patient_id FK
+        BIGINT doctor_id FK
+        VARCHAR operation_name
+        DATE operation_date
+        TIME start_time
+        TIME end_time
+        DECIMAL_12_2 cost
+        ENUM status "scheduled | completed | cancelled"
+        BIGINT created_by FK
+    }
+    INVOICES {
+        BIGINT id PK
+        VARCHAR invoice_number UK
+        BIGINT patient_id FK
+        BIGINT admission_id FK "UK - one invoice per admission"
+        ENUM status "unpaid | paid"
+        DATE issued_date
+        DATE due_date
+        DATETIME paid_at
+        BIGINT created_by FK
+    }
+    INVOICE_ITEMS {
+        BIGINT id PK
+        BIGINT invoice_id FK
+        ENUM category "cabin | operation | additional_service"
+        VARCHAR description
+        INT quantity
+        DECIMAL_12_2 unit_price
+        ENUM source_type "manual | admission | operation"
+        BIGINT source_id "logical reference"
+    }
+    INVOICE_PAYMENTS {
+        BIGINT id PK
+        BIGINT invoice_id FK "UK"
+        DECIMAL_12_2 amount
+        ENUM payment_method
+        VARCHAR reference
+        BIGINT received_by FK
+        DATETIME paid_at
+    }
+    ACTIVITY_LOGS {
+        BIGINT id PK
+        BIGINT user_id FK
+        VARCHAR action
+        VARCHAR resource_type
+        VARCHAR resource_id
+        VARCHAR description
+        VARCHAR ip_address
+        TIMESTAMP created_at
+    }
+    REVOKED_TOKENS {
+        VARCHAR jti PK
+        BIGINT user_id FK
+        ENUM token_type "access | refresh"
+        DATETIME expires_at
+    }
+    NOTIFICATIONS {
+        BIGINT id PK
+        BIGINT user_id FK
+        VARCHAR type
+        VARCHAR title
+        VARCHAR message
+        VARCHAR link
+        BOOLEAN is_read
+    }
+
+    USERS ||--o{ USERS : "approves"
+    USERS ||--o{ ACTIVITY_LOGS : "performs"
+    USERS ||--o{ REVOKED_TOKENS : "owns"
+    USERS ||--o{ NOTIFICATIONS : "receives"
+    USERS ||--o{ PATIENTS : "registers"
+    USERS ||--o{ APPOINTMENTS : "books"
+    USERS ||--o{ ADMISSIONS : "records"
+    USERS ||--o{ OPERATIONS : "schedules"
+    USERS ||--o{ INVOICES : "issues"
+    USERS ||--o{ INVOICE_PAYMENTS : "receives"
+
+    DEPARTMENTS ||--o{ DOCTORS : "employs"
+    DEPARTMENTS ||--o{ APPOINTMENTS : "classifies"
+    DOCTORS ||--o{ APPOINTMENTS : "consultant"
+    DOCTORS ||--o{ ADMISSIONS : "attends"
+    DOCTORS ||--o{ OPERATIONS : "surgeon"
+
+    PATIENTS ||--o{ APPOINTMENTS : "attends"
+    PATIENTS ||--o{ ADMISSIONS : "undergoes"
+    PATIENTS ||--o{ OPERATIONS : "undergoes"
+    PATIENTS ||--o{ INVOICES : "is billed"
+
+    CABINS ||--o{ ADMISSIONS : "accommodates"
+    ADMISSIONS ||--o| INVOICES : "settled by"
+    INVOICES ||--|{ INVOICE_ITEMS : "contains"
+    INVOICES ||--o| INVOICE_PAYMENTS : "is paid by"
