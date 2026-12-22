@@ -1,6 +1,7 @@
 import { DbConnection, pool, withTransaction } from '../config/db';
 import * as repo from '../repositories/cabinRepository';
 import { AppError } from '../utils/AppError';
+import { normalizeMoney } from '../utils/money';
 import { audit } from './auditService';
 import { CabinStatusInput, CreateCabinInput, ListCabinsQuery, UpdateCabinInput } from '../validators/cabinValidators';
 
@@ -78,6 +79,19 @@ export async function updateCabin(id: number, input: UpdateCabinInput, ctx: Cont
       throw AppError.conflict(`Cabin ${input.cabinNumber} already exists.`, 'CABIN_NUMBER_IN_USE', [
         { field: 'cabinNumber', message: 'This cabin number is already in use.' },
       ]);
+    }
+    const billingChanged =
+      input.cabinNumber !== existing.cabinNumber ||
+      input.cabinType !== existing.cabinType ||
+      normalizeMoney(input.dailyRate) !== normalizeMoney(existing.dailyRate);
+    if (billingChanged) {
+      const uninvoiced = await repo.countUninvoicedDischargedAdmissions(id, conn);
+      if (uninvoiced > 0) {
+        throw AppError.conflict(
+          `Cabin ${existing.cabinNumber} has ${uninvoiced} discharged stay${uninvoiced === 1 ? '' : 's'} that ${uninvoiced === 1 ? 'has' : 'have'} not been invoiced yet. Issue the invoice before changing the cabin number, type or daily rate.`,
+          'CABIN_HAS_UNBILLED_STAY',
+        );
+      }
     }
     await repo.updateCabinRow(
       id,

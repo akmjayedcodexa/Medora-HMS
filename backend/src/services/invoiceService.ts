@@ -3,7 +3,7 @@ import * as invoiceRepo from '../repositories/invoiceRepository';
 import { InvoiceCategory, NewInvoiceItem, PaymentMethod, SourceType } from '../repositories/invoiceRepository';
 import { findAdmissionBaseForUpdate, findAdmissionById } from '../repositories/admissionRepository';
 import { findBillableOperationsForPatient } from '../repositories/operationRepository';
-import { findPatientById } from '../repositories/patientRepository';
+import { findPatientForUpdate } from '../repositories/patientRepository';
 import { AppError } from '../utils/AppError';
 import { generateBusinessCode } from '../utils/codes';
 import { centsToMoney, moneyToCents, normalizeMoney, MAX_MONEY_CENTS } from '../utils/money';
@@ -134,7 +134,8 @@ export async function createInvoice(input: CreateInvoiceInput, ctx: Context) {
   }
 
   return withTransaction(async (conn) => {
-    const patient = await findPatientById(input.patientId, conn);
+    // Lock the patient row so invoicing serialises with archive/restore.
+    const patient = await findPatientForUpdate(input.patientId, conn);
     if (!patient) {
       throw AppError.unprocessable('The selected patient does not exist.', [{ field: 'patientId', message: 'Select an existing patient.' }]);
     }

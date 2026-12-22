@@ -240,6 +240,25 @@ describe('Authentication and account security', () => {
     expect(refreshAgain.status).toBe(200);
   });
 
+  test('FT-04b concurrent refresh replay of the same cookie issues exactly one session', async () => {
+    const login = await loginAs('staff@medora.health', TEST_PASSWORDS.staff);
+    const cookie = cookieHeader(login);
+    const [first, second] = await Promise.all([
+      request(app).post('/api/auth/refresh').set('Cookie', cookie).set(CSRF_HEADER),
+      request(app).post('/api/auth/refresh').set('Cookie', cookie).set(CSRF_HEADER),
+    ]);
+    const statuses = [first.status, second.status].sort((a, b) => a - b);
+    expect(statuses).toEqual([200, 401]);
+    const rejected = first.status === 401 ? first : second;
+    expect(rejected.body.error.code).toBe('REFRESH_TOKEN_REVOKED');
+    const winner = first.status === 200 ? first : second;
+    const rotated = cookieHeader(winner);
+    expect(rotated).not.toBe(cookie);
+    // The winning rotated cookie remains usable exactly once.
+    const next = await request(app).post('/api/auth/refresh').set('Cookie', rotated).set(CSRF_HEADER);
+    expect(next.status).toBe(200);
+  });
+
   test('FT-05 protects routes with JWT and revokes access and refresh tokens on logout', async () => {
     const noToken = await request(app).get('/api/auth/me');
     expect(noToken.status).toBe(401);
@@ -353,6 +372,9 @@ describe('Authentication and account security', () => {
 
     const unblocked = await request(app).post(`/api/users/${staffId}/unblock`).set(auth(admin));
     expect(unblocked.status).toBe(200);
+    // Regression: unblocking must not overwrite the original approval metadata.
+    expect(unblocked.body.data.approvedBy).toBe(created.body.data.user.approvedBy);
+    expect(unblocked.body.data.approvedAt).toBe(created.body.data.user.approvedAt);
     // Token version was incremented during blocking, so the old token stays invalid.
     expect((await request(app).get('/api/auth/me').set(auth(oldToken))).status).toBe(401);
     expect((await loginAs('avery.stone@medora.health', created.body.data.temporaryPassword)).status).toBe(200);
@@ -853,6 +875,22 @@ describe('Cabins and admissions', () => {
     expect(filtered.status).toBe(200);
     expect(filtered.body.data).toHaveLength(1);
     expect(filtered.body.meta.summary).toMatchObject({ total: 1, available: 1, occupied: 0, maintenance: 0 });
+    // Regression: per-type totals must include every status count (previously stayed 0).
+    expect(filtered.body.meta.summary.byType).toEqual([
+      { cabinType: 'general', total: 1, available: 1, occupied: 0, maintenance: 0 },
+      { cabinType: 'vip', total: 0, available: 0, occupied: 0, maintenance: 0 },
+      { cabinType: 'icu', total: 0, available: 0, occupied: 0, maintenance: 0 },
+    ]);
+
+    // Regression: a second cabin in maintenance must be reflected in its type's total and breakdown.
+    const second = await createCabin(token, { cabinNumber: 'CAB-902', floor: 4, cabinType: 'general' });
+    expect(second.status).toBe(201);
+    const placed = await request(app).patch(`/api/cabins/${second.body.data.id}/status`).set(auth(token)).send({ status: 'maintenance' });
+    expect(placed.status).toBe(200);
+    const summaryAfter = await request(app).get('/api/cabins?cabinType=general&floor=4').set(auth(token));
+    expect(summaryAfter.body.meta.summary.byType[0]).toEqual({ cabinType: 'general', total: 2, available: 1, occupied: 0, maintenance: 1 });
+    expect(summaryAfter.body.meta.summary).toMatchObject({ total: 2, available: 1, occupied: 0, maintenance: 1 });
+    await request(app).delete(`/api/cabins/${second.body.data.id}`).set(auth(token));
 
     const updated = await request(app).put(`/api/cabins/${cabinId}`).set(auth(token)).send({
       cabinNumber: 'CAB-901',
@@ -880,6 +918,48 @@ describe('Cabins and admissions', () => {
     const deleted = await request(app).delete(`/api/cabins/${cabinId}`).set(auth(token));
     expect(deleted.status).toBe(204);
     expect((await request(app).get(`/api/cabins/${cabinId}`).set(auth(token))).status).toBe(404);
+  });
+
+  test('FT-18b protects uninvoiced discharged stays from cabin rate/type/number edits', async () => {
+    const token = await staffToken();
+    const dept = (await createDepartment(token)).body.data;
+    const doctor = (await createDoctor(token, dept.id)).body.data;
+    const patient = (await createPatient(token, { fullName: 'Cabin Billing Guard' })).body.data;
+    const cabin = (await createCabin(token, { cabinNumber: 'CAB-950', dailyRate: '500.00' })).body.data;
+
+    const admission = await request(app).post('/api/admissions').set(auth(token)).send({
+      patientId: patient.id,
+      cabinId: cabin.id,
+      doctorId: doctor.id,
+      admissionReason: 'Observation for billing guard',
+    });
+    expect(admission.status).toBe(201);
+    const discharge = await request(app).post(`/api/admissions/${admission.body.data.id}/discharge`).set(auth(token)).send({ dischargeNotes: 'Stable' });
+    expect(discharge.status).toBe(200);
+
+    const blockedRate = await request(app).put(`/api/cabins/${cabin.id}`).set(auth(token)).send({
+      cabinNumber: 'CAB-950', floor: cabin.floor, cabinType: 'vip', dailyRate: '900.00', notes: 'Try to change billing details',
+    });
+    expect(blockedRate.status).toBe(409);
+    expect(blockedRate.body.error.code).toBe('CABIN_HAS_UNBILLED_STAY');
+
+    // Non-billing edits remain allowed before the invoice is issued.
+    const noteOnly = await request(app).put(`/api/cabins/${cabin.id}`).set(auth(token)).send({
+      cabinNumber: 'CAB-950', floor: cabin.floor, cabinType: 'general', dailyRate: '500.00', notes: 'Updated note only',
+    });
+    expect(noteOnly.status).toBe(200);
+    expect(noteOnly.body.data.notes).toBe('Updated note only');
+
+    const invoice = await createInvoice(token, patient.id, [], { admissionId: admission.body.data.id, includeCabinCharge: true });
+    expect(invoice.status).toBe(201);
+    expect(invoice.body.data.items[0]).toMatchObject({ category: 'cabin', unitPrice: '500.00' });
+
+    // Once invoiced, cabin tariff can be changed without altering the issued invoice.
+    const allowed = await request(app).put(`/api/cabins/${cabin.id}`).set(auth(token)).send({
+      cabinNumber: 'CAB-950', floor: cabin.floor, cabinType: 'vip', dailyRate: '900.00', notes: 'New tariff for future stays',
+    });
+    expect(allowed.status).toBe(200);
+    expect(allowed.body.data).toMatchObject({ cabinType: 'vip', dailyRate: '900.00' });
   });
 
   test('FT-19 admits a patient, updates cabin/patient status atomically and discharges to release the cabin', async () => {
@@ -1460,6 +1540,10 @@ describe('Dashboard, audit and platform behaviour', () => {
     const readOne = await request(app).patch(`/api/notifications/${firstUnread.id}/read`).set(auth(admin));
     expect(readOne.status).toBe(200);
     expect(readOne.body.data.isRead).toBe(true);
+    // Regression: marking an already-read notification again stays idempotent (no 404).
+    const readAgain = await request(app).patch(`/api/notifications/${firstUnread.id}/read`).set(auth(admin));
+    expect(readAgain.status).toBe(200);
+    expect(readAgain.body.data.isRead).toBe(true);
 
     // A staff member cannot mark someone else's notification.
     const forbiddenRead = await request(app).patch(`/api/notifications/${firstUnread.id}/read`).set(auth(staff));

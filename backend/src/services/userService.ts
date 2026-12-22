@@ -6,6 +6,7 @@ import {
   findUserById,
   findUserByIdForUpdate,
   incrementTokenVersion,
+  lockActiveAdminsForUpdate,
   toPublicUser,
   updateUserAdminFields,
   updateUserStatus,
@@ -79,6 +80,9 @@ export async function createUser(input: CreateUserInput, ctx: Context) {
 
 export async function updateUser(id: number, input: UpdateUserInput, ctx: Context) {
   return withTransaction(async (conn) => {
+    // Serialise admin role changes so the last active administrator cannot be
+    // demoted by two concurrent requests.
+    await lockActiveAdminsForUpdate(conn);
     const target = await findUserByIdForUpdate(id, conn);
     if (!target) throw AppError.notFound('User');
 
@@ -163,6 +167,7 @@ export function rejectUser(id: number, ctx: Context) {
 
 export async function blockUser(id: number, ctx: Context) {
   return withTransaction(async (conn) => {
+    await lockActiveAdminsForUpdate(conn);
     const target = await findUserByIdForUpdate(id, conn);
     if (!target) throw AppError.notFound('User');
     if (target.id === ctx.userId) {

@@ -17,9 +17,12 @@ export async function verifyPassword(plain: string, hash: string): Promise<boole
  * special character.
  */
 export const PASSWORD_POLICY_MESSAGE =
-  'Password must be 8–72 characters and include an uppercase letter, a lowercase letter, a number and a special character.';
+  'Password must be 8–72 characters (at most 72 bytes), with an uppercase letter, a lowercase letter, a number and a special character.';
 
 export function isStrongPassword(password: string): boolean {
-  if (password.length < 8 || password.length > 72) return false;
+  // bcrypt only considers the first 72 UTF-8 bytes, so enforce the limit in bytes
+  // (multi-byte characters would otherwise pass a character-count check and be truncated).
+  const byteLength = Buffer.byteLength(password, 'utf8');
+  if (byteLength < 8 || byteLength > 72) return false;
   return /[a-z]/.test(password) && /[A-Z]/.test(password) && /\d/.test(password) && /[^A-Za-z0-9]/.test(password);
 }

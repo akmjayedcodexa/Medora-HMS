@@ -10,7 +10,7 @@ import {
   updateUserProfileRow,
   UserRow,
 } from '../repositories/userRepository';
-import { isTokenRevoked, removeExpiredTokens, revokeToken } from '../repositories/tokenRepository';
+import { claimTokenRevocation, isTokenRevoked, removeExpiredTokens, revokeToken } from '../repositories/tokenRepository';
 import { AppError } from '../utils/AppError';
 import { generateTokenId } from '../utils/codes';
 import { hashPassword, verifyPassword } from '../utils/password';
@@ -144,16 +144,21 @@ export async function refreshSession(rawRefreshToken: string | undefined): Promi
     throw AppError.unauthorized('Your session is no longer valid. Please sign in again.', 'SESSION_INVALIDATED');
   }
 
-  // Rotate the refresh token: the previous jti is revoked immediately.
-  const session = await buildSession(user);
-  await withTransaction(async (conn) => {
-    await revokeToken(
+  // Rotate the refresh token. The previous jti is claimed atomically inside
+  // the transaction: if a concurrent request already used this token, the
+  // INSERT IGNORE affects zero rows and this replay is rejected.
+  return withTransaction(async (conn) => {
+    const claimed = await claimTokenRevocation(
       { jti: claims.jti, userId: user.id, tokenType: 'refresh', expiresAt: claimsToExpiryDate(claims) },
       conn,
     );
+    if (!claimed) {
+      throw AppError.unauthorized('Your session has ended. Please sign in again.', 'REFRESH_TOKEN_REVOKED');
+    }
+    const session = await buildSession(user);
     await removeExpiredTokens(conn);
+    return session;
   });
-  return session;
 }
 
 /**

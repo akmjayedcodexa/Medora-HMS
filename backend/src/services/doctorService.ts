@@ -116,7 +116,7 @@ export async function createDoctor(input: CreateDoctorInput, ctx: Context) {
 export async function updateDoctor(id: number, input: UpdateDoctorInput, ctx: Context) {
   assertJoinedDateNotFuture(input.joinedDate);
   return withTransaction(async (conn) => {
-    const existing = await doctorRepo.findDoctorById(id, conn);
+    const existing = await doctorRepo.findDoctorByIdForUpdate(id, conn);
     if (!existing) throw AppError.notFound('Doctor');
     if (existing.isArchived) {
       throw AppError.conflict('Archived doctors cannot be edited. Restore the doctor first.', 'DOCTOR_ARCHIVED');
@@ -183,7 +183,8 @@ export async function changeDoctorAvailability(id: number, input: DoctorAvailabi
 
 export async function archiveDoctor(id: number, ctx: Context): Promise<void> {
   await withTransaction(async (conn) => {
-    const existing = await doctorRepo.findDoctorById(id, conn);
+    // Lock the doctor row so archive cannot race with new scheduling activity.
+    const existing = await doctorRepo.findDoctorByIdForUpdate(id, conn);
     if (!existing) throw AppError.notFound('Doctor');
     if (existing.isArchived) {
       throw AppError.conflict('This doctor is already archived.', 'DOCTOR_ALREADY_ARCHIVED');
@@ -216,7 +217,7 @@ export async function archiveDoctor(id: number, ctx: Context): Promise<void> {
 
 export async function restoreDoctor(id: number, ctx: Context) {
   return withTransaction(async (conn) => {
-    const existing = await doctorRepo.findDoctorById(id, conn);
+    const existing = await doctorRepo.findDoctorByIdForUpdate(id, conn);
     if (!existing) throw AppError.notFound('Doctor');
     if (!existing.isArchived) {
       throw AppError.conflict('This doctor is not archived.', 'DOCTOR_NOT_ARCHIVED');
@@ -243,7 +244,8 @@ export async function requireSchedulableDoctor(
   db: DbConnection,
   options: { requireAvailable?: boolean } = {},
 ): Promise<DoctorRow> {
-  const doctor = await doctorRepo.findDoctorById(id, db);
+  // Locking read: serialises new scheduling activity with archive/availability updates.
+  const doctor = await doctorRepo.findDoctorByIdForUpdate(id, db);
   if (!doctor) {
     throw AppError.unprocessable('The selected doctor does not exist.', [{ field: 'doctorId', message: 'Select an existing doctor.' }]);
   }

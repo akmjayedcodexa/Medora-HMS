@@ -259,12 +259,17 @@ export async function getPatientClinicalHistory(patientId: number, db: DbConnect
   );
   const invoices = await queryRows<RowDataPacket>(
     db,
-    `SELECT inv.id, inv.invoice_number AS invoiceNumber, inv.status, inv.issued_date AS issuedDate, inv.due_date AS dueDate,
-            inv.paid_at AS paidAt, inv.admission_id AS admissionId, inv.notes,
+    `SELECT inv.id, inv.invoice_number AS invoiceNumber,
+            inv.patient_id AS patientId, p.patient_code AS patientCode, p.full_name AS patientName,
+            inv.admission_id AS admissionId, a.admission_code AS admissionCode,
+            inv.status, inv.issued_date AS issuedDate, inv.due_date AS dueDate, inv.paid_at AS paidAt, inv.notes,
             CAST(COALESCE(t.total, 0) AS DECIMAL(12,2)) AS totalAmount,
             CAST(COALESCE(pay.paid, 0) AS DECIMAL(12,2)) AS amountPaid,
-            CAST(COALESCE(t.total, 0) - COALESCE(pay.paid, 0) AS DECIMAL(12,2)) AS balanceDue
+            CAST(COALESCE(t.total, 0) - COALESCE(pay.paid, 0) AS DECIMAL(12,2)) AS balanceDue,
+            inv.created_at AS createdAt, inv.updated_at AS updatedAt
      FROM invoices inv
+     INNER JOIN patients p ON p.id = inv.patient_id
+     LEFT JOIN admissions a ON a.id = inv.admission_id
      LEFT JOIN (SELECT invoice_id, SUM(quantity * unit_price) AS total FROM invoice_items GROUP BY invoice_id) t ON t.invoice_id = inv.id
      LEFT JOIN (SELECT invoice_id, SUM(amount) AS paid FROM invoice_payments GROUP BY invoice_id) pay ON pay.invoice_id = inv.id
      WHERE inv.patient_id = ?

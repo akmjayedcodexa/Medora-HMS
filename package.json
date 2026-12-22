@@ -11,7 +11,7 @@
     "build:frontend": "npm --prefix frontend run build",
     "build": "npm run build:backend && npm run build:frontend",
     "db:init": "npm --prefix backend run db:init",
-    "db:reset": "npm --prefix backend run db:reset",
+    "db:reset": "npm --prefix backend run db:reset --",
     "test:backend": "npm --prefix backend test",
     "create-admin": "npm --prefix backend run create-admin --"
   }

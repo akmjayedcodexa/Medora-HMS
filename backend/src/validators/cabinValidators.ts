@@ -36,7 +36,7 @@ export const cabinStatusSchema = z
   })
   .strict();
 
-export const listCabinsQuerySchema = paginationQuerySchema(200, 100).extend({
+export const listCabinsQuerySchema = paginationQuerySchema(500, 100).extend({
   search: optionalSearch,
   status: z.preprocess(emptyToUndefined, z.enum(cabinStatuses).optional()),
   cabinType: z.preprocess(emptyToUndefined, z.enum(cabinTypes).optional()),

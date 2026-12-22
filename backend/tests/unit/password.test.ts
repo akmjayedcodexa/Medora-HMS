@@ -25,6 +25,13 @@ describe('Password hashing and policy', () => {
     expect(isStrongPassword('A1!'.repeat(30))).toBe(false); // > 72 chars
   });
 
+  test('rejects passwords longer than 72 bytes even when the character count fits', () => {
+    const multiByte = `Aa1!${'😀'.repeat(20)}`; // 44 UTF-16 units, 84 UTF-8 bytes
+    expect(multiByte.length).toBeLessThanOrEqual(72);
+    expect(isStrongPassword(multiByte)).toBe(false);
+    expect(passwordSchema.safeParse(multiByte).success).toBe(false);
+  });
+
   test('passwordSchema reports the shared policy message', () => {
     const result = passwordSchema.safeParse('weak');
     expect(result.success).toBe(false);

@@ -30,6 +30,8 @@ export function createApp(): Express {
   const app = express();
 
   app.disable('x-powered-by');
+  // Honour X-Forwarded-For only when a trusted reverse proxy is explicitly configured.
+  if (env.trustProxy !== false) app.set('trust proxy', env.trustProxy);
 
   // Security headers. CSP is disabled only because Swagger UI uses inline
   // bootstrap scripts; the API itself only serves JSON and static API docs.

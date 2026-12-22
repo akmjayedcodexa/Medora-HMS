@@ -1796,6 +1796,7 @@ components:
         emergencyContactPhone: { type: string, nullable: true }
         status: { type: string, enum: [active, admitted, discharged, archived] }
         archivedAt: { type: string, nullable: true }
+        createdBy: { type: integer, nullable: true }
         createdAt: { type: string }
         updatedAt: { type: string }
 
@@ -1892,6 +1893,9 @@ components:
         status: { type: string, enum: [available, occupied, maintenance] }
         notes: { type: string, nullable: true }
         admissionCount: { type: integer }
+        activeAdmissionCode: { type: string, nullable: true }
+        occupantName: { type: string, nullable: true }
+        occupiedSince: { type: string, nullable: true }
         createdAt: { type: string }
         updatedAt: { type: string }
 
@@ -1921,6 +1925,7 @@ components:
         patientId: { type: integer }
         patientCode: { type: string }
         patientName: { type: string }
+        patientPhone: { type: string }
         cabinId: { type: integer }
         cabinNumber: { type: string }
         cabinType: { type: string }
@@ -1928,6 +1933,7 @@ components:
         dailyRate: { type: string }
         doctorId: { type: integer }
         doctorName: { type: string }
+        doctorSpecialization: { type: string }
         admittedAt: { type: string }
         expectedDischargeDate: { type: string, nullable: true }
         dischargedAt: { type: string, nullable: true }
@@ -1935,6 +1941,10 @@ components:
         admissionReason: { type: string }
         notes: { type: string, nullable: true }
         dischargeNotes: { type: string, nullable: true }
+        createdBy: { type: integer, nullable: true }
+        createdByName: { type: string, nullable: true }
+        createdAt: { type: string }
+        updatedAt: { type: string }
         invoiceId: { type: integer, nullable: true }
         invoiceNumber: { type: string, nullable: true }
         invoiceStatus: { type: string, nullable: true }
@@ -2004,7 +2014,7 @@ components:
       additionalProperties: false
       properties:
         patientId: { type: integer }
-        admissionId: { type: integer, nullable: true, description: A discharged admission belonging to the patient, not yet invoiced }
+        admissionId: { type: integer, nullable: true, description: 'A discharged admission belonging to the patient, not yet invoiced' }
         dueDate: { type: string, format: date, description: Today or later }
         notes: { type: string, maxLength: 500, nullable: true }
         includeCabinCharge: { type: boolean, default: true }

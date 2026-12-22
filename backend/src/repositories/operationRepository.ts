@@ -133,7 +133,7 @@ export async function listOperations(
   const summaryRows = await queryRows<RowDataPacket & { scheduled: number; completed: number; cancelled: number; completedValue: string }>(
     db,
     `SELECT
-       COALESCE(SUM(status = 'scheduled'), 0) AS scheduled,
+       COALESCE(SUM(status = 'scheduled' AND operation_date >= CURDATE()), 0) AS scheduled,
        COALESCE(SUM(status = 'completed'), 0) AS completed,
        COALESCE(SUM(status = 'cancelled'), 0) AS cancelled,
        CAST(COALESCE(SUM(CASE WHEN status = 'completed' THEN cost ELSE 0 END), 0) AS DECIMAL(12,2)) AS completedValue

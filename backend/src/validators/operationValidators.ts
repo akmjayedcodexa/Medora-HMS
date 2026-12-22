@@ -10,24 +10,25 @@ import {
   timeSchema,
 } from './common';
 
+const operationDurationField = z.coerce
+  .number()
+  .int()
+  .min(30, 'Duration must be at least 30 minutes.')
+  .max(480, 'Duration must be at most 8 hours.')
+  .refine((value) => value % 15 === 0, { message: 'Duration must be in 15-minute increments.' });
+
 const operationBaseSchema = z.object({
   patientId: z.coerce.number().int().positive('Select a patient.'),
   doctorId: z.coerce.number().int().positive('Select a surgeon.'),
   operationName: z.string().trim().min(3, 'Enter the operation name.').max(180),
   operationDate: dateOnlySchema,
   startTime: timeSchema,
-  durationMinutes: z.coerce
-    .number()
-    .int()
-    .min(30, 'Duration must be at least 30 minutes.')
-    .max(480, 'Duration must be at most 8 hours.')
-    .refine((value) => value % 15 === 0, { message: 'Duration must be in 15-minute increments.' })
-    .default(60),
+  durationMinutes: operationDurationField,
   cost: moneySchema,
   notes: nullableTrimmed(500),
 });
 
-export const createOperationSchema = operationBaseSchema.strict();
+export const createOperationSchema = operationBaseSchema.extend({ durationMinutes: operationDurationField.default(60) }).strict();
 export const updateOperationSchema = operationBaseSchema.strict();
 
 export const operationStatusSchema = z

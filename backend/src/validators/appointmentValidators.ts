@@ -11,23 +11,24 @@ import {
 
 export const appointmentDurations = [15, 30, 45, 60, 90, 120] as const;
 
+const durationField = z.coerce
+  .number()
+  .int()
+  .refine((value) => (appointmentDurations as readonly number[]).includes(value), {
+    message: 'Duration must be 15, 30, 45, 60, 90 or 120 minutes.',
+  });
+
 const appointmentBaseSchema = z.object({
   patientId: z.coerce.number().int().positive('Select a patient.'),
   doctorId: z.coerce.number().int().positive('Select a doctor.'),
   appointmentDate: dateOnlySchema,
   startTime: timeSchema,
-  durationMinutes: z.coerce
-    .number()
-    .int()
-    .refine((value) => (appointmentDurations as readonly number[]).includes(value), {
-      message: 'Duration must be 15, 30, 45, 60, 90 or 120 minutes.',
-    })
-    .default(30),
+  durationMinutes: durationField,
   reason: z.string().trim().min(3, 'Enter a reason for the visit.').max(255),
   notes: nullableTrimmed(500),
 });
 
-export const createAppointmentSchema = appointmentBaseSchema.strict();
+export const createAppointmentSchema = appointmentBaseSchema.extend({ durationMinutes: durationField.default(30) }).strict();
 export const updateAppointmentSchema = appointmentBaseSchema.strict();
 
 export const appointmentStatusSchema = z

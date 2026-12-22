@@ -1,5 +1,6 @@
 import { RowDataPacket } from 'mysql2/promise';
 import { DbConnection, executeStatement, pool, queryRows } from '../config/db';
+import { escapeLike } from '../utils/http';
 
 export interface ActivityLogRow extends RowDataPacket {
   id: number;
@@ -60,7 +61,7 @@ export async function listActivityLogs(
   const params: unknown[] = [];
   if (filters.search) {
     where.push('(l.description LIKE ? OR l.`action` LIKE ? OR l.resource_id LIKE ? OR u.full_name LIKE ? OR u.email LIKE ?)');
-    const like = `%${filters.search}%`;
+    const like = `%${escapeLike(filters.search)}%`;
     params.push(like, like, like, like, like);
   }
   if (filters.action) {

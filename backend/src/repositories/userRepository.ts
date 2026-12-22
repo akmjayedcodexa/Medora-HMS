@@ -1,6 +1,7 @@
 import { RowDataPacket } from 'mysql2/promise';
 import { DbConnection, executeStatement, pool, queryRows } from '../config/db';
 import { UserRole, UserStatus } from '../types/auth';
+import { escapeLike } from '../utils/http';
 
 export interface UserRow extends RowDataPacket {
   id: number;
@@ -92,15 +93,29 @@ export async function updateUserStatus(
   approverId: number | null = null,
   db: DbConnection = pool,
 ): Promise<void> {
+  // Only approval (which supplies an approver id) records approval metadata.
+  // Unblocking also sets status='active' but must preserve the original approver.
   await executeStatement(
     db,
     `UPDATE users
      SET status = ?,
-         approved_by = CASE WHEN ? = 'active' THEN ? ELSE approved_by END,
-         approved_at = CASE WHEN ? = 'active' THEN NOW() ELSE approved_at END
+         approved_by = CASE WHEN ? = 'active' AND ? IS NOT NULL THEN ? ELSE approved_by END,
+         approved_at = CASE WHEN ? = 'active' AND ? IS NOT NULL THEN NOW() ELSE approved_at END
      WHERE id = ?`,
-    [status, status, approverId, status, id],
+    [status, status, approverId, approverId, status, approverId, id],
   );
+}
+
+/**
+ * Lock every currently active administrator row inside a transaction so
+ * concurrent role changes / blocks are serialised before counting admins.
+ */
+export async function lockActiveAdminsForUpdate(db: DbConnection): Promise<number[]> {
+  const rows = await queryRows<RowDataPacket & { id: number }>(
+    db,
+    "SELECT id FROM users WHERE role = 'admin' AND status = 'active' ORDER BY id ASC FOR UPDATE",
+  );
+  return rows.map((row) => Number(row.id));
 }
 
 export async function incrementTokenVersion(id: number, db: DbConnection = pool): Promise<number> {
@@ -155,7 +170,7 @@ export async function listUsers(
   const params: unknown[] = [];
   if (filters.search) {
     where.push('(u.full_name LIKE ? OR u.email LIKE ?)');
-    const like = `%${filters.search}%`;
+    const like = `%${escapeLike(filters.search)}%`;
     params.push(like, like);
   }
   if (filters.status) {

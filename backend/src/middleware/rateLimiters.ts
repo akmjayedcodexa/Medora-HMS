@@ -36,12 +36,12 @@ export const registerLimiter = env.isTest
       handler: limitHandler('Too many registration attempts. Please try again later.'),
     });
 
-/** Broad API safeguard: 1,000 requests per IP per 15 minutes. */
+/** Broad API safeguard: 5,000 requests per IP per 15 minutes (headroom for hospital NAT/QA bursts). */
 export const apiLimiter = env.isTest
   ? passthrough
   : rateLimit({
       windowMs: 15 * 60 * 1000,
-      limit: 1000,
+      limit: 5000,
       standardHeaders: 'draft-7',
       legacyHeaders: false,
       handler: limitHandler('Too many requests. Please slow down and try again shortly.'),

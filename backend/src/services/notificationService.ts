@@ -1,5 +1,6 @@
 import { DbConnection, pool } from '../config/db';
 import {
+  findNotificationById,
   insertNotification,
   listNotifications,
   markAllNotificationsRead,
@@ -55,12 +56,10 @@ export async function getNotifications(userId: number, limit = 20): Promise<{ it
 }
 
 export async function readNotification(userId: number, notificationId: number): Promise<NotificationDto> {
-  const ok = await markNotificationRead(notificationId, userId);
-  if (!ok) throw AppError.notFound('Notification');
-  const { rows } = await listNotifications(userId, 100);
-  const row = rows.find((item) => item.id === notificationId);
-  if (!row) throw AppError.notFound('Notification');
-  return toDto(row);
+  const existing = await findNotificationById(notificationId, userId);
+  if (!existing) throw AppError.notFound('Notification');
+  if (!existing.isRead) await markNotificationRead(notificationId, userId);
+  return toDto({ ...existing, isRead: 1 });
 }
 
 export async function readAllNotifications(userId: number): Promise<number> {

@@ -17,9 +17,26 @@ export async function revokeToken(
 ): Promise<void> {
   await executeStatement(
     db,
-    `INSERT IGNORE INTO revoked_tokens (jti, user_id, token_type, expires_at) VALUES (?, ?, ?, ?)`,
-    [token.jti, token.userId, token.tokenType, token.expiresAt],
+    `INSERT IGNORE INTO revoked_tokens (jti, user_id, token_type, expires_at) VALUES (?, ?, ?, FROM_UNIXTIME(?))`,
+    [token.jti, token.userId, token.tokenType, Math.floor(token.expiresAt.getTime() / 1000)],
   );
+}
+
+/**
+ * Atomically claim a token for revocation. Returns true only for the caller
+ * that actually inserted the row, which lets refresh rotation reject two
+ * concurrent replays of the same refresh token (exactly one can win).
+ */
+export async function claimTokenRevocation(
+  token: { jti: string; userId: number; tokenType: TokenType; expiresAt: Date },
+  db: DbConnection = pool,
+): Promise<boolean> {
+  const result = await executeStatement(
+    db,
+    `INSERT IGNORE INTO revoked_tokens (jti, user_id, token_type, expires_at) VALUES (?, ?, ?, FROM_UNIXTIME(?))`,
+    [token.jti, token.userId, token.tokenType, Math.floor(token.expiresAt.getTime() / 1000)],
+  );
+  return result.affectedRows > 0;
 }
 
 /** Housekeeping: purge entries whose expiry has passed. */

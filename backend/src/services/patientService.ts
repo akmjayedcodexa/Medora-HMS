@@ -3,7 +3,7 @@ import * as repo from '../repositories/patientRepository';
 import { PatientRow } from '../repositories/patientRepository';
 import { AppError } from '../utils/AppError';
 import { generateBusinessCode } from '../utils/codes';
-import { calendarDaysBetween, todayISO } from '../utils/schedule';
+import { todayISO } from '../utils/schedule';
 import { audit } from './auditService';
 import { notifyOthers } from './notificationService';
 import { ListPatientsQuery, PatientBodyInput } from '../validators/patientValidators';
@@ -20,11 +20,21 @@ function validateDateOfBirth(dateOfBirth: string): void {
       { field: 'dateOfBirth', message: 'Date of birth cannot be in the future.' },
     ]);
   }
-  if (calendarDaysBetween(dateOfBirth, today) > 130 * 366) {
+  if (isOlderThanYears(dateOfBirth, today, 130)) {
     throw AppError.unprocessable('Please check the date of birth; the age exceeds 130 years.', [
       { field: 'dateOfBirth', message: 'Date of birth is not plausible.' },
     ]);
   }
+}
+
+/** True when dateOfBirth lies before the calendar date exactly `years` before today. */
+export function isOlderThanYears(dateOfBirth: string, today: string, years: number): boolean {
+  const [ty, tm, td] = today.split('-').map(Number);
+  const targetYear = ty - years;
+  const isLeap = (y: number) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+  const day = tm === 2 && td === 29 && !isLeap(targetYear) ? 28 : td;
+  const cutoff = `${targetYear}-${String(tm).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  return dateOfBirth < cutoff;
 }
 
 function bodyToRowData(input: PatientBodyInput) {
@@ -97,7 +107,7 @@ export async function createPatient(input: PatientBodyInput, ctx: Context) {
 export async function updatePatient(id: number, input: PatientBodyInput, ctx: Context) {
   validateDateOfBirth(input.dateOfBirth);
   return withTransaction(async (conn) => {
-    const existing = await repo.findPatientById(id, conn);
+    const existing = await repo.findPatientForUpdate(id, conn);
     if (!existing) throw AppError.notFound('Patient');
     if (existing.status === 'archived') {
       throw AppError.conflict('Archived patients cannot be edited. Restore the patient record first.', 'PATIENT_ARCHIVED');
@@ -120,7 +130,8 @@ export async function updatePatient(id: number, input: PatientBodyInput, ctx: Co
 
 export async function archivePatient(id: number, ctx: Context): Promise<void> {
   await withTransaction(async (conn) => {
-    const existing = await repo.findPatientById(id, conn);
+    // Lock the patient row so archive cannot race with a new booking, admission or invoice.
+    const existing = await repo.findPatientForUpdate(id, conn);
     if (!existing) throw AppError.notFound('Patient');
     if (existing.status === 'archived') {
       throw AppError.conflict('This patient record is already archived.', 'PATIENT_ALREADY_ARCHIVED');
@@ -154,7 +165,7 @@ export async function archivePatient(id: number, ctx: Context): Promise<void> {
 
 export async function restorePatient(id: number, ctx: Context) {
   return withTransaction(async (conn) => {
-    const existing = await repo.findPatientById(id, conn);
+    const existing = await repo.findPatientForUpdate(id, conn);
     if (!existing) throw AppError.notFound('Patient');
     if (existing.status !== 'archived') {
       throw AppError.conflict('This patient record is not archived.', 'PATIENT_NOT_ARCHIVED');
@@ -180,7 +191,8 @@ export async function requireBookablePatient(
   id: number,
   db: DbConnection,
 ): Promise<PatientRow> {
-  const patient = await repo.findPatientById(id, db);
+  // Locking read: serialises new clinical/financial activity with archive/restore.
+  const patient = await repo.findPatientForUpdate(id, db);
   if (!patient) {
     throw AppError.unprocessable('The selected patient does not exist.', [{ field: 'patientId', message: 'Select an existing patient.' }]);
   }

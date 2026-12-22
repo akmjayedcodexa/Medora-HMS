@@ -11,7 +11,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "db:init": "tsx src/scripts/dbInit.ts --seed",
     "db:schema": "tsx src/scripts/dbInit.ts",
-    "db:reset": "tsx src/scripts/dbInit.ts --seed",
+    "db:reset": "tsx src/scripts/dbInit.ts --reset --seed",
     "create-admin": "tsx src/scripts/createAdmin.ts",
     "test": "jest --runInBand",
     "test:unit": "jest --runInBand --selectProjects unit",

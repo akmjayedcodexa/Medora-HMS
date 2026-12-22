@@ -51,7 +51,10 @@ export async function getCabinSummary(db: DbConnection = pool): Promise<CabinSum
   for (const row of rows) {
     const count = Number(row.total);
     const entry = byType.find((item) => item.cabinType === row.cabinType);
-    if (entry) entry[row.status] += count;
+    if (entry) {
+      entry[row.status] += count;
+      entry.total += count;
+    }
     totals[row.status] += count;
     totals.total += count;
   }
@@ -198,5 +201,18 @@ export async function deleteCabinRow(id: number, db: DbConnection = pool): Promi
 
 export async function countCabinAdmissions(id: number, db: DbConnection = pool): Promise<number> {
   const rows = await queryRows<RowDataPacket & { total: number }>(db, 'SELECT COUNT(*) AS total FROM admissions WHERE cabin_id = ?', [id]);
+  return Number(rows[0]?.total ?? 0);
+}
+
+/** Discharged stays whose invoice has not been issued yet (their cabin charge would change if rate/type changes). */
+export async function countUninvoicedDischargedAdmissions(id: number, db: DbConnection = pool): Promise<number> {
+  const rows = await queryRows<RowDataPacket & { total: number }>(
+    db,
+    `SELECT COUNT(*) AS total
+     FROM admissions a
+     LEFT JOIN invoices inv ON inv.admission_id = a.id
+     WHERE a.cabin_id = ? AND a.status = 'discharged' AND inv.id IS NULL`,
+    [id],
+  );
   return Number(rows[0]?.total ?? 0);
 }

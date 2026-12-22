@@ -76,6 +76,16 @@ export async function listNotifications(
   return { rows, unreadCount: Number(countRows[0]?.total ?? 0) };
 }
 
+export async function findNotificationById(id: number, userId: number, db: DbConnection = pool): Promise<NotificationRow | null> {
+  const rows = await queryRows<NotificationRow>(
+    db,
+    `SELECT id, user_id AS userId, type, title, message, link, is_read AS isRead, created_at AS createdAt
+     FROM notifications WHERE id = ? AND user_id = ? LIMIT 1`,
+    [id, userId],
+  );
+  return rows[0] ?? null;
+}
+
 export async function markNotificationRead(id: number, userId: number, db: DbConnection = pool): Promise<boolean> {
   const result = await executeStatement(
     db,

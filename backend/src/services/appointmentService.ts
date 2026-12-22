@@ -61,8 +61,9 @@ export async function createAppointment(input: AppointmentBodyInput, ctx: Contex
   validateFutureSlot(input.appointmentDate, startTime);
 
   return withScheduleLocks({ doctorId: input.doctorId, patientId: input.patientId, date: input.appointmentDate }, async (conn) => {
-    const doctor = await requireSchedulableDoctor(input.doctorId, conn);
+    // Consistent lock order (patient row before doctor row) avoids deadlocks with admissions.
     const patient = await requireBookablePatient(input.patientId, conn);
+    const doctor = await requireSchedulableDoctor(input.doctorId, conn);
     await assertSlotAvailable(conn, {
       doctorId: doctor.id,
       doctorName: doctor.fullName,
@@ -131,8 +132,9 @@ export async function updateAppointment(id: number, input: AppointmentBodyInput,
     if (locked.status !== 'scheduled') {
       throw AppError.conflict('Only scheduled appointments can be rescheduled or edited.', 'APPOINTMENT_NOT_EDITABLE');
     }
-    const doctor = await requireSchedulableDoctor(input.doctorId, conn);
+    // Consistent lock order (patient row before doctor row) avoids deadlocks with admissions.
     const patient = await requireBookablePatient(input.patientId, conn);
+    const doctor = await requireSchedulableDoctor(input.doctorId, conn);
     await assertSlotAvailable(conn, {
       doctorId: doctor.id,
       doctorName: doctor.fullName,
