@@ -13,6 +13,7 @@ import {
   IconButton,
   InputAdornment,
   ListSubheader,
+  Menu,
   MenuItem,
   Skeleton,
   Tab,
@@ -39,6 +40,7 @@ import {
   FileText,
   History,
   Hourglass,
+  MoreVertical,
   Pencil,
   Plus,
   Printer,
@@ -173,46 +175,71 @@ const bodyCellSx = {
   [compactDesktop]: { py: '7px', px: '6px' },
 } as const;
 
-const iconActionSx = {
-  width: 30,
-  height: 30,
+const actionButtonBaseSx = {
+  width: 140,
+  minWidth: 140,
+  maxWidth: 140,
+  height: 34,
+  minHeight: 34,
+  px: '10px',
+  py: 0,
   borderRadius: '8px',
-  color: '#51657B',
-  '&:hover': { backgroundColor: '#EEF5F8', color: NAVY },
-  '& svg': { width: 16, height: 16 },
-  [compactDesktop]: { width: 26, height: 26, '& svg': { width: 14.5, height: 14.5 } },
+  fontWeight: 700,
+  fontSize: '0.78rem',
+  lineHeight: 1,
+  whiteSpace: 'nowrap',
+  flexShrink: 0,
+  boxShadow: 'none',
+  '& .MuiButton-startIcon': { mr: '6px', ml: 0 },
+  '& svg': { width: 15, height: 15 },
 } as const;
 
 const recordBtnSx = {
-  height: 34,
-  px: '12px',
-  borderRadius: '8px',
+  ...actionButtonBaseSx,
   borderColor: '#0F9388',
   color: '#0B746C',
-  backgroundColor: '#F4FBFA',
-  fontWeight: 700,
-  fontSize: '0.78rem',
-  whiteSpace: 'nowrap',
-  flexShrink: 0,
-  '& .MuiButton-startIcon': { mr: '5px' },
-  '&:hover': { borderColor: '#0B7A70', backgroundColor: '#E7F6F0' },
-  [compactDesktop]: { height: 30, px: '9px', fontSize: '0.72rem', '& .MuiButton-startIcon': { mr: '4px' } },
+  backgroundColor: '#FFFFFF',
+  '&:hover': { borderColor: '#0B7A70', backgroundColor: '#F1FAF8', color: '#0B746C' },
 } as const;
 
 const receiptBtnSx = {
+  ...actionButtonBaseSx,
+  borderColor: '#B9C7D6',
+  color: NAVY,
+  backgroundColor: '#FFFFFF',
+  '&:hover': { borderColor: '#8FA3B8', backgroundColor: '#F4F7FA', color: NAVY },
+} as const;
+
+const menuTriggerSx = {
+  width: 34,
   height: 34,
-  px: '12px',
+  minWidth: 34,
+  p: 0,
   borderRadius: '8px',
-  borderColor: '#CFDCE8',
-  color: '#27405B',
-  backgroundColor: '#F8FBFD',
-  fontWeight: 700,
-  fontSize: '0.78rem',
-  whiteSpace: 'nowrap',
+  border: '1px solid #D6E1EA',
+  backgroundColor: '#FFFFFF',
+  color: '#51657B',
   flexShrink: 0,
-  '& .MuiButton-startIcon': { mr: '5px' },
-  '&:hover': { borderColor: '#0F9388', backgroundColor: '#F1FAF8', color: '#0B746C' },
-  [compactDesktop]: { height: 30, px: '9px', fontSize: '0.72rem', '& .MuiButton-startIcon': { mr: '4px' } },
+  '&:hover': { borderColor: '#0F9388', backgroundColor: '#F4FBFA', color: TEAL_DARK },
+  '&.Mui-focusVisible': { boxShadow: '0 0 0 3px rgba(14, 147, 136, 0.18)' },
+  '&[aria-expanded="true"]': { borderColor: '#0F9388', backgroundColor: '#F1FAF8', color: TEAL_DARK },
+  '& svg': { width: 17, height: 17 },
+} as const;
+
+const actionMenuItemSx = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: '10px',
+  minHeight: 36,
+  px: '14px',
+  py: '7px',
+  fontSize: '0.805rem',
+  fontWeight: 600,
+  color: '#334155',
+  '& svg': { flexShrink: 0, color: '#64748B' },
+  '&:hover': { backgroundColor: '#F4FBFA', color: TEAL_DARK, '& svg': { color: TEAL_DARK } },
+  '&.Mui-focusVisible': { backgroundColor: '#F4FBFA', color: TEAL_DARK, '& svg': { color: TEAL_DARK } },
+  '&.Mui-selected': { backgroundColor: '#F4FBFA' },
 } as const;
 
 const pageButtonSx = {
@@ -528,6 +555,7 @@ export default function BillingPage() {
   const [detailId, setDetailId] = useState<number | null>(null);
   const [payTarget, setPayTarget] = useState<Invoice | InvoiceDetail | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<InvoiceDetail | null>(null);
+  const [actionMenu, setActionMenu] = useState<{ anchorEl: HTMLElement; invoice: Invoice } | null>(null);
 
   const methodFilterValue: PaymentMethod | '' = invoiceFilter.startsWith('method:') ? (invoiceFilter.slice('method:'.length) as PaymentMethod) : '';
   const effectiveStatus = methodFilterValue ? '' : invoiceFilter || (tab === 'unpaid' ? 'unpaid' : tab === 'paid' ? 'paid' : '');
@@ -753,37 +781,34 @@ export default function BillingPage() {
   const unpaidCount = summary?.unpaidCount ?? 0;
   const paidCount = Math.max(0, totalInvoices - unpaidCount);
 
+  const closeActionMenu = () => setActionMenu(null);
+
   const renderActions = (invoice: Invoice) => {
     const unpaid = invoice.status === 'unpaid';
+    const menuOpen = Boolean(actionMenu && actionMenu.invoice.id === invoice.id);
     return (
       <>
-        <Tooltip title="View invoice" arrow>
-          <IconButton size="small" aria-label={`View ${invoice.invoiceNumber}`} onClick={() => openInvoice(invoice.id)} sx={iconActionSx}>
-            <Eye size={16} />
-          </IconButton>
-        </Tooltip>
         {unpaid ? (
-          <>
-            <Tooltip title="Edit invoice" arrow>
-              <IconButton size="small" aria-label={`Edit ${invoice.invoiceNumber}`} onClick={() => openEdit(invoice)} sx={iconActionSx}>
-                <Pencil size={15} />
-              </IconButton>
-            </Tooltip>
-            <Tooltip title="Print invoice" arrow>
-              <IconButton component={RouterLink} to={`/billing/${invoice.id}/print`} size="small" aria-label={`Print ${invoice.invoiceNumber}`} sx={iconActionSx}>
-                <Printer size={15.5} />
-              </IconButton>
-            </Tooltip>
-            <Box aria-hidden sx={{ width: '1px', height: 22, backgroundColor: '#DCE5ED', mx: { xs: '3px', lg: '5px' }, [compactDesktop]: { mx: '3px' } }} />
-            <Button size="small" variant="outlined" startIcon={<CreditCard size={15} />} onClick={() => setPayTarget(invoice)} sx={recordBtnSx}>
-              Record payment
-            </Button>
-          </>
+          <Button size="small" variant="outlined" startIcon={<CreditCard size={15} />} onClick={() => setPayTarget(invoice)} sx={recordBtnSx}>
+            Record payment
+          </Button>
         ) : (
           <Button component={RouterLink} to={`/billing/${invoice.id}/print`} size="small" variant="outlined" startIcon={<Printer size={15} />} sx={receiptBtnSx}>
             Print receipt
           </Button>
         )}
+        <Tooltip title="More actions" arrow>
+          <IconButton
+            size="small"
+            aria-label={`More actions for ${invoice.invoiceNumber}`}
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            onClick={(event) => setActionMenu({ anchorEl: event.currentTarget, invoice })}
+            sx={menuTriggerSx}
+          >
+            <MoreVertical size={17} />
+          </IconButton>
+        </Tooltip>
       </>
     );
   };
@@ -1242,13 +1267,13 @@ export default function BillingPage() {
                     <TableRow>
                       <TableCell
                         sortDirection={sortBy === 'issuedDate' ? sortOrder : false}
-                        sx={{ ...headerCellSx, width: '19%', pl: '12px', borderRadius: '8px 0 0 8px', [compactDesktop]: { pl: '8px' } }}
+                        sx={{ ...headerCellSx, width: '21%', pl: '12px', borderRadius: '8px 0 0 8px', [compactDesktop]: { pl: '8px' } }}
                       >
                         <TableSortLabel active={sortBy === 'issuedDate'} direction={sortBy === 'issuedDate' ? sortOrder : 'asc'} onClick={() => handleInvoiceSort('issuedDate')} sx={sortLabelSx('issuedDate')}>
                           Invoice
                         </TableSortLabel>
                       </TableCell>
-                      <TableCell sortDirection={sortBy === 'patientName' ? sortOrder : false} sx={{ ...headerCellSx, width: '18%' }}>
+                      <TableCell sortDirection={sortBy === 'patientName' ? sortOrder : false} sx={{ ...headerCellSx, width: '20%' }}>
                         <TableSortLabel active={sortBy === 'patientName'} direction={sortBy === 'patientName' ? sortOrder : 'asc'} onClick={() => handleInvoiceSort('patientName')} sx={sortLabelSx('patientName')}>
                           Patient
                         </TableSortLabel>
@@ -1264,7 +1289,7 @@ export default function BillingPage() {
                         </TableSortLabel>
                       </TableCell>
                       <TableCell sx={{ ...headerCellSx, width: '13%' }}>Payment date</TableCell>
-                      <TableCell sx={{ ...headerCellSx, width: '27%', pr: '10px', borderRadius: '0 8px 8px 0', [compactDesktop]: { pr: '6px' } }}>Actions</TableCell>
+                      <TableCell sx={{ ...headerCellSx, width: '23%', pr: '8px', borderRadius: '0 8px 8px 0', [compactDesktop]: { pr: '6px' } }}>Actions</TableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>
@@ -1293,7 +1318,7 @@ export default function BillingPage() {
                           </TableCell>
                           <TableCell sx={bodyCellSx}>{renderPaymentDate(invoice)}</TableCell>
                           <TableCell sx={{ ...bodyCellSx, pr: '8px', whiteSpace: 'nowrap', [compactDesktop]: { pr: '6px' } }}>
-                            <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: '1px', flexWrap: 'nowrap' }}>{renderActions(invoice)}</Box>
+                            <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: '8px', flexWrap: 'nowrap' }}>{renderActions(invoice)}</Box>
                           </TableCell>
                         </TableRow>
                       );
@@ -1337,7 +1362,7 @@ export default function BillingPage() {
                         </Typography>
                         {renderPaymentDate(invoice)}
                       </Box>
-                      <Box sx={{ mt: '10px', pt: '9px', borderTop: '1px solid #EDF2F7', display: 'flex', alignItems: 'center', gap: '2px', flexWrap: 'wrap' }}>
+                      <Box sx={{ mt: '10px', pt: '9px', borderTop: '1px solid #EDF2F7', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                         {renderActions(invoice)}
                       </Box>
                     </Box>
@@ -1382,6 +1407,64 @@ export default function BillingPage() {
           </>
         )}
       </Card>
+
+      {/* Row action menu */}
+      <Menu
+        anchorEl={actionMenu?.anchorEl ?? null}
+        open={Boolean(actionMenu)}
+        onClose={closeActionMenu}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+        transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+        MenuListProps={{ 'aria-label': actionMenu ? `Actions for ${actionMenu.invoice.invoiceNumber}` : 'Invoice actions' }}
+        PaperProps={{
+          sx: {
+            mt: '5px',
+            minWidth: 196,
+            borderRadius: '10px',
+            border: `1px solid ${BORDER}`,
+            boxShadow: '0 12px 32px rgba(16, 38, 60, 0.16)',
+            py: '4px',
+          },
+        }}
+      >
+        {actionMenu && [
+          <MenuItem
+            key="view"
+            onClick={() => {
+              const target = actionMenu.invoice;
+              closeActionMenu();
+              openInvoice(target.id);
+            }}
+            sx={actionMenuItemSx}
+          >
+            <Eye size={15} /> View Invoice
+          </MenuItem>,
+          ...(actionMenu.invoice.status === 'unpaid'
+            ? [
+                <MenuItem
+                  key="edit"
+                  onClick={() => {
+                    const target = actionMenu.invoice;
+                    closeActionMenu();
+                    openEdit(target);
+                  }}
+                  sx={actionMenuItemSx}
+                >
+                  <Pencil size={15} /> Edit Invoice
+                </MenuItem>,
+                <MenuItem
+                  key="print"
+                  component={RouterLink}
+                  to={`/billing/${actionMenu.invoice.id}/print`}
+                  onClick={closeActionMenu}
+                  sx={actionMenuItemSx}
+                >
+                  <Printer size={15} /> Print Invoice
+                </MenuItem>,
+              ]
+            : []),
+        ]}
+      </Menu>
 
       {/* Payment history drawer */}
       <SideDrawer
