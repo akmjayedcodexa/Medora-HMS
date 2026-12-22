@@ -65,6 +65,8 @@ export interface Doctor {
   departmentCode: string;
   specialization: string;
   qualifications: string;
+  /** Relative URL of the profile photo (served from /uploads/doctors) or null. */
+  photoPath: string | null;
   email: string | null;
   phone: string;
   availabilityStatus: DoctorAvailability;

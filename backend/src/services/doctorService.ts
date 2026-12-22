@@ -6,6 +6,7 @@ import { AppError } from '../utils/AppError';
 import { generateBusinessCode } from '../utils/codes';
 import { todayISO } from '../utils/schedule';
 import { audit } from './auditService';
+import { deleteManagedDoctorPhoto } from '../utils/doctorPhoto';
 import { notifyOthers } from './notificationService';
 import {
   CreateDoctorInput,
@@ -62,7 +63,7 @@ function assertJoinedDateNotFuture(joinedDate: string): void {
   }
 }
 
-export async function createDoctor(input: CreateDoctorInput, ctx: Context) {
+export async function createDoctor(input: CreateDoctorInput, ctx: Context, photoPath: string | null = null) {
   assertJoinedDateNotFuture(input.joinedDate);
   return withTransaction(async (conn) => {
     await assertDepartmentExists(input.departmentId, conn);
@@ -81,6 +82,7 @@ export async function createDoctor(input: CreateDoctorInput, ctx: Context) {
         departmentId: input.departmentId,
         specialization: input.specialization,
         qualifications: input.qualifications,
+        photoPath,
         email: input.email ?? null,
         phone: input.phone,
         availabilityStatus: input.availabilityStatus,
@@ -113,9 +115,9 @@ export async function createDoctor(input: CreateDoctorInput, ctx: Context) {
   });
 }
 
-export async function updateDoctor(id: number, input: UpdateDoctorInput, ctx: Context) {
+export async function updateDoctor(id: number, input: UpdateDoctorInput, ctx: Context, newPhotoPath: string | null = null) {
   assertJoinedDateNotFuture(input.joinedDate);
-  return withTransaction(async (conn) => {
+  const result = await withTransaction(async (conn) => {
     const existing = await doctorRepo.findDoctorByIdForUpdate(id, conn);
     if (!existing) throw AppError.notFound('Doctor');
     if (existing.isArchived) {
@@ -128,6 +130,9 @@ export async function updateDoctor(id: number, input: UpdateDoctorInput, ctx: Co
         { field: 'licenseNumber', message: 'This license number is already in use.' },
       ]);
     }
+    // A newly uploaded file replaces any existing photo; otherwise an explicit
+    // removePhoto flag clears it, and omitting both preserves the current photo.
+    const nextPhotoPath = newPhotoPath ?? (input.removePhoto ? null : existing.photoPath);
     await doctorRepo.updateDoctorRow(
       id,
       {
@@ -136,6 +141,7 @@ export async function updateDoctor(id: number, input: UpdateDoctorInput, ctx: Co
         departmentId: input.departmentId,
         specialization: input.specialization,
         qualifications: input.qualifications,
+        photoPath: nextPhotoPath,
         email: input.email ?? null,
         phone: input.phone,
         joinedDate: input.joinedDate,
@@ -153,8 +159,15 @@ export async function updateDoctor(id: number, input: UpdateDoctorInput, ctx: Co
       },
       conn,
     );
-    return getDoctor(id, conn);
+    const doctor = await getDoctor(id, conn);
+    return { doctor, previousPhotoPath: existing.photoPath, nextPhotoPath };
   });
+  // Clean up a replaced/removed upload after the database transaction commits.
+  // Seeded demo portraits (demo-*.png) are intentionally preserved on disk.
+  if (result.previousPhotoPath && result.previousPhotoPath !== result.nextPhotoPath) {
+    await deleteManagedDoctorPhoto(result.previousPhotoPath);
+  }
+  return result.doctor;
 }
 
 export async function changeDoctorAvailability(id: number, input: DoctorAvailabilityInput, ctx: Context) {

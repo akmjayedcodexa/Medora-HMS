@@ -33,7 +33,21 @@ export const createDoctorSchema = doctorBaseSchema
   })
   .strict();
 
-export const updateDoctorSchema = doctorBaseSchema.strict();
+const removePhotoField = z.preprocess((value) => {
+  if (typeof value === 'string') {
+    const normalized = value.trim().toLowerCase();
+    if (normalized === 'true' || normalized === '1') return true;
+    if (normalized === 'false' || normalized === '0' || normalized === '') return false;
+  }
+  return value;
+}, z.boolean().optional());
+
+export const updateDoctorSchema = doctorBaseSchema
+  .extend({
+    /** Set to true to remove an existing profile photo when no new file is uploaded. */
+    removePhoto: removePhotoField,
+  })
+  .strict();
 
 export const doctorAvailabilitySchema = z
   .object({

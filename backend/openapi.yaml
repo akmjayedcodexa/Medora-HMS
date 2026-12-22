@@ -632,11 +632,18 @@ paths:
     post:
       tags: [Doctors]
       summary: Create a doctor
+      description: >
+        Creates a doctor from JSON or multipart/form-data. Multipart requests may include an optional
+        `photo` file (JPEG, PNG or WebP, max 2 MB). The image type is verified from file signatures,
+        stored under a random server-generated filename in the persistent uploads directory, and the
+        public path is returned as `photoPath`.
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: '#/components/schemas/DoctorCreateRequest' }
+          multipart/form-data:
+            schema: { $ref: '#/components/schemas/DoctorCreateMultipartRequest' }
       responses:
         '201':
           description: Doctor created
@@ -645,7 +652,12 @@ paths:
         '409':
           description: License number already registered (`LICENSE_IN_USE`)
           content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
-        '422': { $ref: '#/components/responses/ValidationError' }
+        '413':
+          description: Uploaded photo exceeds 2 MB (`FILE_TOO_LARGE`)
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+        '422':
+          description: Validation error or unsupported image (`INVALID_PHOTO_TYPE`)
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
 
   /api/doctors/{id}:
     get:
@@ -660,13 +672,19 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
     put:
       tags: [Doctors]
-      summary: Update a non-archived doctor
+      summary: Update a non-archived doctor (optionally replace or remove the profile photo)
+      description: >
+        Accepts JSON or multipart/form-data. Uploading a new `photo` replaces the existing photo and
+        deletes the previous uploaded file after commit. Sending `removePhoto=true` clears the photo
+        when no new file is attached. Omitting both preserves the current photo.
       parameters: [{ $ref: '#/components/parameters/IdPath' }]
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: '#/components/schemas/DoctorUpdateRequest' }
+          multipart/form-data:
+            schema: { $ref: '#/components/schemas/DoctorUpdateMultipartRequest' }
       responses:
         '200':
           description: Doctor updated
@@ -674,7 +692,12 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
-        '422': { $ref: '#/components/responses/ValidationError' }
+        '413':
+          description: Uploaded photo exceeds 2 MB (`FILE_TOO_LARGE`)
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+        '422':
+          description: Validation error or unsupported image (`INVALID_PHOTO_TYPE`)
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
     delete:
       tags: [Doctors]
       summary: Archive a doctor (soft delete)
@@ -1719,7 +1742,33 @@ components:
       allOf:
         - $ref: '#/components/schemas/DoctorBase'
         - type: object
+          properties:
+            removePhoto: { type: boolean, default: false, description: Remove an existing profile photo when no new file is uploaded }
           additionalProperties: false
+
+    DoctorPhotoUpload:
+      type: object
+      properties:
+        photo:
+          type: string
+          format: binary
+          description: Optional profile photograph — JPEG, PNG or WebP, maximum 2 MB
+
+    DoctorCreateMultipartRequest:
+      allOf:
+        - $ref: '#/components/schemas/DoctorBase'
+        - $ref: '#/components/schemas/DoctorPhotoUpload'
+        - type: object
+          properties:
+            availabilityStatus: { type: string, enum: [available, on_leave, unavailable], default: available }
+
+    DoctorUpdateMultipartRequest:
+      allOf:
+        - $ref: '#/components/schemas/DoctorBase'
+        - $ref: '#/components/schemas/DoctorPhotoUpload'
+        - type: object
+          properties:
+            removePhoto: { type: boolean, default: false, description: Remove existing photo when no new photo is uploaded }
 
     Doctor:
       type: object
@@ -1733,6 +1782,11 @@ components:
         departmentCode: { type: string }
         specialization: { type: string }
         qualifications: { type: string }
+        photoPath:
+          type: string
+          nullable: true
+          example: /uploads/doctors/doctor-4d8f4a2e-6c6c-4d3e-9d30-9f1f3f7a2b1c.png
+          description: Relative URL of the doctor's profile photo, or null when only initials are shown
         email: { type: string, nullable: true }
         phone: { type: string }
         availabilityStatus: { type: string, enum: [available, on_leave, unavailable] }

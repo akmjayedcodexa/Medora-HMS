@@ -12,6 +12,7 @@
     "build": "npm run build:backend && npm run build:frontend",
     "db:init": "npm --prefix backend run db:init",
     "db:reset": "npm --prefix backend run db:reset --",
+    "db:migrate": "npm --prefix backend run db:migrate",
     "test:backend": "npm --prefix backend test",
     "create-admin": "npm --prefix backend run create-admin --"
   }

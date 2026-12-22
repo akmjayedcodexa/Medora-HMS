@@ -78,7 +78,7 @@ Role checks exist in both the interface and the backend (`requireRole('admin')`)
 
 - **Dashboard** — a focused live snapshot: today's operational position (appointments, admitted patients, available cabins, upcoming operations), a four-item metric strip (patients, doctors, occupied cabins, outstanding balance), today's clinic schedule, a compact cabin-availability summary and a tabbed ward/theatre/activity ledger. Detailed trends live on a separate **Analytics** page.
 - **Analytics** — real database-backed Recharts charts (patient registrations, appointments over time, revenue collected, cabin occupancy by type) with 7/30/90-day and custom date ranges, new registrations, appointment volume, collected revenue and occupancy metrics. Empty tables produce zero metrics and chart empty states — never fabricated values.
-- **Doctors** — full CRUD, unique doctor code and license validation, search by name/license/specialization/code, department and availability filters, sorting and pagination, inline availability change, dedicated profile with statistics and upcoming schedule, and safe **archive/restore** that preserves history and blocks archiving while active assignments exist.
+- **Doctors** — full CRUD, unique doctor code and license validation, search by name/license/specialization/code, department and availability filters, sorting and pagination, inline availability change, dedicated profile with a large portrait, statistics and upcoming schedule, and safe **archive/restore** that preserves history and blocks archiving while active assignments exist. Each doctor can have an optional **profile photo** (JPEG, PNG or WebP, max 2 MB) uploaded from the Add/Edit form with live preview, server-side signature/MIME validation, replace and remove support, persistent storage under `/uploads/doctors`, and an initials fallback whenever no photo is set or an image fails to load.
 - **Departments** — complete CRUD in a single register-style list (code, description, location/phone, doctor count); deletion is refused while doctors or appointment history reference the department.
 - **Patients** — registration, viewing, editing and safe archive/restore; collision-resistant generated patient IDs (`PT-YYYYMMDD-XXXXXXXX`); search by name/ID/phone, status and gender filters, sorting and pagination; longitudinal profile with tabs for **Overview, Appointments, Admissions, Operations and Billing history**.
 - **Appointments** — interactive **month calendar** and sortable/filterable **list view**; searchable patient selector, department/doctor/status/date filters; booking, rescheduling, completion, cancellation and no-show; server-side conflict detection against both doctors' and patients' scheduled appointments **and** operations; advisory locks serialise concurrent bookings.
@@ -171,21 +171,22 @@ Medora-HMS/
 ├── backend/
 │   ├── openapi.yaml                 # OpenAPI 3.0 spec (68 operations, 45 paths)
 │   ├── src/
-│   │   ├── config/                  # env, MySQL pool, Swagger loader
+│   │   ├── config/                  # env, MySQL pool, upload paths, Swagger loader
 │   │   ├── controllers/             # thin HTTP handlers
-│   │   ├── middleware/              # auth/RBAC, validation, rate limits, CSRF guard, error handler
+│   │   ├── middleware/              # auth/RBAC, validation, multipart upload, rate limits, CSRF guard, error handler
 │   │   ├── repositories/            # parameterised SQL and row mapping
 │   │   ├── routes/                  # /api/* route definitions
-│   │   ├── scripts/                 # db:init, create-admin
+│   │   ├── scripts/                 # db:init, db:migrate, create-admin
 │   │   ├── services/                # business rules, transactions, audit, notifications
 │   │   ├── types/                   # shared backend types
-│   │   ├── utils/                   # AppError, money (BigInt cents), scheduling, JWT, bcrypt, codes, http
+│   │   ├── utils/                   # AppError, money (BigInt cents), scheduling, JWT, bcrypt, codes, doctorPhoto, http
 │   │   ├── validators/              # Zod request schemas
 │   │   ├── app.ts                   # Express application factory
 │   │   └── server.ts                # HTTP server + graceful shutdown
+│   ├── uploads/doctors/             # fictional demo portraits (tracked); runtime uploads git-ignored
 │   ├── tests/
-│   │   ├── unit/                    # 47 unit tests (7 suites)
-│   │   ├── functional/              # 29 API tests against isolated medora_hms_test DB
+│   │   ├── unit/                    # 53 unit tests (8 suites)
+│   │   ├── functional/              # 30 API tests against isolated medora_hms_test DB
 │   │   └── helpers/testDatabase.ts
 │   ├── jest.config.js
 │   ├── tsconfig.json
@@ -216,7 +217,7 @@ Medora-HMS/
 ├── database/
 │   ├── schema.sql                   # 14 InnoDB tables, constraints, indexes
 │   ├── seed.sql                     # fictional demonstration data, relative to CURDATE()
-│   └── migrations/                  # reserved for incremental migrations
+│   └── migrations/                  # non-destructive SQL migrations (doctor photo column + demo portraits)
 ├── docs/
 │   ├── diagrams/                    # Mermaid sources (ER, use case, architecture, auth sequence)
 │   │   └── wireframes/              # 5 editable SVG UI wireframes
@@ -291,10 +292,13 @@ Open **http://localhost:5173** and sign in with a development demo account (belo
    cd backend
    npm run db:init      # Safe init: create DB + schema + demo data only when the DB is empty
    npm run db:schema    # Safe init with empty schema only (no demo data)
+   npm run db:migrate   # Non-destructive migrations for an existing database
    npm run db:reset -- --force   # Explicit destructive reset + demo data (requires --force)
    ```
 
    `db:init` and `db:schema` are **non-destructive by default**: if the configured database already contains tables, they report the table count and change nothing. A destructive reset requires both `--reset` and `--force` (`npm run db:reset -- --force`, from the repository root) and is refused when `NODE_ENV=production` unless `ALLOW_DB_RESET=true` is set deliberately. Demo seeding is refused when `NODE_ENV=production` unless `ALLOW_DEMO_SEED=true` is set. The scripts refuse to touch anything other than the configured development database name (`DB_NAME`) and tests always use the isolated `medora_hms_test` database.
+
+   **Upgrading an existing database (doctor profile photos):** run `npm run db:migrate` (from the repository root or `backend/`). It applies the SQL files in `database/migrations/` that are not yet recorded in `schema_migrations`: `001_add_doctor_photo.sql` adds the nullable `doctors.photo_path` column only if it is missing, and `002_seed_demo_doctor_photos.sql` links the bundled fictional demo portraits to the seeded demo doctors only where `photo_path IS NULL`. No table is dropped or truncated, existing rows and custom photos are preserved, and the command is safe to repeat. Fresh installs via `db:init`, `db:schema` or `schema.sql`/`seed.sql` already include the column and demo paths.
 
 5. Or initialize manually with the MySQL client:
 
@@ -332,6 +336,7 @@ Never commit real secrets. `.gitignore` excludes `.env` and local environment fi
 | `BCRYPT_ROUNDS` | `12` | bcrypt work factor (4–15) |
 | `COOKIE_SECURE` | `false` (defaults to `true` in production) | Must be `true` for HTTPS production deployments |
 | `TRUST_PROXY` | `0` | Number of trusted reverse-proxy hops (e.g. `1` behind Nginx/Render) so rate limits and audit logs see real client IPs |
+| `UPLOAD_ROOT` *(optional)* | `backend/uploads` | Persistent directory for uploaded doctor photos; use a mounted volume in production |
 
 Generate secrets with `openssl rand -hex 48`. In production the backend refuses to start when JWT secrets are shorter than 32 characters, identical, or when `DB_PASSWORD` is empty.
 
@@ -339,7 +344,7 @@ Generate secrets with `openssl rand -hex 48`. In production the backend refuses 
 
 | Variable | Default | Notes |
 | --- | --- | --- |
-| `VITE_API_URL` | `/api` | In development, Vite proxies `/api` to `http://localhost:4000` (see `vite.config.ts`). For separately hosted production builds set the full API base URL, e.g. `https://api.example.edu/api`. |
+| `VITE_API_URL` | `/api` | In development, Vite proxies `/api` and `/uploads` to `http://localhost:4000` (see `vite.config.ts`). For separately hosted production builds set the full API base URL, e.g. `https://api.example.edu/api`, and serve `/uploads` from the backend host (or the same reverse-proxy origin). |
 | `VITE_SHOW_DEMO_CREDENTIALS` | `true` in dev | Demo account hints only render in Vite dev mode. They are never shown in production builds. |
 
 ---
@@ -350,7 +355,8 @@ Generate secrets with `openssl rand -hex 48`. In production the backend refuses 
 cd backend
 npm install          # uses package-lock.json
 cp .env.example .env # edit DB credentials and JWT secrets
-npm run db:init      # schema + demo data
+npm run db:init      # schema + demo data (non-destructive when the DB already has tables)
+npm run db:migrate   # optional: apply incremental migrations to an existing database
 npm run dev          # tsx watch, http://localhost:4000
 ```
 
@@ -371,6 +377,7 @@ Useful scripts:
 | `npm run typecheck` | Type-check without emitting |
 | `npm run db:init` | Safe init: create DB + schema + demo seed only when empty; never drops existing data |
 | `npm run db:schema` | Safe init with empty schema only (no demo seed) |
+| `npm run db:migrate` | Non-destructive: apply unapplied SQL files from `database/migrations/` in order, tracked in `schema_migrations`; never drops data |
 | `npm run db:reset -- --force` | Destructive: drop/recreate DB, apply schema and demo seed (requires `--force`; blocked in production without `ALLOW_DB_RESET=true`) |
 | `npm run create-admin -- --name "…" --email "…" --password "…"` | Production-safe bootstrap of the first administrator (no default password) |
 | `npm test` | Run unit + functional tests |
@@ -417,7 +424,7 @@ In local dev mode the login page offers a collapsible **Development demo account
 
 `database/seed.sql` inserts 100% fictional records with dates relative to `CURDATE()`/`NOW()` so the live demo always has "today" appointments, upcoming operations, active admissions and recent payments:
 
-- 6 users (admin, staff, 2 pending, blocked, rejected) · 6 departments · 11 doctors (available, on leave, unavailable, archived)
+- 6 users (admin, staff, 2 pending, blocked, rejected) · 6 departments · 11 doctors (available, on leave, unavailable, archived), each seeded with an original fictional demo portrait (`backend/uploads/doctors/demo-DOC-*.png`)
 - 18 patients, 18 cabins across 3 floors (6 occupied, 10 available, 2 maintenance)
 - 12 admissions (6 active, 6 discharged) · 9 operations · 35 appointments · 14 invoices with 30 charge lines and 9 payments
 - 26 audit entries and 10 real-event notifications
@@ -439,20 +446,20 @@ All automated tests use the isolated `medora_hms_test` database (dropped and rec
 
 ```bash
 cd backend
-npm test                 # 8 suites · 76 tests
-npm run test:unit        # 7 suites · 47 unit tests
-npm run test:functional  # 1 suite  · 29 API tests
+npm test                 # 9 suites · 83 tests
+npm run test:unit        # 8 suites · 53 unit tests
+npm run test:functional  # 1 suite  · 30 API tests
 ```
 
 **Last executed results (22 December 2026, local environment):**
 
 | Suite type | Suites | Tests | Passed | Failed |
 | --- | ---: | ---: | ---: | ---: |
-| Unit tests | 7 | 47 | 47 | 0 |
-| Functional API tests | 1 | 29 | 29 | 0 |
-| **Total** | **8** | **76** | **76** | **0** |
+| Unit tests | 8 | 53 | 53 | 0 |
+| Functional API tests | 1 | 30 | 30 | 0 |
+| **Total** | **9** | **83** | **83** | **0** |
 
-Unit tests cover bcrypt hashing and password policy (including the 72-byte limit), fixed-precision money arithmetic (`0.10 × 3 = 0.30`), date/time and cabin-stay billing rules, JWT signing/verification and tampering, code generation, request validation schemas, scheduling helpers, dashboard range resolution and database reset safety guards. Functional tests (FT-01 … FT-28, including concurrency and billing-guard regressions) cover registration, login, invalid credentials, refresh rotation, atomic concurrent replay rejection, logout revocation, CSRF header enforcement, pending/rejected/blocked restrictions, role-based access, approval, self-protection, password change invalidation, department/doctor/patient/cabin CRUD, archive/restore safeguards, appointment conflict prevention, concurrent cabin double-allocation, operation cross-module conflicts, automatic cabin/operation billing, duplicate-billing prevention, cabin tariff protection for uninvoiced stays, payment protection, payment history, live dashboard aggregation on an empty and populated database, audit logs, notifications, global search and error handling.
+Unit tests cover bcrypt hashing and password policy (including the 72-byte limit), fixed-precision money arithmetic (`0.10 × 3 = 0.30`), date/time and cabin-stay billing rules, JWT signing/verification and tampering, code generation, request validation schemas, doctor photo signature/MIME/size validation and managed-path safety, scheduling helpers, dashboard range resolution and database reset safety guards. Functional tests (FT-01 … FT-28 plus FT-12b/FT-13b/FT-18b regressions) cover registration, login, invalid credentials, refresh rotation, atomic concurrent replay rejection, logout revocation, CSRF header enforcement, pending/rejected/blocked restrictions, role-based access, approval, self-protection, password change invalidation, department/doctor/patient/cabin CRUD, archive/restore safeguards, doctor photo upload/replace/remove with preview-to-persistence checks, orphan cleanup, size/type rejection, persistence across a fresh app instance and initials-friendly null photo paths, appointment conflict prevention, concurrent cabin double-allocation, operation cross-module conflicts, automatic cabin/operation billing, duplicate-billing prevention, cabin tariff protection for uninvoiced stays, payment protection, payment history, live dashboard aggregation on an empty and populated database, audit logs, notifications, global search and error handling.
 
 Additional verification performed:
 
@@ -460,6 +467,7 @@ Additional verification performed:
 - Frontend `npm run typecheck` and `npm run build` — success (Vite production bundle).
 - Browser QA in Chrome (Playwright-driven) at **1440 px, 1280 px, 820 px and 390 px** across 15 routes — no page errors, console errors, horizontal overflow or zero-size visible controls.
 - End-to-end UI flows (login, global search, book/complete appointment, create/pay/print invoice, register patient, admit/discharge, invoice from admission, approve registration, create/delete department, edit invoice, sidebar collapse, notification read state) — all passed.
+- Doctors directory & profile photo QA in Chrome (Playwright-driven) at 1440 px, 1280 px, 1200 px, 1024 px, 820 px and 390 px: KPI cards, combined department/specialization column, circular portraits, search/department/availability/archived filters, column sorting, pagination with rows-per-page, inline availability changes, Add doctor photo preview & client validation (type and 2 MB limit), upload persistence across reload, server-side rejection of a spoofed image, replace (old file removed), remove (initials fallback, file deleted), broken-URL fallback, and archive/restore — all passed. The dev database migration was also executed against the existing populated database twice; row counts and IDs were unchanged.
 
 The full test plan, 27 observed functional cases, browser QA matrix, defects found/fixed and limitations are documented in [`docs/Test_Report.md`](docs/Test_Report.md).
 
@@ -515,6 +523,7 @@ In Swagger UI, call `POST /api/auth/login`, copy the returned `accessToken`, cli
 - **XSS:** React escapes rendered content by default; no `dangerouslySetInnerHTML`; API returns JSON only.
 - **Request validation:** Zod schemas validate body and query parameters server-side, including cross-field rules (password confirmation, emergency contact pairing, date ranges, positive money, duration slots, unknown-field rejection with `.strict()`).
 - **Rate limiting:** 10 failed logins per IP per 15 min, 10 registrations per hour, 1,000 API requests per 15 min; consistent 429 error envelope.
+- **Uploads:** doctor photos are validated on both client and server; the server ignores client MIME/extension claims, checks real file signatures (JPEG/PNG/WebP) against the declared MIME type, caps size at 2 MB in memory before writing, stores files under random UUID names with server-chosen extensions in a dedicated directory, never accepts SVG/HTML/scripts, and serves them with `X-Content-Type-Options: nosniff` and a restrictive CSP. Replaced/removed uploads are deleted only after the DB transaction commits, and only server-generated filenames are eligible for deletion (seeded demo portraits are preserved).
 - **Headers & CORS:** Helmet (CSP disabled only for Swagger UI inline scripts; HSTS/noSniff/frameguard/referrer policy enabled), `x-powered-by` removed, CORS restricted to configured origins with credentials.
 - **Safe errors:** central error handler returns known operational errors; unexpected errors are logged server-side and returned as generic 500 responses.
 - **Secrets:** `.env` ignored; `.env.example` contains placeholders; production startup rejects weak/missing secrets and empty DB password.
@@ -531,18 +540,19 @@ Recommended topology:
 | Component | Suggested hosting | Notes |
 | --- | --- | --- |
 | MySQL 8 | Managed MySQL (e.g. university DB server, cloud RDS) | Private network, automated backups, least-privilege app user |
-| Backend API | Node 20/22 process behind HTTPS reverse proxy (Nginx, Render, Railway, Azure App Service, etc.) | `npm ci && npm run build && npm start`; set `NODE_ENV=production`, strong JWT secrets, `DB_PASSWORD`, `COOKIE_SECURE=true`, `CLIENT_URL=https://your-frontend` |
+| Backend API | Node 20/22 process behind HTTPS reverse proxy (Nginx, Render, Railway, Azure App Service, etc.) | `npm ci && npm run build && npm start`; set `NODE_ENV=production`, strong JWT secrets, `DB_PASSWORD`, `COOKIE_SECURE=true`, `CLIENT_URL=https://your-frontend`; mount a persistent volume at `backend/uploads` (or set `UPLOAD_ROOT`), back it up alongside MySQL, and proxy `/uploads` to the API |
 | Frontend SPA | Static hosting / CDN (Nginx, Vercel, Netlify, etc.) | `npm ci && VITE_API_URL=https://api.example.edu/api npm run build`; serve `frontend/dist`, rewrite unknown paths to `index.html` for client-side routing |
-| Database schema | Run once during provisioning | `npm run db:schema` then `npm run create-admin -- ...`; never load `seed.sql` into production |
+| Database schema | Run once during provisioning; `npm run db:migrate` for upgrades | `npm run db:schema` then `npm run create-admin -- ...`; never load `seed.sql` into production |
 
 Production checklist:
 
 1. Generate two independent 48-byte hex JWT secrets.
-2. Use a dedicated MySQL user limited to the application database (no `DROP DATABASE` in production; run schema manually or adapt migration tooling).
-3. Terminate TLS at the proxy; ensure the refresh cookie is `Secure` and the frontend/API share a site (or use appropriate `SameSite`/domain configuration).
-4. Configure SMTP/monitoring externally if required (not included; notifications are in-app only).
-5. Rotate demo credentials/remove demonstration users.
-6. Back up MySQL regularly; the app uses transactions, but backups remain essential.
+2. Use a dedicated MySQL user limited to the application database (no `DROP DATABASE` in production; apply pending changes with `npm run db:migrate` after reviewing them).
+3. Mount persistent storage for uploaded doctor photos (`backend/uploads/doctors` or `UPLOAD_ROOT`) and include it in backups.
+4. Terminate TLS at the proxy; ensure the refresh cookie is `Secure` and the frontend/API share a site (or use appropriate `SameSite`/domain configuration).
+5. Configure SMTP/monitoring externally if required (not included; notifications are in-app only).
+6. Rotate demo credentials/remove demonstration users.
+7. Back up MySQL and the uploads directory regularly; the app uses transactions, but backups remain essential.
 
 ---
 
@@ -598,9 +608,9 @@ A sample contribution split for the existing work: **Member A** — database sch
 - **Appointment calendar** displays up to 200 appointments per month range; very high-volume months would need virtualisation or server-side day aggregation.
 - **No real-time websockets:** notifications refresh on a 30-second interval and on focus/action; data is refetched after mutations.
 - **Password reset** is administrator-assisted only (no self-service email reset).
-- **No file uploads/attachments** (e.g. lab reports, consent forms); printable invoices are generated from structured data.
-- **Testing scope:** 76 automated backend tests and Playwright browser QA on Chromium; no sustained load testing, penetration testing, or multi-browser matrix was executed. Rate-limit 429 paths are implemented but disabled in test mode, so they were not asserted by automated tests.
-- **Production hardening ideas:** audit log tamper-evidence (hash chaining), granular permissions, paginated audit export, Docker/CI pipeline, database migrations tooling, structured logging/metrics.
+- **Doctor profile photos only:** uploads are limited to optional doctor portraits (JPEG/PNG/WebP, max 2 MB) with initials fallback; general document attachments (e.g. lab reports, consent forms) are not implemented, and printable invoices are generated from structured data.
+- **Testing scope:** 83 automated backend tests and Playwright browser QA on Chromium; no sustained load testing, penetration testing, or multi-browser matrix was executed. Rate-limit 429 paths are implemented but disabled in test mode, so they were not asserted by automated tests. Uploaded images are signature/MIME validated but not re-encoded (no image-processing dependency).
+- **Production hardening ideas:** audit log tamper-evidence (hash chaining), granular permissions, paginated audit export, Docker/CI pipeline, advanced migration tooling (rollback/dry-run), virus scanning or image re-encoding for uploads, structured logging/metrics.
 - **Deployment:** deployment guidance is provided, but no live cloud deployment was performed in this workspace.
 
 ---
@@ -619,7 +629,7 @@ This project uses the following open-source packages under their respective lice
 - **Lucide** icons — ISC License
 - **date-fns** — MIT License
 - **Inter** and **Manrope** fonts via `@fontsource-variable/*` — SIL Open Font License 1.1
-- **Express, Helmet, express-rate-limit, cors, cookie-parser, dotenv, jsonwebtoken, bcryptjs, mysql2, swagger-ui-express, yaml** — MIT / Apache-2.0 / BSD licenses as declared by their packages
+- **Express, Helmet, express-rate-limit, cors, cookie-parser, dotenv, jsonwebtoken, bcryptjs, mysql2, multer, swagger-ui-express, yaml** — MIT / Apache-2.0 / BSD licenses as declared by their packages
 - **TypeScript, Jest, ts-jest, tsx, Supertest** — Apache-2.0 / MIT licenses
 
 All product names, brand marks, UI layouts, database design and source code specific to **Medora HMS** were created originally for this course project. The fictional hospital name, addresses, emails (`.example` domains), patients and staff are not real. No proprietary healthcare software interface was copied.

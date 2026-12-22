@@ -1,6 +1,10 @@
+import fs from 'fs';
+import path from 'path';
 import request from 'supertest';
 import { createApp } from '../../src/app';
 import { closePool, pool } from '../../src/config/db';
+import { DOCTOR_PHOTO_DIR } from '../../src/config/uploads';
+import { MAX_DOCTOR_PHOTO_BYTES } from '../../src/utils/doctorPhoto';
 import { addDaysISO, todayISO } from '../../src/utils/schedule';
 import { ensureTestDatabase, resetTestData, TEST_PASSWORDS } from '../helpers/testDatabase';
 
@@ -111,6 +115,8 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await closePool();
+  // Remove files uploaded by the isolated test run (never touches backend/uploads).
+  fs.rmSync(DOCTOR_PHOTO_DIR, { recursive: true, force: true });
 });
 
 beforeEach(async () => {
@@ -571,6 +577,217 @@ describe('Departments and doctors', () => {
     const restore = await request(app).patch(`/api/doctors/${doctor.id}/restore`).set(auth(token));
     expect(restore.status).toBe(200);
     expect(restore.body.data).toMatchObject({ isArchived: false, availabilityStatus: 'available' });
+  });
+
+  test('FT-13b uploads, validates, replaces, removes and persists doctor profile photos', async () => {
+    const token = await staffToken();
+    const dept = (await createDepartment(token)).body.data;
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      'base64',
+    );
+    const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]), Buffer.from('JFIF\0'), Buffer.alloc(96, 0x2a)]);
+    const webp = Buffer.concat([Buffer.from('RIFF'), Buffer.from([0x24, 0, 0, 0]), Buffer.from('WEBPVP8 '), Buffer.alloc(48, 0x33)]);
+
+    const baseFields = {
+      fullName: 'Portrait Doctor',
+      licenseNumber: 'LIC-PHOTO-9001',
+      departmentId: String(dept.id),
+      specialization: 'Dermatology',
+      qualifications: 'MBBS, MD (Dermatology)',
+      email: 'portrait.doctor@medora.health',
+      phone: '+86 25 5550 8123',
+      joinedDate: '2022-02-02',
+      availabilityStatus: 'available',
+    };
+
+    const postMultipart = async (fields: Record<string, string>, file?: { buffer: Buffer; filename: string; contentType: string }) => {
+      let req = request(app).post('/api/doctors').set(auth(token));
+      for (const [key, value] of Object.entries(fields)) req = req.field(key, value);
+      if (file) req = req.attach('photo', file.buffer, { filename: file.filename, contentType: file.contentType });
+      return req;
+    };
+
+    const putMultipart = async (
+      id: number,
+      fields: Record<string, string>,
+      file?: { buffer: Buffer; filename: string; contentType: string },
+    ) => {
+      let req = request(app).put(`/api/doctors/${id}`).set(auth(token));
+      const { availabilityStatus: _availabilityStatus, ...updateFields } = fields;
+      for (const [key, value] of Object.entries(updateFields)) req = req.field(key, value);
+      if (file) req = req.attach('photo', file.buffer, { filename: file.filename, contentType: file.contentType });
+      return req;
+    };
+
+    // JSON create without a photo still works and returns a null photo path (initials fallback).
+    const plain = await createDoctor(token, dept.id);
+    expect(plain.status).toBe(201);
+    expect(plain.body.data.photoPath).toBeNull();
+
+    // Multipart create with a PNG photo stores it under a unique server-generated name.
+    const created = await postMultipart(baseFields, { buffer: png, filename: 'me.png', contentType: 'image/png' });
+    expect(created.status).toBe(201);
+    const doctor = created.body.data;
+    expect(doctor.photoPath).toMatch(/^\/uploads\/doctors\/doctor-[0-9a-f-]{36}\.png$/);
+    expect(doctor.photoPath).not.toContain('me.png');
+
+    const served = await request(app).get(doctor.photoPath);
+    expect(served.status).toBe(200);
+    expect(served.headers['content-type']).toMatch(/image\/png/);
+    expect(served.headers['x-content-type-options']).toBe('nosniff');
+    expect(Buffer.compare(served.body as Buffer, png)).toBe(0);
+
+    // Invalid uploads are rejected and leave no orphaned files or doctor rows behind.
+    const filesBeforeInvalid = fs.readdirSync(DOCTOR_PHOTO_DIR).sort();
+    const badTypeFields = { ...baseFields, licenseNumber: 'LIC-PHOTO-9101' };
+    const fakePng = await postMultipart(badTypeFields, { buffer: Buffer.from('this is not a png'), filename: 'fake.png', contentType: 'image/png' });
+    expect(fakePng.status).toBe(422);
+    expect(fakePng.body.error.code).toBe('INVALID_PHOTO_TYPE');
+
+    const svg = await postMultipart(badTypeFields, {
+      buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'),
+      filename: 'vector.svg',
+      contentType: 'image/svg+xml',
+    });
+    expect(svg.status).toBe(422);
+    expect(svg.body.error.code).toBe('INVALID_PHOTO_TYPE');
+
+    const mimeMismatch = await postMultipart(badTypeFields, { buffer: png, filename: 'photo.jpg', contentType: 'image/jpeg' });
+    expect(mimeMismatch.status).toBe(422);
+
+    const tooBig = Buffer.alloc(MAX_DOCTOR_PHOTO_BYTES + 1, 0x44);
+    tooBig[0] = 0xff;
+    tooBig[1] = 0xd8;
+    tooBig[2] = 0xff;
+    const oversized = await postMultipart(badTypeFields, { buffer: tooBig, filename: 'huge.jpg', contentType: 'image/jpeg' });
+    expect(oversized.status).toBe(413);
+    expect(oversized.body.error.code).toBe('FILE_TOO_LARGE');
+
+    // A valid photo attached to invalid doctor data is discarded, not written to disk.
+    const invalidData = await postMultipart({ ...baseFields, licenseNumber: 'X' }, { buffer: png, filename: 'ok.png', contentType: 'image/png' });
+    expect(invalidData.status).toBe(422);
+    expect(fs.readdirSync(DOCTOR_PHOTO_DIR).sort()).toEqual(filesBeforeInvalid);
+
+    // Replacing a photo with a JPEG removes the previous managed file after commit.
+    const replaced = await putMultipart(
+      doctor.id,
+      { ...baseFields, fullName: 'Portrait Doctor Updated' },
+      { buffer: jpeg, filename: 'replacement.jpg', contentType: 'image/jpeg' },
+    );
+    expect(replaced.status).toBe(200);
+    const replacementPath = replaced.body.data.photoPath as string;
+    expect(replacementPath).toMatch(/^\/uploads\/doctors\/doctor-[0-9a-f-]{36}\.jpg$/);
+    expect(replacementPath).not.toBe(doctor.photoPath);
+    expect((await request(app).get(doctor.photoPath)).status).toBe(404);
+    const replacedFile = await request(app).get(replacementPath);
+    expect(replacedFile.status).toBe(200);
+    expect(replacedFile.headers['content-type']).toMatch(/image\/jpeg/);
+
+    // Updating other fields without a new file preserves the existing photo (JSON and multipart).
+    const preservedJson = await request(app)
+      .put(`/api/doctors/${doctor.id}`)
+      .set(auth(token))
+      .send({
+        fullName: 'Portrait Doctor Updated',
+        licenseNumber: 'LIC-PHOTO-9001',
+        departmentId: dept.id,
+        specialization: 'Dermatology',
+        qualifications: 'MBBS, MD (Dermatology), FAAD',
+        email: 'portrait.doctor@medora.health',
+        phone: '+86 25 5550 8124',
+        joinedDate: '2022-02-02',
+      });
+    expect(preservedJson.status).toBe(200);
+    expect(preservedJson.body.data.photoPath).toBe(replacementPath);
+
+    const preservedMultipart = await putMultipart(doctor.id, {
+      ...baseFields,
+      phone: '+86 25 5550 8125',
+      removePhoto: 'false',
+    });
+    expect(preservedMultipart.status).toBe(200);
+    expect(preservedMultipart.body.data.photoPath).toBe(replacementPath);
+
+    // A failed update (duplicate license) discards its newly uploaded file and keeps the old photo.
+    const otherDoctor = (await createDoctor(token, dept.id, { licenseNumber: 'LIC-PHOTO-9002' })).body.data;
+    const beforeConflict = fs.readdirSync(DOCTOR_PHOTO_DIR).sort();
+    const conflict = await putMultipart(
+      doctor.id,
+      { ...baseFields, licenseNumber: 'LIC-PHOTO-9002' },
+      { buffer: webp, filename: 'conflict.webp', contentType: 'image/webp' },
+    );
+    expect(conflict.status).toBe(409);
+    expect(conflict.body.error.code).toBe('LICENSE_IN_USE');
+    expect(fs.readdirSync(DOCTOR_PHOTO_DIR).sort()).toEqual(beforeConflict);
+    const afterConflict = await request(app).get(`/api/doctors/${doctor.id}`).set(auth(token));
+    expect(afterConflict.body.data.photoPath).toBe(replacementPath);
+
+    // A new app instance (server restart) serves the same persisted photo from disk and MySQL.
+    const restartedApp = createApp();
+    const reloaded = await request(restartedApp).get(`/api/doctors/${doctor.id}`).set(auth(token));
+    expect(reloaded.status).toBe(200);
+    expect(reloaded.body.data.photoPath).toBe(replacementPath);
+    expect((await request(restartedApp).get(replacementPath)).status).toBe(200);
+
+    // Replacing with WebP works and removes the previous JPEG.
+    const webpReplaced = await putMultipart(
+      doctor.id,
+      baseFields,
+      { buffer: webp, filename: 'avatar.webp', contentType: 'image/webp' },
+    );
+    expect(webpReplaced.status).toBe(200);
+    const webpPath = webpReplaced.body.data.photoPath as string;
+    expect(webpPath).toMatch(/\.webp$/);
+    expect((await request(app).get(webpPath)).status).toBe(200);
+
+    // Archiving keeps the photo; editing an archived doctor (even with a photo) is blocked and leaves no orphan.
+    const archived = await request(app).delete(`/api/doctors/${otherDoctor.id}`).set(auth(token));
+    expect(archived.status).toBe(204);
+    const beforeArchivedAttempt = fs.readdirSync(DOCTOR_PHOTO_DIR).sort();
+    expect(beforeArchivedAttempt).toEqual([path.basename(webpPath)]);
+    const archivedPhoto = await putMultipart(
+      otherDoctor.id,
+      { ...baseFields, licenseNumber: 'LIC-PHOTO-9002' },
+      { buffer: png, filename: 'blocked.png', contentType: 'image/png' },
+    );
+    expect(archivedPhoto.status).toBe(409);
+    expect(archivedPhoto.body.error.code).toBe('DOCTOR_ARCHIVED');
+    expect(fs.readdirSync(DOCTOR_PHOTO_DIR).sort()).toEqual(beforeArchivedAttempt);
+    const restoredOther = await request(app).patch(`/api/doctors/${otherDoctor.id}/restore`).set(auth(token));
+    expect(restoredOther.status).toBe(200);
+
+    // Removing the photo clears the DB column, deletes the managed file and falls back to initials.
+    const removed = await request(app)
+      .put(`/api/doctors/${doctor.id}`)
+      .set(auth(token))
+      .send({
+        fullName: 'Portrait Doctor Updated',
+        licenseNumber: 'LIC-PHOTO-9001',
+        departmentId: dept.id,
+        specialization: 'Dermatology',
+        qualifications: 'MBBS, MD (Dermatology), FAAD',
+        email: 'portrait.doctor@medora.health',
+        phone: '+86 25 5550 8124',
+        joinedDate: '2022-02-02',
+        removePhoto: true,
+      });
+    expect(removed.status).toBe(200);
+    expect(removed.body.data.photoPath).toBeNull();
+    expect((await request(app).get(webpPath)).status).toBe(404);
+
+    // Upload through multipart, then clear it with multipart removePhoto=true.
+    const reuploaded = await putMultipart(doctor.id, baseFields, { buffer: png, filename: 'again.png', contentType: 'image/png' });
+    expect(reuploaded.status).toBe(200);
+    const reuploadedPath = reuploaded.body.data.photoPath as string;
+    const removedMultipart = await putMultipart(doctor.id, { ...baseFields, removePhoto: 'true' });
+    expect(removedMultipart.status).toBe(200);
+    expect(removedMultipart.body.data.photoPath).toBeNull();
+    expect(fs.existsSync(`${DOCTOR_PHOTO_DIR}/${reuploadedPath.split('/').pop()}`)).toBe(false);
+
+    // An unauthenticated photo upload is rejected and writes nothing.
+    const unauth = await request(app).post('/api/doctors').attach('photo', png, { filename: 'anon.png', contentType: 'image/png' });
+    expect(unauth.status).toBe(401);
   });
 });
 

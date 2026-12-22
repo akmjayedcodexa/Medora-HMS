@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import {
   Alert,
-  Avatar,
   Box,
   Button,
   Card,
@@ -9,12 +8,12 @@ import {
   MenuItem,
   Select,
   Skeleton,
-  Tooltip,
   Typography,
 } from '@mui/material';
 import {
   Activity,
   ArchiveRestore,
+  ArrowLeft,
   BadgeCheck,
   CalendarCheck2,
   CalendarDays,
@@ -26,9 +25,9 @@ import {
   Phone,
   Stethoscope,
 } from 'lucide-react';
-import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom';
+import { Link as RouterLink, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { PageHeader } from '../../components/common/PageHeader';
+import { DoctorAvatar } from '../../components/common/DoctorAvatar';
 import { Panel } from '../../components/common/Panel';
 import { StatusChip } from '../../components/common/StatusChip';
 import { MetricStrip } from '../../components/common/MetricStrip';
@@ -39,9 +38,28 @@ import { useDocumentTitle } from '../../hooks';
 import { useToast } from '../../contexts/ToastContext';
 import { doctorsApi } from '../../services/clinical';
 import type { DoctorAvailability } from '../../types';
-import { doctorName, formatDate, formatDateTime, formatTime, initials } from '../../utils/format';
+import { doctorName, formatDate, formatDateTime, formatTime } from '../../utils/format';
 import { getErrorMessage } from '../../utils/errors';
 import { statusLabel, statusTone, TONE_COLORS } from '../../utils/status';
+
+/* ------------------------------------------------------------------ */
+/* Doctor profile design tokens — shared with the redesigned Doctors   */
+/* directory and the rest of the operational pages.                    */
+/* ------------------------------------------------------------------ */
+const FONT = '"Manrope Variable", Manrope, "Inter Variable", sans-serif';
+const NAVY = '#10263C';
+const TEAL = '#0E9388';
+const TEAL_DARK = '#0B7A70';
+const MUTED = '#64748B';
+const BORDER = '#E2EAF1';
+const CARD_SHADOW = '0 1px 2px rgba(16, 38, 60, 0.03), 0 10px 26px rgba(16, 38, 60, 0.045)';
+
+const cardSx = {
+  borderRadius: '14px',
+  border: `1px solid ${BORDER}`,
+  backgroundColor: '#FFFFFF',
+  boxShadow: CARD_SHADOW,
+} as const;
 
 const availabilityOptions: { value: DoctorAvailability; label: string }[] = [
   { value: 'available', label: 'Available' },
@@ -49,11 +67,72 @@ const availabilityOptions: { value: DoctorAvailability; label: string }[] = [
   { value: 'unavailable', label: 'Unavailable' },
 ];
 
+function ProfileHeading({ title, subtitle }: { title: string; subtitle?: string }) {
+  return (
+    <Box component="header" sx={{ mb: { xs: '16px', sm: '22px' } }}>
+      <Box
+        component={RouterLink}
+        to="/doctors"
+        sx={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: '6px',
+          mb: '10px',
+          color: '#51657B',
+          fontSize: '0.78rem',
+          fontWeight: 600,
+          transition: 'color 140ms ease',
+          '&:hover': { color: TEAL_DARK },
+        }}
+      >
+        <ArrowLeft size={14} />
+        Back to doctors
+      </Box>
+      <Typography
+        component="div"
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: '10px',
+          color: TEAL,
+          fontFamily: FONT,
+          fontSize: '0.68rem',
+          fontWeight: 700,
+          letterSpacing: '0.14em',
+          textTransform: 'uppercase',
+          lineHeight: 1.4,
+          mb: '7px',
+        }}
+      >
+        <Box component="span" aria-hidden sx={{ width: 22, height: 2, borderRadius: 1, backgroundColor: TEAL, display: 'inline-block' }} />
+        Medical staff
+      </Typography>
+      <Typography
+        component="h1"
+        sx={{
+          fontFamily: FONT,
+          fontWeight: 800,
+          fontSize: { xs: '1.85rem', md: '2.3rem' },
+          lineHeight: 1.08,
+          letterSpacing: '-0.032em',
+          color: NAVY,
+        }}
+      >
+        {title}
+      </Typography>
+      {subtitle && (
+        <Typography sx={{ color: MUTED, fontSize: { xs: '0.88rem', sm: '0.94rem' }, mt: '8px', lineHeight: 1.5 }}>
+          {subtitle}
+        </Typography>
+      )}
+    </Box>
+  );
+}
+
 export default function DoctorProfilePage() {
   const { id } = useParams();
   const doctorId = Number(id);
   const validId = Number.isInteger(doctorId) && doctorId > 0;
-  const navigate = useNavigate();
   const toast = useToast();
   const queryClient = useQueryClient();
   const [editOpen, setEditOpen] = useState(false);
@@ -87,8 +166,8 @@ export default function DoctorProfilePage() {
   if (!validId || (query.isError && !query.isLoading)) {
     return (
       <Box className="page-enter">
-        <PageHeader backTo={{ label: 'Back to doctors', to: '/doctors' }} eyebrow="Medical staff" title="Doctor profile" />
-        <Card>
+        <ProfileHeading title="Doctor profile" />
+        <Card sx={cardSx}>
           <ErrorState
             title={validId ? 'Doctor profile could not be loaded' : 'Invalid doctor reference'}
             message={validId ? getErrorMessage(query.error) : 'The doctor identifier in the address is not valid.'}
@@ -107,14 +186,13 @@ export default function DoctorProfilePage() {
   if (query.isLoading || !query.data) {
     return (
       <Box className="page-enter">
-        <PageHeader backTo={{ label: 'Back to doctors', to: '/doctors' }} eyebrow="Medical staff" title="Doctor profile" />
-        <Skeleton variant="rounded" height={184} />
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', md: 'repeat(3, 1fr)', lg: 'repeat(6, 1fr)' }, gap: 1.75, mt: 2.25 }}>
-          {Array.from({ length: 6 }).map((_, index) => (
-            <Skeleton key={index} variant="rounded" height={92} />
-          ))}
+        <ProfileHeading title="Doctor profile" />
+        <Skeleton variant="rounded" height={148} sx={{ borderRadius: '14px' }} />
+        <Skeleton variant="rounded" height={84} sx={{ mt: '18px', borderRadius: '14px' }} />
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'repeat(12, minmax(0, 1fr))' }, gap: '18px', mt: '18px' }}>
+          <Skeleton variant="rounded" height={340} sx={{ gridColumn: { lg: 'span 5' }, borderRadius: '14px' }} />
+          <Skeleton variant="rounded" height={300} sx={{ gridColumn: { lg: 'span 7' }, borderRadius: '14px' }} />
         </Box>
-        <Skeleton variant="rounded" height={260} sx={{ mt: 2.25 }} />
       </Box>
     );
   }
@@ -132,17 +210,12 @@ export default function DoctorProfilePage() {
 
   return (
     <Box className="page-enter">
-      <PageHeader
-        backTo={{ label: 'Back to doctors', to: '/doctors' }}
-        eyebrow="Medical staff"
-        title={doctorName(doctor.fullName)}
-        subtitle={`${doctor.specialization} · ${doctor.departmentName}`}
-      />
+      <ProfileHeading title={doctorName(doctor.fullName)} subtitle={`${doctor.specialization} · ${doctor.departmentName}`} />
 
       {doctor.isArchived && (
         <Alert
           severity="warning"
-          sx={{ mb: 2.25 }}
+          sx={{ mb: '18px', borderRadius: '12px' }}
           action={
             <Button color="inherit" size="small" startIcon={<ArchiveRestore size={14} />} disabled={restoreMutation.isPending} onClick={() => restoreMutation.mutate()}>
               Restore doctor
@@ -153,76 +226,91 @@ export default function DoctorProfilePage() {
         </Alert>
       )}
 
-      <Card sx={{ p: { xs: 2, md: 2.35 }, mb: 1.75 }}>
-        <Box sx={{ display: 'flex', alignItems: { xs: 'flex-start', md: 'center' }, justifyContent: 'space-between', gap: 2.5, flexWrap: 'wrap' }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, minWidth: 0 }}>
-            <Avatar
-              sx={{
-                width: 56,
-                height: 56,
-                fontSize: 18,
-                borderRadius: '8px',
-                backgroundColor: '#16324F',
-                color: '#FFFFFF',
-                border: '2px solid #DEE6EF',
-                flexShrink: 0,
-              }}
-            >
-              {initials(doctor.fullName)}
-            </Avatar>
+      {/* Profile hero card */}
+      <Card sx={{ ...cardSx, p: { xs: '16px', sm: '20px 22px' }, mb: '18px' }}>
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: { xs: 'flex-start', md: 'center' },
+            justifyContent: 'space-between',
+            gap: '16px 24px',
+            flexWrap: 'wrap',
+          }}
+        >
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: '14px', sm: '20px' }, minWidth: 0, flex: '1 1 340px' }}>
+            <DoctorAvatar
+              fullName={doctor.fullName}
+              photoPath={doctor.photoPath}
+              size={108}
+              ring
+              sx={{ width: { xs: 84, sm: 108 }, height: { xs: 84, sm: 108 }, fontSize: { xs: 27, sm: 35 } }}
+            />
             <Box sx={{ minWidth: 0 }}>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-                <Typography variant="h5" component="h2" sx={{ fontSize: '1.15rem' }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                <Typography
+                  component="h2"
+                  sx={{
+                    fontFamily: FONT,
+                    fontWeight: 800,
+                    fontSize: { xs: '1.2rem', sm: '1.4rem' },
+                    letterSpacing: '-0.022em',
+                    color: NAVY,
+                    lineHeight: 1.25,
+                  }}
+                >
                   {doctorName(doctor.fullName)}
                 </Typography>
                 {doctor.isArchived ? <StatusChip status="archived" /> : <StatusChip status={doctor.availabilityStatus} />}
               </Box>
-              <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.45 }}>
+              <Typography sx={{ color: MUTED, fontSize: { xs: '0.8rem', sm: '0.86rem' }, mt: '4px', lineHeight: 1.45 }}>
                 {doctor.specialization} · {doctor.departmentName}
               </Typography>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: 1.5, sm: 2.5 }, flexWrap: 'wrap', mt: 1.1 }}>
-                <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.6, color: 'text.secondary', fontSize: '0.78rem' }}>
-                  <BadgeCheck size={14} />
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: '8px 14px', sm: '10px 22px' }, flexWrap: 'wrap', mt: '11px' }}>
+                <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: '#51657B', fontSize: '0.775rem', minWidth: 0 }}>
+                  <BadgeCheck size={15} style={{ color: TEAL, flexShrink: 0 }} />
                   <span className="mono">{doctor.licenseNumber}</span>
                 </Box>
-                <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.6, color: 'text.secondary', fontSize: '0.78rem' }}>
-                  <Mail size={14} />
-                  {doctor.email || 'No email recorded'}
+                <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: '#51657B', fontSize: '0.775rem', minWidth: 0 }}>
+                  <Mail size={14} style={{ flexShrink: 0 }} />
+                  <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {doctor.email || 'No email recorded'}
+                  </Box>
                 </Box>
-                <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.6, color: 'text.secondary', fontSize: '0.78rem' }}>
-                  <Phone size={14} />
+                <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: '#51657B', fontSize: '0.775rem' }}>
+                  <Phone size={14} style={{ flexShrink: 0 }} />
                   {doctor.phone}
                 </Box>
               </Box>
             </Box>
           </Box>
 
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', width: { xs: '100%', md: 'auto' } }}>
             {!doctor.isArchived && (
               <Select
                 size="small"
                 value={doctor.availabilityStatus}
                 disabled={availabilityMutation.isPending}
                 onChange={(event) => availabilityMutation.mutate(event.target.value as DoctorAvailability)}
-                aria-label="Change availability"
+                SelectDisplayProps={{ 'aria-label': 'Change availability' }}
                 renderValue={(value) => (
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.7 }}>
-                    <Box sx={{ width: 6, height: 6, borderRadius: '50%', backgroundColor: tone.dot }} />
+                    {availabilityMutation.isPending ? <CircularProgress size={10} /> : <Box sx={{ width: 6, height: 6, borderRadius: '50%', backgroundColor: tone.dot }} />}
                     {statusLabel(String(value))}
                   </Box>
                 )}
                 sx={{
                   minWidth: 128,
-                  height: 36,
-                  fontSize: '0.8125rem',
-                  fontWeight: 600,
+                  height: 38,
+                  fontSize: '0.815rem',
+                  fontWeight: 700,
                   color: tone.color,
                   backgroundColor: tone.bg,
-                  borderRadius: '5px',
+                  borderRadius: '9px',
                   border: `1px solid ${tone.border}`,
-                  '& .MuiSelect-select': { py: '6px', pl: '11px', pr: '30px !important' },
-                  '& .MuiSelect-icon': { color: tone.dot },
+                  '& .MuiSelect-select': { py: '6px', pl: '12px', pr: '32px !important' },
+                  '& .MuiSelect-icon': { fontSize: 19, color: tone.dot },
                   '& fieldset': { display: 'none' },
+                  '&.Mui-disabled': { opacity: 0.75, backgroundColor: tone.bg, color: tone.color, WebkitTextFillColor: tone.color },
                 }}
               >
                 {availabilityOptions.map((option) => (
@@ -233,7 +321,22 @@ export default function DoctorProfilePage() {
               </Select>
             )}
             {!doctor.isArchived && (
-              <Button variant="outlined" startIcon={<Pencil size={15} />} onClick={() => setEditOpen(true)}>
+              <Button
+                variant="outlined"
+                startIcon={<Pencil size={15} />}
+                onClick={() => setEditOpen(true)}
+                sx={{
+                  height: 38,
+                  px: '15px',
+                  borderRadius: '9px',
+                  borderColor: '#CBD8E4',
+                  color: NAVY,
+                  fontWeight: 700,
+                  fontSize: '0.82rem',
+                  backgroundColor: '#FFFFFF',
+                  '&:hover': { borderColor: TEAL, backgroundColor: '#F3FBFA' },
+                }}
+              >
                 Edit profile
               </Button>
             )}
@@ -241,10 +344,21 @@ export default function DoctorProfilePage() {
         </Box>
       </Card>
 
-      <MetricStrip items={metricItems} columns={{ xs: 2, sm: 3, md: 6, lg: 6 }} compact sx={{ mb: 1.75 }} />
+      <MetricStrip items={metricItems} columns={{ xs: 2, sm: 3, md: 6, lg: 6 }} compact wrapLabels sx={{ mb: '18px', borderRadius: '12px' }} />
 
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'repeat(12, minmax(0, 1fr))' }, gap: 2.25 }}>
-        <Panel title="Credentials & contact" icon={<Stethoscope size={16} />} sx={{ gridColumn: { lg: 'span 5' }, alignSelf: 'start' }}>
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'repeat(12, minmax(0, 1fr))' }, gap: '18px' }}>
+        <Panel
+          title="Credentials & contact"
+          icon={<Stethoscope size={16} />}
+          sx={{
+            gridColumn: { lg: 'span 5' },
+            '@media (min-width: 1200px) and (max-width: 1379px)': { gridColumn: 'span 6' },
+            alignSelf: 'start',
+            borderRadius: '14px',
+            borderColor: BORDER,
+            boxShadow: CARD_SHADOW,
+          }}
+        >
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2.1 }}>
             <DetailItem label="Doctor ID">
               <span className="mono">{doctor.doctorCode}</span>
@@ -266,14 +380,24 @@ export default function DoctorProfilePage() {
           </Box>
         </Panel>
 
-        <Box sx={{ gridColumn: { lg: 'span 7' }, display: 'flex', flexDirection: 'column', gap: 2.25, minWidth: 0 }}>
+        <Box
+          sx={{
+            gridColumn: { lg: 'span 7' },
+            '@media (min-width: 1200px) and (max-width: 1379px)': { gridColumn: 'span 6' },
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '18px',
+            minWidth: 0,
+          }}
+        >
           <Panel
             title="Upcoming clinic appointments"
             subtitle={`${doctor.upcomingAppointments.length} scheduled appointment${doctor.upcomingAppointments.length === 1 ? '' : 's'}`}
             icon={<CalendarDays size={16} />}
             flush
+            sx={{ borderRadius: '14px', borderColor: BORDER, boxShadow: CARD_SHADOW }}
             action={
-              <Button component={RouterLink} to="/appointments" size="small" sx={{ color: 'text.secondary', fontSize: '0.78rem' }}>
+              <Button component={RouterLink} to="/appointments" size="small" sx={{ color: MUTED, fontSize: '0.78rem' }}>
                 All appointments
               </Button>
             }
@@ -298,7 +422,7 @@ export default function DoctorProfilePage() {
                     <Typography variant="caption" sx={{ display: 'block', fontWeight: 700, color: 'secondary.dark', textTransform: 'uppercase', fontSize: 10 }}>
                       {formatDate(appointment.appointmentDate, 'MMM')}
                     </Typography>
-                    <Typography sx={{ fontFamily: '"Manrope Variable", Manrope, sans-serif', fontWeight: 800, fontSize: 16, lineHeight: 1.15 }}>
+                    <Typography sx={{ fontFamily: FONT, fontWeight: 800, fontSize: 16, lineHeight: 1.15 }}>
                       {formatDate(appointment.appointmentDate, 'd')}
                     </Typography>
                   </Box>
@@ -319,7 +443,13 @@ export default function DoctorProfilePage() {
             )}
           </Panel>
 
-          <Panel title="Upcoming operations" subtitle={`${doctor.upcomingOperations.length} scheduled procedure${doctor.upcomingOperations.length === 1 ? '' : 's'}`} icon={<Activity size={16} />} flush>
+          <Panel
+            title="Upcoming operations"
+            subtitle={`${doctor.upcomingOperations.length} scheduled procedure${doctor.upcomingOperations.length === 1 ? '' : 's'}`}
+            icon={<Activity size={16} />}
+            flush
+            sx={{ borderRadius: '14px', borderColor: BORDER, boxShadow: CARD_SHADOW }}
+          >
             {doctor.upcomingOperations.length === 0 ? (
               <EmptyState icon={Activity} title="No upcoming operations" description="Surgical procedures assigned to this doctor will appear here." compact />
             ) : (
@@ -340,7 +470,7 @@ export default function DoctorProfilePage() {
                     <Typography variant="caption" sx={{ display: 'block', fontWeight: 700, color: 'secondary.dark', textTransform: 'uppercase', fontSize: 10 }}>
                       {formatDate(operation.operationDate, 'MMM')}
                     </Typography>
-                    <Typography sx={{ fontFamily: '"Manrope Variable", Manrope, sans-serif', fontWeight: 800, fontSize: 16, lineHeight: 1.15 }}>
+                    <Typography sx={{ fontFamily: FONT, fontWeight: 800, fontSize: 16, lineHeight: 1.15 }}>
                       {formatDate(operation.operationDate, 'd')}
                     </Typography>
                   </Box>

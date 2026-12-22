@@ -14,6 +14,7 @@ export interface DoctorRow extends RowDataPacket {
   departmentCode: string;
   specialization: string;
   qualifications: string;
+  photoPath: string | null;
   email: string | null;
   phone: string;
   availabilityStatus: DoctorAvailability;
@@ -29,7 +30,7 @@ export interface DoctorRow extends RowDataPacket {
 const DOCTOR_SELECT = `
   SELECT d.id, d.doctor_code AS doctorCode, d.full_name AS fullName, d.license_number AS licenseNumber,
          d.department_id AS departmentId, dep.name AS departmentName, dep.code AS departmentCode,
-         d.specialization, d.qualifications, d.email, d.phone,
+         d.specialization, d.qualifications, d.photo_path AS photoPath, d.email, d.phone,
          d.availability_status AS availabilityStatus, d.joined_date AS joinedDate,
          d.is_archived AS isArchived, d.archived_at AS archivedAt,
          d.created_at AS createdAt, d.updated_at AS updatedAt,
@@ -148,6 +149,7 @@ export async function insertDoctor(
     departmentId: number;
     specialization: string;
     qualifications: string;
+    photoPath: string | null;
     email: string | null;
     phone: string;
     availabilityStatus: DoctorAvailability;
@@ -157,8 +159,8 @@ export async function insertDoctor(
 ): Promise<number> {
   const result = await executeStatement(
     db,
-    `INSERT INTO doctors (doctor_code, full_name, license_number, department_id, specialization, qualifications, email, phone, availability_status, joined_date)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO doctors (doctor_code, full_name, license_number, department_id, specialization, qualifications, photo_path, email, phone, availability_status, joined_date)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       data.doctorCode,
       data.fullName,
@@ -166,6 +168,7 @@ export async function insertDoctor(
       data.departmentId,
       data.specialization,
       data.qualifications,
+      data.photoPath,
       data.email,
       data.phone,
       data.availabilityStatus,
@@ -183,6 +186,7 @@ export async function updateDoctorRow(
     departmentId: number;
     specialization: string;
     qualifications: string;
+    photoPath: string | null;
     email: string | null;
     phone: string;
     joinedDate: string;
@@ -191,9 +195,9 @@ export async function updateDoctorRow(
 ): Promise<void> {
   await executeStatement(
     db,
-    `UPDATE doctors SET full_name = ?, license_number = ?, department_id = ?, specialization = ?, qualifications = ?, email = ?, phone = ?, joined_date = ?
+    `UPDATE doctors SET full_name = ?, license_number = ?, department_id = ?, specialization = ?, qualifications = ?, photo_path = ?, email = ?, phone = ?, joined_date = ?
      WHERE id = ?`,
-    [data.fullName, data.licenseNumber, data.departmentId, data.specialization, data.qualifications, data.email, data.phone, data.joinedDate, id],
+    [data.fullName, data.licenseNumber, data.departmentId, data.specialization, data.qualifications, data.photoPath, data.email, data.phone, data.joinedDate, id],
   );
 }
 

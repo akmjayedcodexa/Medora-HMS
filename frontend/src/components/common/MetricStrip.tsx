@@ -20,6 +20,8 @@ interface MetricStripProps {
   /** Grid columns at xs / sm / md / lg. Defaults to 2 / 2 / min(4,n) / n. */
   columns?: { xs?: number; sm?: number; md?: number; lg?: number };
   compact?: boolean;
+  /** Let long labels wrap instead of truncating on narrow columns. */
+  wrapLabels?: boolean;
   /** Optional grid-column rules for the final item so partial rows close cleanly. */
   lastSpan?: { xs?: string; sm?: string; md?: string; lg?: string };
   sx?: SxProps<Theme>;
@@ -49,7 +51,7 @@ const ICON_COLOR: Record<MetricTone, string> = {
  * rules are drawn with outside box-shadows and clipped by the wrapper border,
  * so partial rows never expose filler cells.
  */
-export function MetricStrip({ items, columns, compact = false, lastSpan, sx }: MetricStripProps) {
+export function MetricStrip({ items, columns, compact = false, wrapLabels = false, lastSpan, sx }: MetricStripProps) {
   const count = items.length;
   const mdCols = columns?.md ?? Math.min(count, 4);
   const lgCols = columns?.lg ?? count;
@@ -106,20 +108,20 @@ export function MetricStrip({ items, columns, compact = false, lastSpan, sx }: M
                 component="span"
                 sx={{
                   display: 'inline-flex',
-                  alignItems: 'center',
+                  alignItems: wrapLabels ? 'flex-start' : 'center',
                   gap: 0.6,
                   minWidth: 0,
                   fontFamily: '"Manrope Variable", Manrope, sans-serif',
-                  fontSize: '0.6094rem',
+                  fontSize: wrapLabels ? '0.585rem' : '0.6094rem',
                   fontWeight: 700,
-                  letterSpacing: '0.095em',
+                  letterSpacing: wrapLabels ? '0.075em' : '0.095em',
                   textTransform: 'uppercase',
                   color: '#5E6E82',
-                  lineHeight: 1.4,
+                  lineHeight: wrapLabels ? 1.35 : 1.4,
                 }}
               >
-                {Icon && <Icon size={12.5} strokeWidth={1.9} style={{ color: ICON_COLOR[tone], flexShrink: 0 }} />}
-                <Box component="span" className="truncate">
+                {Icon && <Icon size={12.5} strokeWidth={1.9} style={{ color: ICON_COLOR[tone], flexShrink: 0, marginTop: wrapLabels ? 1 : 0 }} />}
+                <Box component="span" className={wrapLabels ? undefined : 'truncate'} sx={wrapLabels ? { whiteSpace: 'normal', overflowWrap: 'anywhere' } : undefined}>
                   {item.label}
                 </Box>
               </Typography>

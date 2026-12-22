@@ -4,6 +4,7 @@ import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import swaggerUi from 'swagger-ui-express';
 import { env } from './config/env';
+import { DOCTOR_PHOTO_DIR, DOCTOR_PHOTO_URL_PREFIX, ensureUploadDirs } from './config/uploads';
 import { openApiSpec } from './config/swagger';
 import { AppError } from './utils/AppError';
 import { sendSuccess } from './utils/http';
@@ -63,6 +64,25 @@ export function createApp(): Express {
 
   app.use(express.json({ limit: '1mb' }));
   app.use(cookieParser());
+
+  // Persistent doctor photos (served without auth so <img> tags work; filenames are random).
+  // Only the managed doctors photo directory is exposed, never arbitrary upload paths.
+  ensureUploadDirs();
+  app.use(
+    DOCTOR_PHOTO_URL_PREFIX.replace(/\/$/, ''),
+    express.static(DOCTOR_PHOTO_DIR, {
+      index: false,
+      redirect: false,
+      dotfiles: 'deny',
+      fallthrough: true,
+      maxAge: '1h',
+      setHeaders: (response) => {
+        response.setHeader('X-Content-Type-Options', 'nosniff');
+        response.setHeader('Content-Security-Policy', "default-src 'none'");
+        response.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+      },
+    }),
+  );
 
   // Interactive API documentation
   app.get('/api/docs.json', (_req, res) => {

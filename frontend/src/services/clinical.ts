@@ -51,6 +51,25 @@ export interface DoctorPayload {
   availabilityStatus?: DoctorAvailability;
 }
 
+export interface DoctorPhotoOptions {
+  /** Optional replacement photo (JPEG, PNG or WebP, max 2 MB). */
+  photo?: File | null;
+  /** Clear the current photo when no new file is attached. */
+  removePhoto?: boolean;
+}
+
+/** Build a multipart body so the optional photo travels with the regular fields. */
+function buildDoctorFormData(payload: Record<string, unknown>, options: DoctorPhotoOptions = {}): FormData {
+  const form = new FormData();
+  for (const [key, value] of Object.entries(payload)) {
+    if (value === undefined || value === null) continue;
+    form.append(key, String(value));
+  }
+  if (options.photo) form.append('photo', options.photo, options.photo.name);
+  if (options.removePhoto) form.append('removePhoto', 'true');
+  return form;
+}
+
 export const doctorsApi = {
   async list(params: Record<string, unknown>) {
     const { data } = await api.get('/doctors', { params });
@@ -63,12 +82,16 @@ export const doctorsApi = {
     const { data } = await api.get(`/doctors/${id}`);
     return data.data as DoctorDetail;
   },
-  async create(payload: DoctorPayload) {
-    const { data } = await api.post('/doctors', payload);
+  async create(payload: DoctorPayload, photo?: File | null) {
+    const { data } = await api.post('/doctors', photo ? buildDoctorFormData({ ...payload }, { photo }) : payload);
     return data.data as DoctorDetail;
   },
-  async update(id: number, payload: Omit<DoctorPayload, 'availabilityStatus'>) {
-    const { data } = await api.put(`/doctors/${id}`, payload);
+  async update(id: number, payload: Omit<DoctorPayload, 'availabilityStatus'>, options: DoctorPhotoOptions = {}) {
+    const useMultipart = Boolean(options.photo || options.removePhoto);
+    const { data } = await api.put(
+      `/doctors/${id}`,
+      useMultipart ? buildDoctorFormData({ ...payload }, options) : payload,
+    );
     return data.data as DoctorDetail;
   },
   async changeAvailability(id: number, availabilityStatus: DoctorAvailability) {

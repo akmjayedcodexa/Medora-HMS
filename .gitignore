@@ -43,3 +43,7 @@ Thumbs.db
 # Local database dumps
 *.sql.gz
 *.dump
+
+# Runtime doctor photo uploads (demo-*.png portraits are tracked)
+backend/uploads/doctors/doctor-*
+backend/uploads-test/

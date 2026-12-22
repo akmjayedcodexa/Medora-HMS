@@ -77,6 +77,7 @@ CREATE TABLE doctors (
   department_id       BIGINT UNSIGNED NOT NULL,
   specialization      VARCHAR(120)    NOT NULL,
   qualifications      VARCHAR(255)    NOT NULL,
+  photo_path          VARCHAR(255)    NULL,
   email               VARCHAR(160)    NULL,
   phone               VARCHAR(30)     NOT NULL,
   availability_status ENUM('available', 'on_leave', 'unavailable') NOT NULL DEFAULT 'available',
