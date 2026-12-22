@@ -26,6 +26,7 @@ import { useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { PageHeader } from '../../components/common/PageHeader';
 import { StatusChip } from '../../components/common/StatusChip';
+import { MetricStrip } from '../../components/common/MetricStrip';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
 import { EmptyState, ErrorState, TableSkeletonRows } from '../../components/common/States';
 import { OperationFormDrawer } from '../../features/operations/OperationFormDrawer';
@@ -193,11 +194,11 @@ export default function OperationsPage() {
   const nextOperation = tab === 'upcoming' && rows.length > 0 ? rows[0] : null;
   const copy = statusTarget ? ACTION_COPY[statusTarget.nextStatus] : null;
 
-  const summaryCards = [
-    { label: 'Scheduled ahead', value: summary?.scheduled ?? 0, icon: CalendarClock, bg: '#EFF6FF', color: '#1D4ED8' },
-    { label: 'Completed operations', value: summary?.completed ?? 0, icon: CheckCircle2, bg: '#E6F6F4', color: '#0B7C72' },
-    { label: 'Completed procedure value', value: formatMoney(summary?.completedValue ?? '0.00'), icon: Wallet, bg: '#EEF3F8', color: '#16324F', isMoney: true },
-    { label: 'Cancelled operations', value: summary?.cancelled ?? 0, icon: XCircle, bg: '#F1F5F9', color: '#475569' },
+  const metricItems = [
+    { label: 'Scheduled ahead', value: summary?.scheduled ?? 0, note: 'Waiting for theatre', icon: CalendarClock, tone: 'blue' as const },
+    { label: 'Completed operations', value: summary?.completed ?? 0, note: 'Final procedure records', icon: CheckCircle2, tone: 'teal' as const },
+    { label: 'Completed procedure value', value: formatMoney(summary?.completedValue ?? '0.00'), note: 'Sum of completed operation costs', icon: Wallet },
+    { label: 'Cancelled operations', value: summary?.cancelled ?? 0, note: 'Released theatre slots', icon: XCircle, tone: 'slate' as const },
   ];
 
   return (
@@ -205,141 +206,54 @@ export default function OperationsPage() {
       <PageHeader
         eyebrow="Theatre scheduling"
         title="Surgical operations"
-        subtitle="Schedule procedures, assign surgeons and keep theatre slots free of conflicts with clinic appointments and other operations."
+        subtitle="Schedule procedures, assign surgeons and keep theatre slots clear of conflicts with clinic appointments and other operations."
         actions={
-          <Button variant="contained" startIcon={<Plus size={16} />} onClick={openCreate}>
+          <Button variant="contained" startIcon={<Plus size={15} />} onClick={openCreate}>
             Schedule operation
           </Button>
         }
       />
 
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(4, minmax(0, 1fr))' }, gap: 1.75, mb: 2.25 }}>
-        {summaryCards.map(({ label, value, icon: Icon, bg, color, isMoney }) => (
-          <Card key={label} sx={{ display: 'flex', alignItems: 'center', gap: 1.5, px: 2, py: 1.65, minWidth: 0 }}>
-            <Box sx={{ width: 36, height: 36, borderRadius: '10px', display: 'grid', placeItems: 'center', backgroundColor: bg, color, flexShrink: 0 }}>
-              <Icon size={17} />
-            </Box>
-            <Box sx={{ minWidth: 0 }}>
-              <Typography className="mono" sx={{ fontFamily: '"Manrope Variable", Manrope, sans-serif', fontWeight: 800, fontSize: isMoney ? '1.15rem' : '1.3rem', lineHeight: 1.2, letterSpacing: '-0.02em', whiteSpace: 'nowrap' }}>
-                {value}
-              </Typography>
-              <Typography variant="caption" sx={{ color: 'text.secondary', fontSize: '0.73rem' }}>
-                {label}
-              </Typography>
-            </Box>
-          </Card>
-        ))}
-      </Box>
-
-      <Card sx={{ p: 1.75, mb: 2.25, display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
-        <TextField
-          placeholder="Search operation, patient, surgeon or code"
-          value={searchInput}
-          onChange={(event) => {
-            setSearchInput(event.target.value);
-            setPage(0);
-          }}
-          sx={{ width: { xs: '100%', sm: 290 } }}
-          InputProps={{
-            startAdornment: (
-              <InputAdornment position="start">
-                <Search size={15} style={{ color: '#64748B' }} />
-              </InputAdornment>
-            ),
-            endAdornment: searchInput ? (
-              <InputAdornment position="end">
-                <IconButton size="small" aria-label="Clear search" onClick={() => { setSearchInput(''); setPage(0); }}>
-                  <X size={14} />
-                </IconButton>
-              </InputAdornment>
-            ) : undefined,
-          }}
-        />
-        <TextField
-          select
-          value={doctorId}
-          onChange={(event) => {
-            setDoctorId(event.target.value);
-            setPage(0);
-          }}
-          sx={{ width: { xs: 'calc(50% - 8px)', sm: 190 } }}
-          SelectProps={{ displayEmpty: true, MenuProps: { PaperProps: { sx: { maxHeight: 320 } } } }}
-          inputProps={{ 'aria-label': 'Filter by surgeon' }}
-        >
-          <MenuItem value="">All surgeons</MenuItem>
-          {(doctorsQuery.data?.data ?? []).map((doctor) => (
-            <MenuItem key={doctor.id} value={String(doctor.id)}>
-              {doctorName(doctor.fullName)}
-            </MenuItem>
-          ))}
-        </TextField>
-        <TextField
-          label="From date"
-          type="date"
-          value={from}
-          onChange={(event) => {
-            setFrom(event.target.value);
-            setPage(0);
-          }}
-          InputLabelProps={{ shrink: true }}
-          sx={{ width: { xs: 'calc(50% - 8px)', sm: 150 } }}
-        />
-        <TextField
-          label="To date"
-          type="date"
-          value={to}
-          onChange={(event) => {
-            setTo(event.target.value);
-            setPage(0);
-          }}
-          InputLabelProps={{ shrink: true }}
-          inputProps={{ min: from || undefined }}
-          sx={{ width: { xs: 'calc(50% - 8px)', sm: 150 } }}
-        />
-        {hasFilters && (
-          <Button size="small" color="inherit" startIcon={<RotateCcw size={13} />} onClick={resetFilters} sx={{ ml: { sm: 'auto' }, color: 'text.secondary' }}>
-            Reset filters
-          </Button>
-        )}
-      </Card>
+      <MetricStrip items={metricItems} columns={{ xs: 2, sm: 2, md: 4, lg: 4 }} sx={{ mb: 1.5 }} />
 
       {nextOperation && (
         <Box
           sx={{
             display: 'flex',
             alignItems: 'center',
-            gap: { xs: 1.75, md: 2.5 },
+            gap: { xs: 1.35, md: 1.85 },
             flexWrap: 'wrap',
-            mb: 2.25,
-            px: 2.5,
-            py: 1.85,
-            borderRadius: '14px',
-            border: '1px solid #CDEAE6',
-            backgroundColor: '#F1FAF9',
+            mb: 1.5,
+            px: { xs: 1.75, md: 2 },
+            py: 1.3,
+            borderRadius: '6px',
+            border: '1px solid #CFE5E1',
+            borderLeft: '3px solid #0D9488',
+            backgroundColor: '#F4FAF9',
           }}
         >
-          <Box sx={{ width: 46, py: 0.9, borderRadius: '11px', backgroundColor: '#0D9488', color: '#FFFFFF', textAlign: 'center', flexShrink: 0 }}>
-            <Typography sx={{ fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', lineHeight: 1.15 }}>
+          <Box sx={{ width: 40, py: 0.65, borderRadius: '4px', backgroundColor: '#0D9488', color: '#FFFFFF', textAlign: 'center', flexShrink: 0 }}>
+            <Typography sx={{ fontSize: 9, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', lineHeight: 1.15 }}>
               {formatDate(nextOperation.operationDate, 'MMM')}
             </Typography>
-            <Typography sx={{ fontFamily: '"Manrope Variable", Manrope, sans-serif', fontWeight: 800, fontSize: 18, lineHeight: 1.2 }}>
+            <Typography sx={{ fontFamily: '"Manrope Variable", Manrope, sans-serif', fontWeight: 800, fontSize: 16, lineHeight: 1.2 }}>
               {formatDate(nextOperation.operationDate, 'd')}
             </Typography>
           </Box>
           <Box sx={{ minWidth: 0, flex: 1 }}>
-            <Typography variant="overline" sx={{ color: '#0B7C72', fontSize: '0.62rem', display: 'block', mb: 0.25 }}>
+            <Typography className="medora-label" component="div" sx={{ color: '#0B6E64', fontSize: '0.59rem', mb: 0.15 }}>
               Next scheduled procedure
             </Typography>
-            <Typography variant="body1" sx={{ fontWeight: 700, lineHeight: 1.35 }}>
+            <Typography variant="body2" sx={{ fontWeight: 700, lineHeight: 1.4, fontSize: '0.84375rem' }}>
               {nextOperation.operationName}
             </Typography>
-            <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', mt: 0.25 }}>
+            <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', mt: 0.15, fontSize: '0.71rem' }}>
               {nextOperation.patientName} · {doctorName(nextOperation.doctorName)} · {formatDate(nextOperation.operationDate, 'EEE, d MMM')} at {formatTime(nextOperation.startTime)} – {formatTime(nextOperation.endTime)}
             </Typography>
           </Box>
           <Box sx={{ textAlign: 'right' }}>
-            <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block' }}>Procedure cost</Typography>
-            <Typography className="mono" sx={{ fontWeight: 700, fontSize: '0.9375rem' }}>{formatMoney(nextOperation.cost)}</Typography>
+            <Typography className="medora-label" component="div" sx={{ fontSize: '0.58rem', mb: 0.15 }}>Procedure cost</Typography>
+            <Typography className="mono" sx={{ fontWeight: 700, fontSize: '0.875rem' }}>{formatMoney(nextOperation.cost)}</Typography>
           </Box>
           <Button size="small" variant="outlined" startIcon={<Pencil size={13} />} onClick={() => openEdit(nextOperation)} sx={{ backgroundColor: '#FFFFFF' }}>
             Edit
@@ -348,6 +262,82 @@ export default function OperationsPage() {
       )}
 
       <Card sx={{ overflow: 'hidden' }}>
+        <Box sx={{ px: 1.75, py: 1.25, display: 'flex', alignItems: 'center', gap: 1.15, flexWrap: 'wrap', borderBottom: '1px solid', borderColor: 'divider', backgroundColor: '#FCFDFE' }}>
+          <TextField
+            placeholder="Search procedure or patient"
+            value={searchInput}
+            onChange={(event) => {
+              setSearchInput(event.target.value);
+              setPage(0);
+            }}
+            sx={{ width: { xs: '100%', sm: 255 } }}
+            InputProps={{
+              startAdornment: (
+                <InputAdornment position="start">
+                  <Search size={15} style={{ color: '#64748B' }} />
+                </InputAdornment>
+              ),
+              endAdornment: searchInput ? (
+                <InputAdornment position="end">
+                  <IconButton size="small" aria-label="Clear search" onClick={() => { setSearchInput(''); setPage(0); }}>
+                    <X size={14} />
+                  </IconButton>
+                </InputAdornment>
+              ) : undefined,
+            }}
+          />
+          <TextField
+            select
+            value={doctorId}
+            onChange={(event) => {
+              setDoctorId(event.target.value);
+              setPage(0);
+            }}
+            sx={{ width: { xs: 'calc(50% - 8px)', sm: 170 } }}
+            SelectProps={{ displayEmpty: true, MenuProps: { PaperProps: { sx: { maxHeight: 320 } } } }}
+            inputProps={{ 'aria-label': 'Filter by surgeon' }}
+          >
+            <MenuItem value="">All surgeons</MenuItem>
+            {(doctorsQuery.data?.data ?? []).map((doctor) => (
+              <MenuItem key={doctor.id} value={String(doctor.id)}>
+                {doctorName(doctor.fullName)}
+              </MenuItem>
+            ))}
+          </TextField>
+          <TextField
+            label="From date"
+            type="date"
+            value={from}
+            onChange={(event) => {
+              setFrom(event.target.value);
+              setPage(0);
+            }}
+            InputLabelProps={{ shrink: true }}
+            sx={{ width: { xs: 'calc(50% - 8px)', sm: 138 } }}
+          />
+          <TextField
+            label="To date"
+            type="date"
+            value={to}
+            onChange={(event) => {
+              setTo(event.target.value);
+              setPage(0);
+            }}
+            InputLabelProps={{ shrink: true }}
+            inputProps={{ min: from || undefined }}
+            sx={{ width: { xs: 'calc(50% - 8px)', sm: 138 } }}
+          />
+          <Box sx={{ ml: { sm: 'auto' }, display: 'flex', alignItems: 'center', gap: 1 }}>
+            <Typography variant="caption" sx={{ color: 'text.secondary', whiteSpace: 'nowrap', fontSize: '0.7rem' }}>
+              {meta ? `${meta.total} record${meta.total === 1 ? '' : 's'}` : ''}
+            </Typography>
+            {hasFilters && (
+              <Button size="small" color="inherit" startIcon={<RotateCcw size={13} />} onClick={resetFilters} sx={{ color: 'text.secondary' }}>
+                Reset
+              </Button>
+            )}
+          </Box>
+        </Box>
         <Box sx={{ borderBottom: '1px solid', borderColor: 'divider', px: 1.5 }}>
           <Tabs value={tab} onChange={(_event, next: OperationTab) => switchTab(next)} aria-label="Filter operations by status">
             <Tab value="upcoming" label={`Upcoming (${summary?.scheduled ?? 0})`} />
@@ -362,7 +352,7 @@ export default function OperationsPage() {
         ) : (
           <>
             <TableContainer>
-              <Table sx={{ minWidth: 1040 }} aria-label="Surgical operations">
+              <Table sx={{ minWidth: 1000 }} aria-label="Surgical operations">
                 <TableHead>
                   <TableRow>
                     <TableCell sortDirection={sortBy === 'operationName' ? sortOrder : false}>
@@ -443,7 +433,7 @@ export default function OperationsPage() {
                               <Avatar sx={{ width: 32, height: 32, fontSize: 11, backgroundColor: '#EEF3F8', color: '#16324F' }}>{initials(operation.patientName)}</Avatar>
                               <Box sx={{ minWidth: 0 }}>
                                 <Typography variant="body2" sx={{ fontWeight: 600, lineHeight: 1.35 }} noWrap>{operation.patientName}</Typography>
-                                <Typography variant="caption" className="mono" sx={{ color: 'text.secondary' }}>{operation.patientCode}</Typography>
+                                <Typography variant="caption" className="mono" sx={{ color: 'text.secondary', whiteSpace: 'nowrap', display: 'block' }}>{operation.patientCode}</Typography>
                               </Box>
                             </Box>
                           </TableCell>
@@ -453,7 +443,7 @@ export default function OperationsPage() {
                           </TableCell>
                           <TableCell>
                             <Typography variant="body2" sx={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{formatDate(operation.operationDate, 'd MMM yyyy')}</Typography>
-                            <Typography variant="caption" className="mono" sx={{ color: 'text.secondary', display: 'inline-flex', alignItems: 'center', gap: 0.45 }}>
+                            <Typography variant="caption" className="mono" sx={{ color: 'text.secondary', display: 'inline-flex', alignItems: 'center', gap: 0.45, whiteSpace: 'nowrap', fontSize: '0.69rem' }}>
                               <Clock3 size={11.5} /> {formatTime(operation.startTime)} – {formatTime(operation.endTime)}
                             </Typography>
                             <Typography variant="caption" className="mono" sx={{ color: 'text.disabled', display: 'block', fontSize: '0.67rem' }}>

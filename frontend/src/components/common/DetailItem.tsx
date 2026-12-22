@@ -12,12 +12,21 @@ export function DetailItem({ label, children, span = 1 }: DetailItemProps) {
   return (
     <Box sx={{ gridColumn: { xs: 'span 1', sm: `span ${span}` }, minWidth: 0 }}>
       <Typography
-        variant="caption"
-        sx={{ display: 'block', color: 'text.secondary', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.07em', fontSize: '0.65rem', mb: 0.45 }}
+        component="div"
+        sx={{
+          color: '#64748B',
+          fontWeight: 700,
+          textTransform: 'uppercase',
+          letterSpacing: '0.085em',
+          fontSize: '0.625rem',
+          lineHeight: 1.5,
+          mb: 0.35,
+          fontFamily: '"Manrope Variable", Manrope, sans-serif',
+        }}
       >
         {label}
       </Typography>
-      <Typography variant="body2" component="div" sx={{ color: 'text.primary', fontWeight: 500, wordBreak: 'break-word' }}>
+      <Typography variant="body2" component="div" sx={{ color: 'text.primary', fontWeight: 500, wordBreak: 'break-word', fontSize: '0.8125rem', lineHeight: 1.5 }}>
         {children}
       </Typography>
     </Box>
@@ -28,8 +37,15 @@ export function DetailItem({ label, children, span = 1 }: DetailItemProps) {
 export function MetaLabel({ children }: { children: ReactNode }) {
   return (
     <Typography
-      variant="caption"
-      sx={{ display: 'block', color: 'text.secondary', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.085em', fontSize: '0.65rem' }}
+      component="div"
+      sx={{
+        color: '#64748B',
+        fontWeight: 700,
+        textTransform: 'uppercase',
+        letterSpacing: '0.1em',
+        fontSize: '0.625rem',
+        fontFamily: '"Manrope Variable", Manrope, sans-serif',
+      }}
     >
       {children}
     </Typography>

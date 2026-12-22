@@ -24,6 +24,7 @@ import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { PageHeader } from '../../components/common/PageHeader';
 import { StatusChip } from '../../components/common/StatusChip';
+import { MetricStrip } from '../../components/common/MetricStrip';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
 import { EmptyState, ErrorState, TableSkeletonRows } from '../../components/common/States';
 import { PatientFormDrawer } from '../../features/patients/PatientFormDrawer';
@@ -115,11 +116,11 @@ export default function PatientsPage() {
     setPage(0);
   };
 
-  const statCards = [
-    { label: 'Registered patients', value: summary?.totalRegistered ?? 0, icon: Users, bg: '#EEF3F8', color: '#16324F' },
-    { label: 'Active / outpatient', value: summary?.active ?? 0, icon: UserCheck, bg: '#E6F6F4', color: '#0B7C72' },
-    { label: 'Currently admitted', value: summary?.admitted ?? 0, icon: ClipboardPlus, bg: '#EFF6FF', color: '#1D4ED8' },
-    { label: 'Discharged', value: summary?.discharged ?? 0, icon: UserRound, bg: '#F1F5F9', color: '#475569' },
+  const metricItems = [
+    { label: 'Registered patients', value: summary?.totalRegistered ?? 0, note: 'Non-archived records', icon: Users },
+    { label: 'Active / outpatient', value: summary?.active ?? 0, note: 'Eligible for booking', icon: UserCheck, tone: 'teal' as const },
+    { label: 'Currently admitted', value: summary?.admitted ?? 0, note: 'Inpatient stays', icon: ClipboardPlus, tone: 'blue' as const },
+    { label: 'Discharged', value: summary?.discharged ?? 0, note: 'Completed stays on record', icon: UserRound, tone: 'slate' as const },
   ];
 
   return (
@@ -129,101 +130,89 @@ export default function PatientsPage() {
         title="Patients"
         subtitle="Register patients, maintain demographics and open complete longitudinal records covering appointments, admissions, operations and billing."
         actions={
-          <Button variant="contained" startIcon={<Plus size={16} />} onClick={() => { setEditingPatient(null); setDrawerOpen(true); }}>
+          <Button variant="contained" startIcon={<Plus size={15} />} onClick={() => { setEditingPatient(null); setDrawerOpen(true); }}>
             Register patient
           </Button>
         }
       />
 
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', lg: 'repeat(4, 1fr)' }, gap: 1.75, mb: 2.25 }}>
-        {statCards.map(({ label, value, icon: Icon, bg, color }) => (
-          <Card key={label} sx={{ display: 'flex', alignItems: 'center', gap: 1.5, px: 2, py: 1.65 }}>
-            <Box sx={{ width: 36, height: 36, borderRadius: '10px', display: 'grid', placeItems: 'center', backgroundColor: bg, color, flexShrink: 0 }}>
-              <Icon size={17} />
-            </Box>
-            <Box>
-              <Typography className="mono" sx={{ fontFamily: '"Manrope Variable", Manrope, sans-serif', fontWeight: 800, fontSize: '1.3rem', lineHeight: 1.15, letterSpacing: '-0.02em' }}>
-                {value}
-              </Typography>
-              <Typography variant="caption" sx={{ color: 'text.secondary', fontSize: '0.73rem' }}>
-                {label}
-              </Typography>
-            </Box>
-          </Card>
-        ))}
-      </Box>
-
-      <Card sx={{ p: 1.75, mb: 2, display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
-        <TextField
-          placeholder="Search name, patient ID or phone"
-          value={searchInput}
-          onChange={(event) => {
-            setSearchInput(event.target.value);
-            setPage(0);
-          }}
-          sx={{ width: { xs: '100%', sm: 290 } }}
-          InputProps={{
-            startAdornment: (
-              <InputAdornment position="start">
-                <Search size={15} style={{ color: '#64748B' }} />
-              </InputAdornment>
-            ),
-            endAdornment: searchInput ? (
-              <InputAdornment position="end">
-                <IconButton size="small" aria-label="Clear search" onClick={() => { setSearchInput(''); setPage(0); }}>
-                  <X size={14} />
-                </IconButton>
-              </InputAdornment>
-            ) : undefined,
-          }}
-        />
-        <TextField
-          select
-          value={status}
-          onChange={(event) => {
-            setStatus(event.target.value);
-            setPage(0);
-          }}
-          sx={{ width: { xs: 'calc(50% - 8px)', sm: 180 } }}
-          SelectProps={{ displayEmpty: true }}
-          inputProps={{ 'aria-label': 'Filter by patient status' }}
-        >
-          <MenuItem value="">All statuses</MenuItem>
-          <MenuItem value="active">Active / outpatient</MenuItem>
-          <MenuItem value="admitted">Admitted</MenuItem>
-          <MenuItem value="discharged">Discharged</MenuItem>
-          <MenuItem value="archived">Archived</MenuItem>
-        </TextField>
-        <TextField
-          select
-          value={gender}
-          onChange={(event) => {
-            setGender(event.target.value);
-            setPage(0);
-          }}
-          sx={{ width: { xs: 'calc(50% - 8px)', sm: 150 } }}
-          SelectProps={{ displayEmpty: true }}
-          inputProps={{ 'aria-label': 'Filter by gender' }}
-        >
-          <MenuItem value="">Any gender</MenuItem>
-          <MenuItem value="female">Female</MenuItem>
-          <MenuItem value="male">Male</MenuItem>
-          <MenuItem value="other">Other</MenuItem>
-        </TextField>
-        {hasFilters && (
-          <Button size="small" color="inherit" startIcon={<RotateCcw size={13} />} onClick={resetFilters} sx={{ ml: { sm: 'auto' }, color: 'text.secondary' }}>
-            Reset filters
-          </Button>
-        )}
-      </Card>
+      <MetricStrip items={metricItems} columns={{ xs: 2, sm: 2, md: 4, lg: 4 }} sx={{ mb: 1.75 }} />
 
       <Card sx={{ overflow: 'hidden' }}>
+        <Box sx={{ px: 1.75, py: 1.3, display: 'flex', alignItems: 'center', gap: 1.25, flexWrap: 'wrap', borderBottom: '1px solid', borderColor: 'divider', backgroundColor: '#FCFDFE' }}>
+          <TextField
+            placeholder="Search name, ID or phone"
+            value={searchInput}
+            onChange={(event) => {
+              setSearchInput(event.target.value);
+              setPage(0);
+            }}
+            sx={{ width: { xs: '100%', sm: 270 } }}
+            InputProps={{
+              startAdornment: (
+                <InputAdornment position="start">
+                  <Search size={15} style={{ color: '#64748B' }} />
+                </InputAdornment>
+              ),
+              endAdornment: searchInput ? (
+                <InputAdornment position="end">
+                  <IconButton size="small" aria-label="Clear search" onClick={() => { setSearchInput(''); setPage(0); }}>
+                    <X size={14} />
+                  </IconButton>
+                </InputAdornment>
+              ) : undefined,
+            }}
+          />
+          <TextField
+            select
+            value={status}
+            onChange={(event) => {
+              setStatus(event.target.value);
+              setPage(0);
+            }}
+            sx={{ width: { xs: 'calc(50% - 8px)', sm: 172 } }}
+            SelectProps={{ displayEmpty: true }}
+            inputProps={{ 'aria-label': 'Filter by patient status' }}
+          >
+            <MenuItem value="">All statuses</MenuItem>
+            <MenuItem value="active">Active / outpatient</MenuItem>
+            <MenuItem value="admitted">Admitted</MenuItem>
+            <MenuItem value="discharged">Discharged</MenuItem>
+            <MenuItem value="archived">Archived</MenuItem>
+          </TextField>
+          <TextField
+            select
+            value={gender}
+            onChange={(event) => {
+              setGender(event.target.value);
+              setPage(0);
+            }}
+            sx={{ width: { xs: 'calc(50% - 8px)', sm: 138 } }}
+            SelectProps={{ displayEmpty: true }}
+            inputProps={{ 'aria-label': 'Filter by gender' }}
+          >
+            <MenuItem value="">Any gender</MenuItem>
+            <MenuItem value="female">Female</MenuItem>
+            <MenuItem value="male">Male</MenuItem>
+            <MenuItem value="other">Other</MenuItem>
+          </TextField>
+          <Box sx={{ ml: { sm: 'auto' }, display: 'flex', alignItems: 'center', gap: 1 }}>
+            <Typography variant="caption" sx={{ color: 'text.secondary', whiteSpace: 'nowrap', fontSize: '0.7rem' }}>
+              {meta ? `${meta.total} record${meta.total === 1 ? '' : 's'}` : ''}
+            </Typography>
+            {hasFilters && (
+              <Button size="small" color="inherit" startIcon={<RotateCcw size={13} />} onClick={resetFilters} sx={{ color: 'text.secondary' }}>
+                Reset
+              </Button>
+            )}
+          </Box>
+        </Box>
         {query.isError ? (
           <ErrorState title="Patient records could not be loaded" message={getErrorMessage(query.error)} onRetry={() => query.refetch()} />
         ) : (
           <>
             <TableContainer>
-              <Table sx={{ minWidth: 980 }} aria-label="Patient records">
+              <Table sx={{ minWidth: 940 }} aria-label="Patient records">
                 <TableHead>
                   <TableRow>
                     <TableCell sortDirection={sortBy === 'fullName' ? sortOrder : false}>
@@ -306,7 +295,7 @@ export default function PatientsPage() {
                           </Typography>
                         </TableCell>
                         <TableCell>
-                          <Box component="span" sx={{ display: 'inline-grid', placeItems: 'center', minWidth: 34, height: 24, px: 0.8, borderRadius: '7px', backgroundColor: '#F8FAFC', border: '1px solid', borderColor: 'divider', fontSize: 11.5, fontWeight: 700, color: 'text.secondary' }}>
+                          <Box component="span" sx={{ display: 'inline-grid', placeItems: 'center', minWidth: 34, height: 24, px: 0.8, borderRadius: '4px', backgroundColor: '#F8FAFC', border: '1px solid', borderColor: 'divider', fontSize: 11.5, fontWeight: 700, color: 'text.secondary' }}>
                             {patient.bloodGroup === 'unknown' ? '—' : patient.bloodGroup}
                           </Box>
                         </TableCell>

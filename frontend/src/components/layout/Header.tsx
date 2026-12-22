@@ -52,11 +52,11 @@ export function Header({ onOpenMobileNav }: HeaderProps) {
           position: 'sticky',
           top: 0,
           zIndex: theme.zIndex.appBar,
-          height: 68,
+          height: 62,
           display: 'flex',
           alignItems: 'center',
-          gap: { xs: 1, lg: 1.5 },
-          px: { xs: 2, lg: 3.5 },
+          gap: { xs: 0.9, lg: 1.25 },
+          px: { xs: 1.75, lg: 3 },
           backgroundColor: '#FFFFFF',
           borderBottom: '1px solid',
           borderColor: 'divider',
@@ -128,10 +128,10 @@ export function Header({ onOpenMobileNav }: HeaderProps) {
           sx={{
             display: { xs: 'none', lg: 'flex' },
             alignItems: 'center',
-            gap: 0.8,
-            height: 36,
-            px: 1.25,
-            borderRadius: '9px',
+            gap: 0.7,
+            height: 34,
+            px: 1.1,
+            borderRadius: '6px',
             border: '1px solid',
             borderColor: 'divider',
             color: 'text.secondary',
@@ -147,7 +147,7 @@ export function Header({ onOpenMobileNav }: HeaderProps) {
 
         <NotificationCenter />
 
-        <Box sx={{ width: '1px', height: 24, backgroundColor: 'divider', display: { xs: 'none', sm: 'block' }, mx: 0.25 }} />
+        <Box sx={{ width: '1px', height: 22, backgroundColor: 'divider', display: { xs: 'none', sm: 'block' }, mx: 0.15 }} />
 
         <ProfileMenu />
       </Box>

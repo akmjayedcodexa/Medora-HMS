@@ -100,10 +100,10 @@ export function AppLayout() {
           sx={{
             flex: 1,
             width: '100%',
-            maxWidth: 1680,
+            maxWidth: 1720,
             mx: 'auto',
-            px: { xs: 2, sm: 2.5, lg: 3.25, xl: 3.75 },
-            py: { xs: 2.75, lg: 3.25 },
+            px: { xs: 2, sm: 2.5, lg: 3, xl: 3.25 },
+            py: { xs: 2.35, lg: 2.65 },
           }}
         >
           <Suspense

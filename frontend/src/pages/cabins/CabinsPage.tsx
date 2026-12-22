@@ -164,23 +164,21 @@ export default function CabinsPage() {
         }
       />
 
-      {/* Occupancy overview */}
-      <Card sx={{ p: { xs: 2.25, md: 2.75 }, mb: 2.25 }}>
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: '300px minmax(0, 1fr)' }, gap: { xs: 2.5, lg: 3.5 }, alignItems: 'center' }}>
-          <Box>
-            <Typography variant="overline" sx={{ color: 'text.secondary', fontSize: '0.65rem', display: 'block', mb: 0.75 }}>
-              Current occupancy
-            </Typography>
-            <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1 }}>
-              <Typography className="mono" sx={{ fontFamily: '"Manrope Variable", Manrope, sans-serif', fontWeight: 800, fontSize: '2.25rem', lineHeight: 1, letterSpacing: '-0.03em' }}>
+      {/* Ward occupancy board + inline filters */}
+      <Card sx={{ mb: 1.75, overflow: 'hidden' }}>
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: '286px minmax(0, 1fr)' } }}>
+          <Box sx={{ px: { xs: 2, md: 2.25 }, py: 1.9, borderRight: { lg: '1px solid #ECF0F5' }, borderBottom: { xs: '1px solid #ECF0F5', lg: 'none' } }}>
+            <Typography className="medora-label" component="div">Current occupancy</Typography>
+            <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 0.9, mt: 0.65 }}>
+              <Typography className="mono" sx={{ fontFamily: '"Manrope Variable", Manrope, sans-serif', fontWeight: 800, fontSize: '2rem', lineHeight: 1, letterSpacing: '-0.035em' }}>
                 {occupancyRate}%
               </Typography>
-              <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+              <Typography variant="body2" sx={{ color: 'text.secondary', fontSize: '0.75rem' }}>
                 {summary?.occupied ?? 0} of {summary?.total ?? 0} cabins occupied
               </Typography>
             </Box>
-            <LinearProgress variant="determinate" value={Math.min(100, occupancyRate)} sx={{ mt: 1.35, '& .MuiLinearProgress-bar': { backgroundColor: '#16324F' } }} />
-            <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', mt: 0.9 }}>
+            <LinearProgress variant="determinate" value={Math.min(100, occupancyRate)} sx={{ mt: 1.2, '& .MuiLinearProgress-bar': { backgroundColor: '#16324F' } }} />
+            <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', mt: 0.8, fontSize: '0.7rem' }}>
               {summary?.maintenance ?? 0} cabin{(summary?.maintenance ?? 0) === 1 ? '' : 's'} temporarily out of service for maintenance.
             </Typography>
           </Box>
@@ -188,17 +186,25 @@ export default function CabinsPage() {
             {statusSummaryMeta.map(({ key, label, icon: Icon }, index) => {
               const tone = TONE_COLORS[statusTone(key)];
               return (
-                <Box key={key} sx={{ px: { xs: 1.25, sm: 2.25 }, pl: { xs: index === 0 ? 0 : 1.25, sm: index === 0 ? 0 : 2.25 }, borderLeft: index === 0 ? 'none' : '1px solid', borderColor: 'divider' }}>
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.7, color: 'text.secondary', mb: 0.9 }}>
-                    <Icon size={14} style={{ color: tone.dot }} />
-                    <Typography variant="caption" sx={{ fontWeight: 600, fontSize: '0.74rem' }}>
+                <Box
+                  key={key}
+                  sx={{
+                    px: { xs: 1.15, sm: 2, md: 2.25 },
+                    py: 1.9,
+                    boxShadow: index < 2 ? '1px 0 0 0 #ECF0F5' : 'none',
+                    minWidth: 0,
+                  }}
+                >
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.6, color: 'text.secondary', mb: 0.7 }}>
+                    <Icon size={13} style={{ color: tone.dot, flexShrink: 0 }} />
+                    <Typography component="span" sx={{ fontFamily: '"Manrope Variable", Manrope, sans-serif', fontWeight: 700, fontSize: '0.6094rem', letterSpacing: '0.095em', textTransform: 'uppercase', color: '#5E6E82', lineHeight: 1.4 }}>
                       {label}
                     </Typography>
                   </Box>
-                  <Typography className="mono" sx={{ fontFamily: '"Manrope Variable", Manrope, sans-serif', fontWeight: 800, fontSize: '1.65rem', lineHeight: 1.1, letterSpacing: '-0.02em', color: 'text.primary' }}>
+                  <Typography className="mono" sx={{ fontFamily: '"Manrope Variable", Manrope, sans-serif', fontWeight: 800, fontSize: { xs: '1.35rem', md: '1.55rem' }, lineHeight: 1.1, letterSpacing: '-0.025em', color: 'text.primary' }}>
                     {summary?.[key] ?? 0}
                   </Typography>
-                  <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', mt: 0.35 }}>
+                  <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', mt: 0.35, fontSize: '0.7rem' }}>
                     {key === 'available' ? 'Ready for admission' : key === 'occupied' ? 'Patients in residence' : 'Out of service'}
                   </Typography>
                 </Box>
@@ -207,74 +213,71 @@ export default function CabinsPage() {
           </Box>
         </Box>
         {summary && summary.byType.length > 0 && summary.total > 0 && (
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap', mt: 2.25, pt: 1.75, borderTop: '1px solid', borderColor: 'divider' }}>
-            <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 600 }}>
-              By cabin type
-            </Typography>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: '5px 16px', md: '4px 24px' }, flexWrap: 'wrap', px: { xs: 2, md: 2.25 }, py: 1.05, borderTop: '1px solid', borderColor: '#ECF0F5' }}>
+            <Typography className="medora-label" component="div">By cabin type</Typography>
             {summary.byType.map((row) => (
-              <Box key={row.cabinType} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.8, px: 1.1, py: 0.55, borderRadius: '8px', backgroundColor: '#F8FAFC', border: '1px solid', borderColor: 'divider' }}>
-                <Typography variant="caption" sx={{ fontWeight: 700, color: 'text.primary', fontSize: '0.75rem' }}>
+              <Box key={row.cabinType} sx={{ display: 'inline-flex', alignItems: 'baseline', gap: 0.65 }}>
+                <Typography sx={{ fontWeight: 700, color: 'text.primary', fontSize: '0.75rem' }}>
                   {cabinTypeLabel(row.cabinType)}
                 </Typography>
-                <Typography variant="caption" className="mono" sx={{ color: 'text.secondary', fontSize: '0.73rem' }}>
-                  {row.available} of {row.total} available · {row.occupied} occupied
+                <Typography className="mono" sx={{ color: 'text.secondary', fontSize: '0.7rem' }}>
+                  {row.available}/{row.total} available · {row.occupied} occupied
                 </Typography>
               </Box>
             ))}
           </Box>
         )}
-      </Card>
-
-      <Card sx={{ p: 1.75, mb: 2.25, display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
-        <TextField
-          placeholder="Search cabin number or notes"
-          value={searchInput}
-          onChange={(event) => setSearchInput(event.target.value)}
-          sx={{ width: { xs: '100%', sm: 270 } }}
-          InputProps={{
-            startAdornment: (
-              <InputAdornment position="start">
-                <Search size={15} style={{ color: '#64748B' }} />
-              </InputAdornment>
-            ),
-            endAdornment: searchInput ? (
-              <InputAdornment position="end">
-                <IconButton size="small" aria-label="Clear search" onClick={() => setSearchInput('')}>
-                  <X size={14} />
-                </IconButton>
-              </InputAdornment>
-            ) : undefined,
-          }}
-        />
-        <TextField select value={floor} onChange={(event) => setFloor(event.target.value)} sx={{ width: { xs: 'calc(50% - 8px)', sm: 140 } }} SelectProps={{ displayEmpty: true }} inputProps={{ 'aria-label': 'Filter by floor' }}>
-          <MenuItem value="">All floors</MenuItem>
-          {(summary?.floors ?? []).map((floorNumber) => (
-            <MenuItem key={floorNumber} value={String(floorNumber)}>
-              Floor {floorNumber}
-            </MenuItem>
-          ))}
-        </TextField>
-        <TextField select value={cabinType} onChange={(event) => setCabinType(event.target.value)} sx={{ width: { xs: 'calc(50% - 8px)', sm: 150 } }} SelectProps={{ displayEmpty: true }} inputProps={{ 'aria-label': 'Filter by cabin type' }}>
-          <MenuItem value="">All types</MenuItem>
-          <MenuItem value="general">General</MenuItem>
-          <MenuItem value="vip">VIP</MenuItem>
-          <MenuItem value="icu">ICU</MenuItem>
-        </TextField>
-        <TextField select value={status} onChange={(event) => setStatus(event.target.value)} sx={{ width: { xs: 'calc(50% - 8px)', sm: 155 } }} SelectProps={{ displayEmpty: true }} inputProps={{ 'aria-label': 'Filter by cabin status' }}>
-          <MenuItem value="">Any status</MenuItem>
-          <MenuItem value="available">Available</MenuItem>
-          <MenuItem value="occupied">Occupied</MenuItem>
-          <MenuItem value="maintenance">Maintenance</MenuItem>
-        </TextField>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, ml: { sm: 'auto' } }}>
-          <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 500, whiteSpace: 'nowrap' }}>
-            {query.data ? `${cabins.length} shown` : 'Loading…'}
-          </Typography>
-          {hasFilters && (
-            <Button size="small" color="inherit" startIcon={<RotateCcw size={13} />} onClick={resetFilters} sx={{ color: 'text.secondary' }}>
-              Reset
-            </Button>
-          )}
+        <Box sx={{ px: 1.75, py: 1.25, display: 'flex', alignItems: 'center', gap: 1.15, flexWrap: 'wrap', borderTop: '1px solid', borderColor: 'divider', backgroundColor: '#FCFDFE' }}>
+          <TextField
+            placeholder="Search cabin or notes"
+            value={searchInput}
+            onChange={(event) => setSearchInput(event.target.value)}
+            sx={{ width: { xs: '100%', sm: 250 } }}
+            InputProps={{
+              startAdornment: (
+                <InputAdornment position="start">
+                  <Search size={15} style={{ color: '#64748B' }} />
+                </InputAdornment>
+              ),
+              endAdornment: searchInput ? (
+                <InputAdornment position="end">
+                  <IconButton size="small" aria-label="Clear search" onClick={() => setSearchInput('')}>
+                    <X size={14} />
+                  </IconButton>
+                </InputAdornment>
+              ) : undefined,
+            }}
+          />
+          <TextField select value={floor} onChange={(event) => setFloor(event.target.value)} sx={{ width: { xs: 'calc(50% - 8px)', sm: 130 } }} SelectProps={{ displayEmpty: true }} inputProps={{ 'aria-label': 'Filter by floor' }}>
+            <MenuItem value="">All floors</MenuItem>
+            {(summary?.floors ?? []).map((floorNumber) => (
+              <MenuItem key={floorNumber} value={String(floorNumber)}>
+                Floor {floorNumber}
+              </MenuItem>
+            ))}
+          </TextField>
+          <TextField select value={cabinType} onChange={(event) => setCabinType(event.target.value)} sx={{ width: { xs: 'calc(50% - 8px)', sm: 138 } }} SelectProps={{ displayEmpty: true }} inputProps={{ 'aria-label': 'Filter by cabin type' }}>
+            <MenuItem value="">All types</MenuItem>
+            <MenuItem value="general">General</MenuItem>
+            <MenuItem value="vip">VIP</MenuItem>
+            <MenuItem value="icu">ICU</MenuItem>
+          </TextField>
+          <TextField select value={status} onChange={(event) => setStatus(event.target.value)} sx={{ width: { xs: 'calc(50% - 8px)', sm: 145 } }} SelectProps={{ displayEmpty: true }} inputProps={{ 'aria-label': 'Filter by cabin status' }}>
+            <MenuItem value="">Any status</MenuItem>
+            <MenuItem value="available">Available</MenuItem>
+            <MenuItem value="occupied">Occupied</MenuItem>
+            <MenuItem value="maintenance">Maintenance</MenuItem>
+          </TextField>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, ml: { sm: 'auto' } }}>
+            <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 500, whiteSpace: 'nowrap', fontSize: '0.7rem' }}>
+              {query.data ? `${cabins.length} shown` : 'Loading…'}
+            </Typography>
+            {hasFilters && (
+              <Button size="small" color="inherit" startIcon={<RotateCcw size={13} />} onClick={resetFilters} sx={{ color: 'text.secondary' }}>
+                Reset
+              </Button>
+            )}
+          </Box>
         </Box>
       </Card>
 
@@ -287,7 +290,7 @@ export default function CabinsPage() {
           {[1, 2].map((group) => (
             <Box key={group}>
               <Skeleton variant="text" width={140} height={24} sx={{ mb: 1 }} />
-              <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(2, 1fr)', xl: 'repeat(3, 1fr)' }, gap: 2 }}>
+              <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(3, 1fr)' }, gap: 1.5 }}>
                 {Array.from({ length: 3 }).map((_, index) => (
                   <Skeleton key={index} variant="rounded" height={188} />
                 ))}
@@ -311,21 +314,21 @@ export default function CabinsPage() {
           />
         </Card>
       ) : (
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.75 }}>
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.1 }}>
           {floorGroups.map(([floorNumber, floorCabins]) => {
             const availableOnFloor = floorCabins.filter((cabin) => cabin.status === 'available').length;
             return (
               <Box component="section" key={floorNumber} aria-label={`Floor ${floorNumber} cabins`}>
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 1.4 }}>
-                  <Typography variant="h6" component="h2" sx={{ fontSize: '0.9375rem', whiteSpace: 'nowrap' }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, mb: 1.05 }}>
+                  <Typography variant="h6" component="h2" sx={{ fontSize: '0.84375rem', whiteSpace: 'nowrap', letterSpacing: '0.01em' }}>
                     Floor {floorNumber}
                   </Typography>
-                  <Typography variant="caption" sx={{ color: 'text.secondary', whiteSpace: 'nowrap' }}>
+                  <Typography variant="caption" sx={{ color: 'text.secondary', whiteSpace: 'nowrap', fontSize: '0.7rem' }}>
                     {floorCabins.length} cabin{floorCabins.length === 1 ? '' : 's'} · {availableOnFloor} available
                   </Typography>
                   <Box sx={{ flex: 1, height: '1px', backgroundColor: 'divider' }} />
                 </Box>
-                <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(2, minmax(0, 1fr))', xl: 'repeat(3, minmax(0, 1fr))' }, gap: 2 }}>
+                <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(3, minmax(0, 1fr))' }, gap: 1.5 }}>
                   {floorCabins.map((cabin) => {
                     const tone = TONE_COLORS[statusTone(cabin.status)];
                     const isOccupied = cabin.status === 'occupied';
@@ -337,26 +340,26 @@ export default function CabinsPage() {
                           position: 'relative',
                           display: 'flex',
                           flexDirection: 'column',
-                          p: 2.2,
-                          pl: 2.4,
-                          borderLeft: `4px solid ${tone.dot}`,
-                          transition: 'border-color 160ms ease, box-shadow 160ms ease',
-                          '&:hover': { boxShadow: '0 8px 20px rgba(16, 24, 40, 0.07)' },
+                          p: '14px 15px 12px 16px',
+                          borderRadius: '8px',
+                          borderLeft: `3px solid ${tone.dot}`,
+                          transition: 'box-shadow 150ms ease, background-color 150ms ease',
+                          '&:hover': { boxShadow: '0 4px 12px rgba(13, 34, 55, 0.06)', backgroundColor: '#FEFEFE' },
                         }}
                       >
                         <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 1 }}>
                           <Box>
-                            <Typography sx={{ fontFamily: '"Manrope Variable", Manrope, sans-serif', fontWeight: 800, fontSize: '1.1rem', letterSpacing: '-0.015em', lineHeight: 1.2 }}>
+                            <Typography sx={{ fontFamily: '"Manrope Variable", Manrope, sans-serif', fontWeight: 800, fontSize: '1rem', letterSpacing: '-0.018em', lineHeight: 1.2 }}>
                               {cabin.cabinNumber}
                             </Typography>
-                            <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', mt: 0.35, fontWeight: 600 }}>
+                            <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', mt: 0.3, fontWeight: 600, fontSize: '0.7rem' }}>
                               {cabinTypeLabel(cabin.cabinType)} · <span className="mono">{formatMoney(cabin.dailyRate)}</span> / day
                             </Typography>
                           </Box>
                           <StatusChip status={cabin.status} size="small" />
                         </Box>
 
-                        <Box sx={{ flex: 1, py: 1.5, minHeight: 58 }}>
+                        <Box sx={{ flex: 1, py: 1.15, minHeight: 50 }}>
                           {isOccupied ? (
                             <>
                               <Typography variant="body2" sx={{ fontWeight: 600, lineHeight: 1.4 }}>
@@ -378,7 +381,7 @@ export default function CabinsPage() {
                           )}
                         </Box>
 
-                        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, pt: 1.4, borderTop: '1px solid', borderColor: 'divider' }}>
+                        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 0.75, pt: 1.05, borderTop: '1px solid', borderColor: '#EDF1F5' }}>
                           {isOccupied ? (
                             <Button
                               component={RouterLink}

@@ -175,7 +175,7 @@ export function CabinFormDrawer({ open, onClose, cabin, defaultFloor, onSaved }:
             <TextField label="Notes" multiline minRows={2.5} placeholder="Optional room notes, e.g. garden-facing or near nurses' station" error={Boolean(errors.notes)} helperText={errors.notes?.message} {...register('notes')} />
           </Box>
         </Box>
-        <Box sx={{ p: 1.6, borderRadius: '10px', backgroundColor: '#F8FAFC', border: '1px solid', borderColor: 'divider' }}>
+        <Box sx={{ p: 1.6, borderRadius: '6px', backgroundColor: '#F8FAFC', border: '1px solid', borderColor: 'divider' }}>
           <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.07em', fontSize: '0.63rem' }}>
             Cabin type guide
           </Typography>

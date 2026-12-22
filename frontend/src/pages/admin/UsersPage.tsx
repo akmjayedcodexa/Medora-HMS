@@ -276,7 +276,7 @@ function TemporaryPasswordDialog({ info, onClose }: { info: { email: string; pas
   return (
     <Dialog open={Boolean(info)} onClose={onClose} maxWidth="xs" fullWidth PaperProps={{ className: 'modal-paper' }} aria-labelledby="temp-password-title">
       <DialogTitle id="temp-password-title" sx={{ display: 'flex', alignItems: 'center', gap: 1.1 }}>
-        <Box sx={{ width: 34, height: 34, borderRadius: '10px', display: 'grid', placeItems: 'center', backgroundColor: '#E6F6F4', color: '#0B7C72' }}>
+        <Box sx={{ width: 34, height: 34, borderRadius: '6px', display: 'grid', placeItems: 'center', backgroundColor: '#E6F6F4', color: '#0B7C72' }}>
           <ShieldCheck size={17} />
         </Box>
         Temporary credentials
@@ -285,7 +285,7 @@ function TemporaryPasswordDialog({ info, onClose }: { info: { email: string; pas
         <Alert severity="warning" sx={{ mb: 2 }}>
           This temporary password is shown only once. Copy it now and share it securely with the account holder.
         </Alert>
-        <Box sx={{ p: 2, borderRadius: '11px', backgroundColor: '#16324F', color: '#FFFFFF', fontFamily: 'monospace', fontSize: '0.8125rem', lineHeight: 1.8 }}>
+        <Box sx={{ p: 2, borderRadius: '6px', backgroundColor: '#16324F', color: '#FFFFFF', fontFamily: 'monospace', fontSize: '0.8125rem', lineHeight: 1.8 }}>
           <div>Email: {info.email}</div>
           <div>Password: <strong>{info.password}</strong></div>
         </Box>
@@ -370,31 +370,31 @@ export default function UsersPage() {
       <PageHeader
         eyebrow="Administration"
         title="Staff & access"
-        subtitle="Review new staff registrations, manage account roles and block compromised accounts. Blocking revokes every active session immediately."
+        subtitle="Review access requests, manage account roles and block compromised accounts. Blocking revokes all active sessions immediately."
         actions={
-          <Button variant="contained" startIcon={<UserPlus size={16} />} onClick={() => setAddOpen(true)}>
+          <Button variant="contained" startIcon={<UserPlus size={15} />} onClick={() => setAddOpen(true)}>
             Add account
           </Button>
         }
       />
 
       {/* Pending approval queue */}
-      <Card sx={{ mb: 2.5, overflow: 'hidden', borderColor: pending.length > 0 ? '#FDE68A' : 'divider' }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, px: 2.5, py: 1.75, backgroundColor: pending.length > 0 ? '#FFFBF2' : '#F8FAFC', borderBottom: pending.length > 0 ? '1px solid #FDE68A' : 'none' }}>
-          <Box sx={{ width: 34, height: 34, borderRadius: '10px', display: 'grid', placeItems: 'center', backgroundColor: pending.length > 0 ? '#FEF3C7' : '#E6F6F4', color: pending.length > 0 ? '#B45309' : '#0B7C72' }}>
-            {pending.length > 0 ? <UserPlus size={17} /> : <CheckCircle2 size={17} />}
+      <Card sx={{ mb: 1.75, overflow: 'hidden', borderLeft: `3px solid ${pending.length > 0 ? '#C2740C' : '#16803C'}` }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 2.1, py: 1.3, backgroundColor: pending.length > 0 ? '#FFFBF3' : '#F7FAF8', borderBottom: pending.length > 0 ? '1px solid #F1DDBA' : 'none' }}>
+          <Box component="span" sx={{ display: 'inline-grid', placeItems: 'center', color: pending.length > 0 ? '#B45309' : '#16803C' }}>
+            {pending.length > 0 ? <UserPlus size={16} /> : <CheckCircle2 size={16} />}
           </Box>
-          <Box>
-            <Typography variant="h6" component="h2" sx={{ fontSize: '0.9375rem', lineHeight: 1.35 }}>
+          <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1, flexWrap: 'wrap' }}>
+            <Typography variant="h6" component="h2" sx={{ fontSize: '0.875rem', lineHeight: 1.35 }}>
               {pending.length > 0 ? `Pending access requests (${pending.length})` : 'Access requests'}
             </Typography>
-            <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-              {pending.length > 0 ? 'Review each registration before granting access to hospital systems.' : 'No pending registrations. New staff sign-ups will appear here for review.'}
+            <Typography variant="caption" sx={{ color: 'text.secondary', fontSize: '0.72rem' }}>
+              {pending.length > 0 ? 'Review each request before granting access to hospital systems.' : 'No pending registrations. New staff sign-ups appear here for review.'}
             </Typography>
           </Box>
         </Box>
         {pendingQuery.isLoading ? (
-          <Box sx={{ p: 2.5, display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+          <Box sx={{ p: 2, display: 'flex', flexDirection: 'column', gap: 1.25 }}>
             <Skeleton variant="rounded" height={52} />
             <Skeleton variant="rounded" height={52} />
           </Box>
@@ -405,26 +405,26 @@ export default function UsersPage() {
               sx={{
                 display: 'flex',
                 alignItems: 'center',
-                gap: 1.5,
+                gap: 1.25,
                 flexWrap: 'wrap',
-                px: 2.5,
-                py: 1.5,
+                px: 2.1,
+                py: 1.15,
                 borderBottom: index === pending.length - 1 ? 'none' : '1px solid',
                 borderColor: 'divider',
               }}
             >
-              <Avatar sx={{ width: 36, height: 36, fontSize: 12, backgroundColor: '#FFF7E6', color: '#B45309' }}>{initials(user.fullName)}</Avatar>
+              <Avatar sx={{ width: 30, height: 30, fontSize: 10.5, borderRadius: '5px', backgroundColor: '#FFF6E8', color: '#9A4A06' }}>{initials(user.fullName)}</Avatar>
               <Box sx={{ minWidth: 0, flex: 1 }}>
                 <Typography variant="body2" sx={{ fontWeight: 600 }}>{user.fullName}</Typography>
-                <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+                <Typography variant="caption" sx={{ color: 'text.secondary', fontSize: '0.72rem' }}>
                   {user.email} · requested {formatRelative(user.createdAt)}
                 </Typography>
               </Box>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                <Button size="small" variant="outlined" color="error" startIcon={<X size={14} />} onClick={() => setActionTarget({ user, action: 'reject' })} sx={{ minHeight: 32 }}>
+                <Button size="small" variant="outlined" color="error" startIcon={<X size={14} />} onClick={() => setActionTarget({ user, action: 'reject' })} sx={{ minHeight: 28, fontSize: '0.74rem' }}>
                   Reject
                 </Button>
-                <Button size="small" variant="contained" startIcon={<Check size={14} />} onClick={() => setActionTarget({ user, action: 'approve' })} sx={{ minHeight: 32 }}>
+                <Button size="small" variant="contained" startIcon={<Check size={14} />} onClick={() => setActionTarget({ user, action: 'approve' })} sx={{ minHeight: 28, fontSize: '0.74rem' }}>
                   Approve
                 </Button>
               </Box>
@@ -435,9 +435,9 @@ export default function UsersPage() {
 
       {/* Accounts */}
       <Card sx={{ overflow: 'hidden' }}>
-        <Box sx={{ p: 1.75, borderBottom: '1px solid', borderColor: 'divider', display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
+        <Box sx={{ px: 1.75, py: 1.3, borderBottom: '1px solid', borderColor: 'divider', display: 'flex', alignItems: 'center', gap: 1.15, flexWrap: 'wrap', backgroundColor: '#FCFDFE' }}>
           <TextField
-            placeholder="Search name or email"
+            placeholder="Search accounts"
             value={searchInput}
             onChange={(event) => {
               setSearchInput(event.target.value);

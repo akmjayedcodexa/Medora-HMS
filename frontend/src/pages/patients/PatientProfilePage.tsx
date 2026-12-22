@@ -171,14 +171,14 @@ export default function PatientProfilePage() {
       )}
 
       {/* Identity band */}
-      <Card sx={{ p: { xs: 2.5, md: 2.85 }, mb: 2.25 }}>
+      <Card sx={{ p: { xs: 2, md: 2.2 }, mb: 1.75 }}>
         <Box sx={{ display: 'flex', alignItems: { xs: 'flex-start', md: 'center' }, gap: 2.1, flexWrap: 'wrap' }}>
-          <Avatar sx={{ width: 64, height: 64, fontSize: 20, backgroundColor: archived ? '#64748B' : '#16324F', color: '#FFFFFF', border: '3px solid #EEF3F8' }}>
+          <Avatar sx={{ width: 54, height: 54, fontSize: 17, borderRadius: '8px', backgroundColor: archived ? '#64748B' : '#16324F', color: '#FFFFFF', border: '2px solid #DEE6EF' }}>
             {initials(patient.fullName)}
           </Avatar>
           <Box sx={{ flex: 1, minWidth: 220 }}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-              <Typography variant="h5" component="h2" sx={{ fontSize: '1.2rem' }}>
+              <Typography variant="h5" component="h2" sx={{ fontSize: '1.15rem' }}>
                 {patient.fullName}
               </Typography>
               <StatusChip status={patient.status} />
@@ -209,7 +209,7 @@ export default function PatientProfilePage() {
           variant="scrollable"
           scrollButtons="auto"
           aria-label="Patient record sections"
-          sx={{ px: 1.5, borderBottom: '1px solid', borderColor: 'divider', minHeight: 48 }}
+          sx={{ px: 1.5, borderBottom: '1px solid', borderColor: 'divider', minHeight: 44 }}
         >
           {tabs.map(({ label, icon: Icon, count }) => (
             <Tab
@@ -220,18 +220,18 @@ export default function PatientProfilePage() {
                 <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.7 }}>
                   {label}
                   {count !== null && (
-                    <Box component="span" sx={{ px: 0.65, minWidth: 20, height: 19, display: 'inline-grid', placeItems: 'center', borderRadius: '6px', backgroundColor: tab === tabs.findIndex((item) => item.label === label) ? '#E6F6F4' : '#F1F5F9', color: tab === tabs.findIndex((item) => item.label === label) ? '#0B7C72' : '#64748B', fontSize: 11, fontWeight: 700 }}>
+                    <Box component="span" sx={{ px: 0.65, minWidth: 20, height: 19, display: 'inline-grid', placeItems: 'center', borderRadius: '4px', backgroundColor: tab === tabs.findIndex((item) => item.label === label) ? '#E6F6F4' : '#F1F5F9', color: tab === tabs.findIndex((item) => item.label === label) ? '#0B7C72' : '#64748B', fontSize: 11, fontWeight: 700 }}>
                       {count}
                     </Box>
                   )}
                 </Box>
               }
-              sx={{ minHeight: 48, gap: 0.75 }}
+              sx={{ minHeight: 44, gap: 0.7, minWidth: 0, px: 1.35 }}
             />
           ))}
         </Tabs>
 
-        <Box sx={{ p: { xs: 2.25, md: 3 } }}>
+        <Box sx={{ p: { xs: 1.85, md: 2.4 } }}>
           {tab === 0 && (
             <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: '1.35fr 1fr' }, gap: 3 }}>
               <Box>
@@ -273,7 +273,7 @@ export default function PatientProfilePage() {
                 <Typography variant="overline" sx={{ color: 'text.secondary', fontSize: '0.65rem', display: 'block', mb: 1.75 }}>
                   Care summary
                 </Typography>
-                <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 }}>
+                <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', border: '1px solid #DEE6EF', borderRadius: '6px', overflow: 'hidden' }}>
                   {[
                     { label: 'Appointments', value: patient.appointments.length, icon: CalendarDays, tab: 1 },
                     { label: 'Admissions', value: patient.admissions.length, icon: ClipboardPlus, tab: 2 },
@@ -287,26 +287,27 @@ export default function PatientProfilePage() {
                       onClick={() => setTab(item.tab)}
                       sx={{
                         textAlign: 'left',
-                        border: '1px solid',
-                        borderColor: 'divider',
-                        borderRadius: '11px',
-                        backgroundColor: '#FBFCFE',
-                        p: 1.65,
+                        border: 0,
+                        boxShadow: '1px 0 0 0 #DEE6EF, 0 1px 0 0 #DEE6EF',
+                        backgroundColor: '#FFFFFF',
+                        p: 1.4,
                         cursor: 'pointer',
-                        '&:hover': { borderColor: '#CBD5E1', backgroundColor: '#F8FAFC' },
+                        color: 'text.primary',
+                        transition: 'background-color 140ms ease',
+                        '&:hover': { backgroundColor: '#F7F9FC' },
                       }}
                     >
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.7, color: 'text.secondary', mb: 0.8 }}>
-                        <item.icon size={14} />
-                        <Typography variant="caption" sx={{ fontWeight: 600 }}>{item.label}</Typography>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.6, color: '#64748B', mb: 0.55 }}>
+                        <item.icon size={13} />
+                        <Typography variant="caption" sx={{ fontWeight: 600, fontSize: '0.69rem', textTransform: 'uppercase', letterSpacing: '0.06em' }}>{item.label}</Typography>
                       </Box>
-                      <Typography className="mono" sx={{ fontFamily: '"Manrope Variable", Manrope, sans-serif', fontWeight: 800, fontSize: '1.35rem', lineHeight: 1 }}>
+                      <Typography className="mono" sx={{ fontFamily: '"Manrope Variable", Manrope, sans-serif', fontWeight: 800, fontSize: '1.25rem', lineHeight: 1 }}>
                         {item.value}
                       </Typography>
                     </Box>
                   ))}
                 </Box>
-                <Box sx={{ mt: 1.75, p: 1.75, borderRadius: '11px', border: '1px solid', borderColor: 'divider', backgroundColor: '#F8FAFC' }}>
+                <Box sx={{ mt: 1.5, p: 1.55, borderRadius: '6px', border: '1px solid', borderColor: 'divider', backgroundColor: '#F7F9FC' }}>
                   <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.07em', fontSize: '0.63rem' }}>
                     Billing position
                   </Typography>
@@ -335,7 +336,7 @@ export default function PatientProfilePage() {
                 action={!archived ? <Button component={RouterLink} to={`/appointments?new=1&patientId=${patient.id}`} variant="contained" size="small" startIcon={<CalendarPlus size={14} />}>Book appointment</Button> : undefined}
               />
             ) : (
-              <TableContainer sx={{ border: '1px solid', borderColor: 'divider', borderRadius: '11px' }}>
+              <TableContainer sx={{ border: '1px solid', borderColor: 'divider', borderRadius: '6px' }}>
                 <Table sx={{ minWidth: 760 }}>
                   <TableHead>
                     <TableRow>
@@ -378,7 +379,7 @@ export default function PatientProfilePage() {
             ) : (
               <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.75 }}>
                 {patient.admissions.map((admission) => (
-                  <Box key={admission.id} sx={{ border: '1px solid', borderColor: 'divider', borderRadius: '12px', p: 2.25, backgroundColor: '#FFFFFF' }}>
+                  <Box key={admission.id} sx={{ border: '1px solid', borderColor: 'divider', borderRadius: '8px', p: 1.9, backgroundColor: '#FFFFFF' }}>
                     <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap', mb: 1.6 }}>
                       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
                         <Typography variant="body2" className="mono" sx={{ fontWeight: 700 }}>{admission.admissionCode}</Typography>
@@ -419,8 +420,8 @@ export default function PatientProfilePage() {
             ) : (
               <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
                 {patient.operations.map((operation) => (
-                  <Box key={operation.id} sx={{ display: 'flex', alignItems: 'flex-start', gap: 1.85, border: '1px solid', borderColor: 'divider', borderRadius: '12px', p: 2 }}>
-                    <Box sx={{ width: 46, py: 0.8, borderRadius: '10px', backgroundColor: '#EEF3F8', textAlign: 'center', flexShrink: 0 }}>
+                  <Box key={operation.id} sx={{ display: 'flex', alignItems: 'flex-start', gap: 1.85, border: '1px solid', borderColor: 'divider', borderRadius: '8px', p: 1.8 }}>
+                    <Box sx={{ width: 46, py: 0.8, borderRadius: '6px', backgroundColor: '#EEF3F8', textAlign: 'center', flexShrink: 0 }}>
                       <Typography variant="caption" sx={{ display: 'block', fontWeight: 700, color: 'secondary.dark', textTransform: 'uppercase', fontSize: 10 }}>{formatDate(operation.operationDate, 'MMM')}</Typography>
                       <Typography sx={{ fontFamily: '"Manrope Variable", Manrope, sans-serif', fontWeight: 800, fontSize: 17, lineHeight: 1.15 }}>{formatDate(operation.operationDate, 'd')}</Typography>
                     </Box>
@@ -448,7 +449,7 @@ export default function PatientProfilePage() {
                   { label: 'Total paid', value: centsToMoney(totalPaidCents), color: 'success.dark' },
                   { label: 'Outstanding balance', value: centsToMoney(totalOutstandingCents), color: totalOutstandingCents > 0n ? 'warning.dark' : 'text.primary' },
                 ].map((item) => (
-                  <Box key={item.label} sx={{ border: '1px solid', borderColor: 'divider', borderRadius: '11px', p: 1.75, backgroundColor: '#FBFCFE' }}>
+                  <Box key={item.label} sx={{ border: '1px solid', borderColor: 'divider', borderRadius: '6px', p: 1.5, backgroundColor: '#F7F9FC' }}>
                     <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 600 }}>{item.label}</Typography>
                     <Typography className="mono" sx={{ fontFamily: '"Manrope Variable", Manrope, sans-serif', fontWeight: 800, fontSize: '1.3rem', mt: 0.5, color: item.color }}>{formatMoney(item.value)}</Typography>
                   </Box>
@@ -462,7 +463,7 @@ export default function PatientProfilePage() {
                   action={!archived ? <Button component={RouterLink} to={`/billing?new=1&patientId=${patient.id}`} variant="contained" size="small" startIcon={<ReceiptText size={14} />}>Create invoice</Button> : undefined}
                 />
               ) : (
-                <TableContainer sx={{ border: '1px solid', borderColor: 'divider', borderRadius: '11px' }}>
+                <TableContainer sx={{ border: '1px solid', borderColor: 'divider', borderRadius: '6px' }}>
                   <Table sx={{ minWidth: 760 }}>
                     <TableHead>
                       <TableRow>

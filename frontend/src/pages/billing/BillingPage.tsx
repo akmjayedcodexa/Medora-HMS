@@ -95,13 +95,13 @@ function PayInvoiceDialog({
   return (
     <Dialog open={Boolean(invoice)} onClose={loading ? undefined : onClose} maxWidth="xs" fullWidth PaperProps={{ className: 'modal-paper' }} aria-labelledby="pay-dialog-title">
       <DialogTitle id="pay-dialog-title" sx={{ display: 'flex', alignItems: 'center', gap: 1.15 }}>
-        <Box sx={{ width: 34, height: 34, borderRadius: '10px', display: 'grid', placeItems: 'center', backgroundColor: '#E6F6F4', color: '#0B7C72', flexShrink: 0 }}>
+        <Box sx={{ width: 34, height: 34, borderRadius: '6px', display: 'grid', placeItems: 'center', backgroundColor: '#E6F6F4', color: '#0B7C72', flexShrink: 0 }}>
           <CreditCard size={17} />
         </Box>
         Record payment
       </DialogTitle>
       <DialogContent>
-        <Box sx={{ p: 2, borderRadius: '11px', backgroundColor: '#16324F', color: '#FFFFFF', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: 2.25 }}>
+        <Box sx={{ p: 2, borderRadius: '6px', backgroundColor: '#16324F', color: '#FFFFFF', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: 2.25 }}>
           <Box>
             <Typography variant="caption" sx={{ color: 'rgba(226,232,240,0.68)', display: 'block' }}>
               {invoice.invoiceNumber} · {invoice.patientName}
@@ -312,13 +312,6 @@ export default function BillingPage() {
   const collectedCents = moneyToCents(summary?.totalCollected ?? '0.00');
   const collectedPercent = billedCents > 0n ? Number((collectedCents * 100n) / billedCents) : 0;
 
-  const summaryCards = [
-    { label: 'Total billed', value: summary?.totalBilled ?? '0.00', caption: `${summary?.totalInvoices ?? 0} invoice${(summary?.totalInvoices ?? 0) === 1 ? '' : 's'} issued`, icon: ReceiptText, bg: '#EEF3F8', color: '#16324F' },
-    { label: 'Collected', value: summary?.totalCollected ?? '0.00', caption: 'Payments received (all time)', icon: TrendingUp, bg: '#E6F6F4', color: '#0B7C72' },
-    { label: 'Outstanding balance', value: summary?.totalOutstanding ?? '0.00', caption: `${summary?.unpaidCount ?? 0} unpaid invoice${(summary?.unpaidCount ?? 0) === 1 ? '' : 's'}`, icon: Wallet, bg: '#FFF7E6', color: '#B45309' },
-    { label: 'Overdue invoices', value: String(summary?.overdueCount ?? 0), caption: 'Unpaid and past due date', icon: AlertTriangle, bg: '#FEF2F2', color: '#B91C1C', isCount: true },
-  ];
-
   const payments = paymentsQuery.data?.data ?? [];
   const paymentsMeta = paymentsQuery.data?.meta;
 
@@ -327,7 +320,7 @@ export default function BillingPage() {
       <PageHeader
         eyebrow="Revenue cycle"
         title="Billing & invoices"
-        subtitle="Issue itemised invoices, generate cabin and operation charges from discharged stays, record payments and monitor outstanding balances."
+        subtitle="Itemised invoices, automatic stay charges, payment history and outstanding balances."
         actions={
           <Button variant="contained" startIcon={<Plus size={16} />} onClick={openCreate}>
             Create invoice
@@ -335,57 +328,55 @@ export default function BillingPage() {
         }
       />
 
-      {/* Financial summary */}
-      <Card sx={{ p: { xs: 2.25, md: 2.5 }, mb: 2.25 }}>
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(4, minmax(0, 1fr))' }, gap: 2 }}>
-          {summaryCards.map(({ label, value, caption, icon: Icon, bg, color, isCount }) => (
-            <Box key={label} sx={{ display: 'flex', alignItems: 'flex-start', gap: 1.35, minWidth: 0 }}>
-              <Box sx={{ width: 36, height: 36, borderRadius: '10px', display: 'grid', placeItems: 'center', backgroundColor: bg, color, flexShrink: 0 }}>
-                <Icon size={17} />
-              </Box>
-              <Box sx={{ minWidth: 0 }}>
-                <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 600, fontSize: '0.73rem', display: 'block' }}>
+      {/* Financial ledger */}
+      <Card sx={{ mb: 1.75, overflow: 'hidden' }}>
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(4, minmax(0, 1fr))' } }}>
+          {[
+            { label: 'Total billed', value: formatMoney(summary?.totalBilled ?? '0.00'), caption: `${summary?.totalInvoices ?? 0} invoice${(summary?.totalInvoices ?? 0) === 1 ? '' : 's'} issued`, icon: ReceiptText, color: '#64748B', valueColor: '#162337' },
+            { label: 'Collected', value: formatMoney(summary?.totalCollected ?? '0.00'), caption: 'Payments received, all time', icon: TrendingUp, color: '#0D9488', valueColor: '#0B6E64' },
+            { label: 'Outstanding balance', value: formatMoney(summary?.totalOutstanding ?? '0.00'), caption: `${summary?.unpaidCount ?? 0} unpaid invoice${(summary?.unpaidCount ?? 0) === 1 ? '' : 's'}`, icon: Wallet, color: '#B45309', valueColor: '#9A4A06' },
+            { label: 'Overdue invoices', value: String(summary?.overdueCount ?? 0), caption: 'Unpaid and past due date', icon: AlertTriangle, color: '#C81E1E', valueColor: '#A81919' },
+          ].map(({ label, value, caption, icon: Icon, color, valueColor }) => (
+            <Box key={label} sx={{ px: { xs: 1.65, md: 1.95 }, py: 1.5, minWidth: 0, boxShadow: '1px 0 0 0 #DEE6EF, 0 1px 0 0 #DEE6EF' }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.6, mb: 0.55, color: '#5E6E82' }}>
+                <Icon size={13} style={{ color }} />
+                <Typography component="span" sx={{ fontFamily: '"Manrope Variable", Manrope, sans-serif', fontSize: '0.6094rem', fontWeight: 700, letterSpacing: '0.095em', textTransform: 'uppercase', lineHeight: 1.4 }}>
                   {label}
                 </Typography>
-                <Typography className="mono" sx={{ fontFamily: '"Manrope Variable", Manrope, sans-serif', fontWeight: 800, fontSize: { xs: '1.2rem', md: '1.35rem' }, lineHeight: 1.25, letterSpacing: '-0.02em', mt: 0.3, whiteSpace: 'nowrap' }}>
-                  {isCount ? value : formatMoney(value)}
-                </Typography>
-                <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', mt: 0.25, fontSize: '0.69rem' }}>
-                  {caption}
-                </Typography>
               </Box>
+              <Typography className="mono" sx={{ fontFamily: '"Manrope Variable", Manrope, sans-serif', fontWeight: 800, fontSize: { xs: '1.05rem', md: '1.3rem' }, lineHeight: 1.15, letterSpacing: '-0.025em', color: valueColor, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {value}
+              </Typography>
+              <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', mt: 0.3, fontSize: '0.69rem' }}>
+                {caption}
+              </Typography>
             </Box>
           ))}
         </Box>
-        <Box sx={{ mt: 2.25, pt: 1.85, borderTop: '1px solid', borderColor: 'divider' }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: 0.8 }}>
-            <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 500 }}>
-              Collection progress — {collectedPercent}% of billed value collected
-            </Typography>
-            <Typography variant="caption" className="mono" sx={{ color: 'text.secondary', fontWeight: 600 }}>
-              {formatMoney(summary?.totalCollected ?? '0.00')} / {formatMoney(summary?.totalBilled ?? '0.00')}
-            </Typography>
-          </Box>
-          <LinearProgress variant="determinate" value={Math.min(100, collectedPercent)} sx={{ '& .MuiLinearProgress-bar': { backgroundColor: '#0D9488' } }} />
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: 1, md: 1.75 }, flexWrap: 'wrap', px: 1.95, py: 1.2, borderTop: '1px solid', borderColor: 'divider', backgroundColor: '#FCFDFE' }}>
+          <Typography className="medora-label" component="div" sx={{ fontSize: '0.59rem' }}>
+            Collection progress
+          </Typography>
+          <LinearProgress variant="determinate" value={Math.min(100, collectedPercent)} sx={{ flex: '1 1 160px', '& .MuiLinearProgress-bar': { backgroundColor: '#0D9488' } }} />
+          <Typography variant="caption" className="mono" sx={{ color: 'text.secondary', fontWeight: 600, fontSize: '0.7rem', whiteSpace: 'nowrap' }}>
+            {collectedPercent}% · {formatMoney(summary?.totalCollected ?? '0.00')} of {formatMoney(summary?.totalBilled ?? '0.00')}
+          </Typography>
         </Box>
       </Card>
 
       <Card sx={{ overflow: 'hidden' }}>
-        <Box sx={{ borderBottom: '1px solid', borderColor: 'divider', px: 1.5, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap' }}>
-          <Tabs value={tab} onChange={(_event, next: BillingTab) => setTab(next)} aria-label="Billing sections" sx={{ minHeight: 50 }}>
-            <Tab value="invoices" label="Invoices" sx={{ minHeight: 50 }} />
-            <Tab value="payments" label="Payment history" sx={{ minHeight: 50 }} />
+        <Box sx={{ borderBottom: '1px solid', borderColor: 'divider', px: 1.5, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap', backgroundColor: '#FCFDFE' }}>
+          <Tabs value={tab} onChange={(_event, next: BillingTab) => setTab(next)} aria-label="Billing sections" sx={{ minHeight: 46 }}>
+            <Tab value="invoices" label="Invoices" sx={{ minHeight: 46 }} />
+            <Tab value="payments" label="Payment history" sx={{ minHeight: 46 }} />
           </Tabs>
-          <Typography variant="caption" sx={{ color: 'text.secondary', pr: 1.5 }}>
-            All amounts in CNY (¥) · exact decimal arithmetic
-          </Typography>
         </Box>
 
         {tab === 'invoices' ? (
           <>
-            <Box sx={{ p: 1.75, borderBottom: '1px solid', borderColor: 'divider', display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
+            <Box sx={{ px: 1.75, py: 1.3, borderBottom: '1px solid', borderColor: 'divider', display: 'flex', alignItems: 'center', gap: 1.15, flexWrap: 'wrap', backgroundColor: '#FCFDFE' }}>
               <TextField
-                placeholder="Search invoice, patient or admission"
+                placeholder="Search invoice or patient"
                 value={searchInput}
                 onChange={(event) => {
                   setSearchInput(event.target.value);
@@ -591,9 +582,9 @@ export default function BillingPage() {
           </>
         ) : (
           <>
-            <Box sx={{ p: 1.75, borderBottom: '1px solid', borderColor: 'divider', display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
+            <Box sx={{ px: 1.75, py: 1.3, borderBottom: '1px solid', borderColor: 'divider', display: 'flex', alignItems: 'center', gap: 1.15, flexWrap: 'wrap', backgroundColor: '#FCFDFE' }}>
               <TextField
-                placeholder="Search invoice, patient or reference"
+                placeholder="Search invoice, patient or ref"
                 value={paymentSearchInput}
                 onChange={(event) => {
                   setPaymentSearchInput(event.target.value);

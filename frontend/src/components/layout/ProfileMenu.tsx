@@ -37,17 +37,17 @@ export function ProfileMenu() {
         sx={{
           display: 'flex',
           alignItems: 'center',
-          gap: 1,
-          height: 40,
-          pl: 0.6,
-          pr: { xs: 0.5, lg: 1 },
-          borderRadius: '10px',
+          gap: 0.85,
+          height: 38,
+          pl: 0.45,
+          pr: { xs: 0.4, lg: 0.85 },
+          borderRadius: '6px',
           border: '1px solid transparent',
           transition: 'background-color 150ms ease, border-color 150ms ease',
           '&:hover, &.Mui-focusVisible': { backgroundColor: '#F8FAFC', borderColor: 'divider' },
         }}
       >
-        <Avatar sx={{ width: 31, height: 31, fontSize: 11.5, backgroundColor: '#16324F', color: '#FFFFFF' }}>{initials(user.fullName)}</Avatar>
+        <Avatar sx={{ width: 29, height: 29, fontSize: 11, borderRadius: '5px', backgroundColor: '#16324F', color: '#FFFFFF' }}>{initials(user.fullName)}</Avatar>
         <Box sx={{ display: { xs: 'none', lg: 'block' }, textAlign: 'left', minWidth: 0 }}>
           <Typography sx={{ fontSize: '0.8rem', fontWeight: 600, lineHeight: 1.25, color: 'text.primary', whiteSpace: 'nowrap' }}>
             {user.fullName}
@@ -81,7 +81,7 @@ export function ProfileMenu() {
               alignItems: 'center',
               height: 21,
               px: 0.85,
-              borderRadius: '6px',
+              borderRadius: '4px',
               backgroundColor: user.role === 'admin' ? '#EEF2F7' : '#E6F6F4',
               color: user.role === 'admin' ? '#16324F' : '#0B7C72',
               fontSize: 11,

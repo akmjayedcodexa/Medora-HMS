@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Alert, Box, Button, Collapse, Divider, IconButton, InputAdornment, Link, TextField, Typography } from '@mui/material';
-import { FlaskConical, Lock, Mail, Eye, EyeOff, ArrowRight } from 'lucide-react';
+import { Eye, EyeOff, FlaskConical, Lock, Mail, ArrowRight } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -20,7 +20,7 @@ type FormValues = z.infer<typeof schema>;
 const showDemo = import.meta.env.DEV && import.meta.env.VITE_SHOW_DEMO_CREDENTIALS !== 'false';
 
 const demoAccounts = [
-  { label: 'System administrator', email: 'admin@medora.health', password: 'Admin@12345', detail: 'Full access + staff approvals & audit log' },
+  { label: 'System administrator', email: 'admin@medora.health', password: 'Admin@12345', detail: 'All modules, account approvals, audit log' },
   { label: 'Hospital staff', email: 'staff@medora.health', password: 'Staff@12345', detail: 'Clinical, scheduling and billing operations' },
 ];
 
@@ -47,11 +47,10 @@ export default function LoginPage() {
     setServerError(null);
     try {
       const user = await login(values.email.trim(), values.password);
-      toast.success(`Welcome back, ${user.fullName.split(' ')[0]}.`);
+      toast.success(`Signed in as ${user.fullName}.`);
       navigate(redirectTo, { replace: true });
     } catch (error) {
-      const parsed = parseApiError(error);
-      setServerError(parsed.message);
+      setServerError(parseApiError(error).message);
     }
   };
 
@@ -64,23 +63,34 @@ export default function LoginPage() {
 
   return (
     <Box>
-      <Typography variant="overline" sx={{ color: 'secondary.dark', display: 'block', mb: 0.75 }}>
-        Staff sign in
+      <Typography
+        component="div"
+        sx={{
+          color: '#0B7A70',
+          fontFamily: '"Manrope Variable", Manrope, sans-serif',
+          fontSize: '0.65625rem',
+          fontWeight: 700,
+          letterSpacing: '0.13em',
+          textTransform: 'uppercase',
+          mb: 0.8,
+        }}
+      >
+        Medora staff access
       </Typography>
-      <Typography variant="h2" component="h1" sx={{ fontSize: { xs: '1.75rem', sm: '2rem' }, mb: 1 }}>
-        Welcome back
+      <Typography variant="h2" component="h1" sx={{ fontSize: { xs: '1.65rem', sm: '1.875rem' }, mb: 0.75 }}>
+        Sign in
       </Typography>
-      <Typography variant="body1" sx={{ color: 'text.secondary', mb: 3.25 }}>
-        Sign in to coordinate appointments, inpatient care, surgical schedules and billing.
+      <Typography variant="body2" sx={{ color: 'text.secondary', mb: 2.75, lineHeight: 1.6 }}>
+        Use your hospital staff account to open the operations workspace.
       </Typography>
 
       {serverError && (
-        <Alert severity="error" sx={{ mb: 2.25 }} onClose={() => setServerError(null)}>
+        <Alert severity="error" sx={{ mb: 2 }} onClose={() => setServerError(null)}>
           {serverError}
         </Alert>
       )}
 
-      <Box component="form" noValidate onSubmit={handleSubmit(onSubmit)} sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+      <Box component="form" noValidate onSubmit={handleSubmit(onSubmit)} sx={{ display: 'flex', flexDirection: 'column', gap: 1.75 }}>
         <TextField
           label="Work email"
           type="email"
@@ -92,7 +102,7 @@ export default function LoginPage() {
           InputProps={{
             startAdornment: (
               <InputAdornment position="start">
-                <Mail size={16} style={{ color: '#64748B' }} />
+                <Mail size={15} style={{ color: '#64748B' }} />
               </InputAdornment>
             ),
           }}
@@ -108,7 +118,7 @@ export default function LoginPage() {
           InputProps={{
             startAdornment: (
               <InputAdornment position="start">
-                <Lock size={16} style={{ color: '#64748B' }} />
+                <Lock size={15} style={{ color: '#64748B' }} />
               </InputAdornment>
             ),
             endAdornment: (
@@ -128,20 +138,20 @@ export default function LoginPage() {
           {...register('password')}
         />
 
-        <Button type="submit" variant="contained" size="large" disabled={isSubmitting} endIcon={<ArrowRight size={16} />} sx={{ mt: 0.25, justifyContent: 'space-between', pl: 2.25, pr: 1.75 }}>
-          {isSubmitting ? 'Signing in…' : 'Sign in to Medora'}
+        <Button type="submit" variant="contained" size="large" disabled={isSubmitting} endIcon={<ArrowRight size={15} />} sx={{ mt: 0.25, justifyContent: 'space-between', pl: 2, pr: 1.6 }}>
+          {isSubmitting ? 'Signing in…' : 'Sign in'}
         </Button>
       </Box>
 
-      <Typography variant="body2" sx={{ color: 'text.secondary', mt: 2.5, textAlign: 'center' }}>
-        New to the hospital team?{' '}
+      <Typography variant="body2" sx={{ color: 'text.secondary', mt: 2.25, textAlign: 'center', fontSize: '0.8125rem' }}>
+        Need staff access?{' '}
         <Link component={RouterLink} to="/register" sx={{ color: 'info.main', fontWeight: 600, textDecoration: 'none', '&:hover': { textDecoration: 'underline' } }}>
-          Request a staff account
+          Request an account
         </Link>
       </Typography>
 
       {showDemo && (
-        <Box sx={{ mt: 3.5, pt: 2.25, borderTop: '1px solid', borderColor: 'divider' }}>
+        <Box sx={{ mt: 3, pt: 2, borderTop: '1px solid', borderColor: 'divider' }}>
           <Box
             component="button"
             type="button"
@@ -150,46 +160,47 @@ export default function LoginPage() {
             sx={{
               display: 'flex',
               alignItems: 'center',
-              gap: 0.9,
+              gap: 0.75,
+              width: '100%',
               border: 0,
               p: 0,
               background: 'transparent',
               cursor: 'pointer',
               color: 'text.secondary',
-              fontSize: 12.5,
+              fontSize: 12,
               fontWeight: 600,
               '&:hover': { color: 'text.primary' },
             }}
           >
-            <FlaskConical size={14} />
-            Development demo accounts
+            <FlaskConical size={13.5} />
+            Demo accounts (development only)
             <Box component="span" sx={{ ml: 'auto', fontSize: 11.5, fontWeight: 500, color: 'text.disabled' }}>
               {demoOpen ? 'Hide' : 'Show'}
             </Box>
           </Box>
           <Collapse in={demoOpen}>
-            <Box sx={{ mt: 1.25, border: '1px solid', borderColor: 'divider', borderRadius: '10px', backgroundColor: '#F8FAFC', overflow: 'hidden' }}>
+            <Box sx={{ mt: 1.1, border: '1px solid', borderColor: 'divider', borderRadius: '6px', backgroundColor: '#F7F9FC', overflow: 'hidden' }}>
               {demoAccounts.map((account, index) => (
                 <Box key={account.email}>
                   {index > 0 && <Divider />}
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, px: 1.5, py: 1.15 }}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.15, px: 1.35, py: 1 }}>
                     <Box sx={{ minWidth: 0, flex: 1 }}>
-                      <Typography variant="caption" sx={{ fontWeight: 700, color: 'text.primary', display: 'block', fontSize: 12 }}>
+                      <Typography variant="caption" sx={{ fontWeight: 700, color: 'text.primary', display: 'block', fontSize: 11.5 }}>
                         {account.label}
                       </Typography>
-                      <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', fontSize: 11.5 }}>
+                      <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', fontSize: 11 }}>
                         {account.email} · {account.password}
                       </Typography>
                     </Box>
-                    <Button size="small" variant="outlined" onClick={() => useDemo(account.email, account.password)} sx={{ minHeight: 28, fontSize: 11.5, px: 1.1 }}>
+                    <Button size="small" variant="outlined" onClick={() => useDemo(account.email, account.password)} sx={{ minHeight: 26, fontSize: 11, px: 1 }}>
                       Use
                     </Button>
                   </Box>
                 </Box>
               ))}
             </Box>
-            <Typography variant="caption" sx={{ display: 'block', mt: 1, color: 'text.disabled', fontSize: 11.5 }}>
-              Seeded for local evaluation only. Demo accounts are never created in production.
+            <Typography variant="caption" sx={{ display: 'block', mt: 0.85, color: 'text.disabled', fontSize: 11 }}>
+              Seeded for local evaluation. Never load demo accounts in production.
             </Typography>
           </Collapse>
         </Box>

@@ -182,178 +182,169 @@ export default function DepartmentsPage() {
       <PageHeader
         eyebrow="Administration"
         title="Departments"
-        subtitle="Keep clinical departments, locations and contact details current. Departments with doctors or appointment history are protected from deletion."
+        subtitle="Clinical departments, locations and doctor assignments. Departments referenced by doctors or appointment history are protected from deletion."
         actions={
-          <Button variant="contained" startIcon={<Plus size={16} />} onClick={() => { setEditing(null); setDialogOpen(true); }}>
+          <Button variant="contained" startIcon={<Plus size={15} />} onClick={() => { setEditing(null); setDialogOpen(true); }}>
             Add department
           </Button>
         }
       />
 
-      <Card sx={{ p: 1.75, mb: 2.25, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap' }}>
-        <TextField
-          placeholder="Search departments by name, code or description"
-          value={searchInput}
-          onChange={(event) => setSearchInput(event.target.value)}
-          sx={{ width: { xs: '100%', sm: 380 } }}
-          InputProps={{
-            startAdornment: (
-              <InputAdornment position="start">
-                <Search size={15} style={{ color: '#64748B' }} />
-              </InputAdornment>
-            ),
-            endAdornment: searchInput ? (
-              <InputAdornment position="end">
-                <IconButton size="small" aria-label="Clear search" onClick={() => setSearchInput('')}>
-                  <X size={14} />
-                </IconButton>
-              </InputAdornment>
-            ) : undefined,
-          }}
-        />
-        <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 500 }}>
-          {query.data ? `${departments.length} department${departments.length === 1 ? '' : 's'}${search ? ' matching your search' : ''}` : 'Loading departments…'}
-        </Typography>
-      </Card>
-
-      {query.isError ? (
-        <Card>
-          <ErrorState title="Departments could not be loaded" message={getErrorMessage(query.error)} onRetry={() => query.refetch()} />
-        </Card>
-      ) : query.isLoading ? (
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(2, minmax(0, 1fr))' }, gap: 2.25 }}>
-          {Array.from({ length: 6 }).map((_, index) => (
-            <Skeleton key={index} variant="rounded" height={214} />
-          ))}
+      <Card sx={{ overflow: 'hidden' }}>
+        <Box sx={{ px: 1.75, py: 1.3, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.25, flexWrap: 'wrap', borderBottom: '1px solid', borderColor: 'divider', backgroundColor: '#FCFDFE' }}>
+          <TextField
+            placeholder="Search name, code or description"
+            value={searchInput}
+            onChange={(event) => setSearchInput(event.target.value)}
+            sx={{ width: { xs: '100%', sm: 340 } }}
+            InputProps={{
+              startAdornment: (
+                <InputAdornment position="start">
+                  <Search size={15} style={{ color: '#64748B' }} />
+                </InputAdornment>
+              ),
+              endAdornment: searchInput ? (
+                <InputAdornment position="end">
+                  <IconButton size="small" aria-label="Clear search" onClick={() => setSearchInput('')}>
+                    <X size={14} />
+                  </IconButton>
+                </InputAdornment>
+              ) : undefined,
+            }}
+          />
+          <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 500, fontSize: '0.72rem' }}>
+            {query.data ? `${departments.length} department${departments.length === 1 ? '' : 's'}${search ? ' matching search' : ''}` : 'Loading departments…'}
+          </Typography>
         </Box>
-      ) : departments.length === 0 ? (
-        <Card>
+
+        {query.isError ? (
+          <ErrorState title="Departments could not be loaded" message={getErrorMessage(query.error)} onRetry={() => query.refetch()} />
+        ) : query.isLoading ? (
+          <Box>
+            {Array.from({ length: 6 }).map((_, index) => (
+              <Box key={index} sx={{ display: 'flex', alignItems: 'center', gap: 1.5, px: 2.25, py: 1.65, borderTop: index === 0 ? 'none' : '1px solid #EDF1F5' }}>
+                <Skeleton variant="rounded" width={44} height={44} />
+                <Box sx={{ flex: 1 }}>
+                  <Skeleton variant="text" width="32%" height={22} />
+                  <Skeleton variant="text" width="68%" height={17} />
+                </Box>
+                <Skeleton variant="rounded" width={70} height={24} />
+              </Box>
+            ))}
+          </Box>
+        ) : departments.length === 0 ? (
           <EmptyState
             icon={Building2}
-            title={search ? 'No departments match your search' : 'No departments yet'}
-            description={search ? 'Try a different name, code or keyword.' : 'Create your first clinical department so doctors can be assigned to it.'}
+            title={search ? 'No departments match your search' : 'No departments registered'}
+            description={search ? 'Try a different name, code or keyword.' : 'Create the first clinical department so doctors can be assigned to it.'}
             action={
               search ? (
-                <Button variant="outlined" onClick={() => setSearchInput('')}>
-                  Clear search
-                </Button>
+                <Button variant="outlined" onClick={() => setSearchInput('')}>Clear search</Button>
               ) : (
-                <Button variant="contained" startIcon={<Plus size={15} />} onClick={() => { setEditing(null); setDialogOpen(true); }}>
-                  Add department
-                </Button>
+                <Button variant="contained" startIcon={<Plus size={15} />} onClick={() => { setEditing(null); setDialogOpen(true); }}>Add department</Button>
               )
             }
           />
-        </Card>
-      ) : (
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(2, minmax(0, 1fr))' }, gap: 2.25 }}>
-          {departments.map((department) => (
-            <Card
-              key={department.id}
-              sx={{
-                p: 2.5,
-                display: 'flex',
-                flexDirection: 'column',
-                transition: 'border-color 170ms ease, box-shadow 170ms ease',
-                '&:hover': { borderColor: '#CBD5E1', boxShadow: '0 8px 22px rgba(16, 24, 40, 0.06)' },
-              }}
-            >
-              <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 2 }}>
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.4, minWidth: 0 }}>
-                  <Box
-                    sx={{
-                      width: 42,
-                      height: 42,
-                      borderRadius: '11px',
-                      display: 'grid',
-                      placeItems: 'center',
-                      backgroundColor: '#EEF3F8',
-                      color: '#16324F',
-                      flexShrink: 0,
-                    }}
-                  >
-                    <Building2 size={19} />
-                  </Box>
-                  <Box sx={{ minWidth: 0 }}>
-                    <Typography variant="h6" component="h2" sx={{ fontSize: '1rem', lineHeight: 1.3 }}>
-                      {department.name}
-                    </Typography>
-                    <Typography variant="caption" className="mono" sx={{ color: 'secondary.dark', fontWeight: 700, letterSpacing: '0.06em', fontSize: '0.71rem' }}>
-                      {department.code}
-                    </Typography>
-                  </Box>
-                </Box>
+        ) : (
+          <Box>
+            {departments.map((department, index) => (
+              <Box
+                component="li"
+                key={department.id}
+                sx={{
+                  listStyle: 'none',
+                  display: 'grid',
+                  gridTemplateColumns: { xs: '44px minmax(0, 1fr) auto', md: '48px minmax(0, 1.45fr) minmax(0, 1fr) 96px auto' },
+                  alignItems: 'center',
+                  columnGap: { xs: 1.35, md: 1.75 },
+                  rowGap: { xs: 0.45, md: 0 },
+                  px: { xs: 1.75, md: 2.25 },
+                  py: { xs: 1.4, md: 1.45 },
+                  borderTop: index === 0 ? 'none' : '1px solid #EDF1F5',
+                  transition: 'background-color 130ms ease',
+                  '&:hover': { backgroundColor: '#FAFCFE' },
+                }}
+              >
                 <Box
                   sx={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 0.6,
-                    height: 27,
-                    px: 1,
-                    borderRadius: '7px',
-                    backgroundColor: '#F8FAFC',
-                    border: '1px solid',
-                    borderColor: 'divider',
-                    color: 'text.secondary',
-                    fontSize: 12,
-                    fontWeight: 600,
-                    whiteSpace: 'nowrap',
-                    flexShrink: 0,
+                    gridColumn: { xs: '1', md: 'auto' },
+                    gridRow: { xs: '1 / span 2', md: 'auto' },
+                    alignSelf: 'center',
+                    width: { xs: 42, md: 46 },
+                    height: 42,
+                    borderRadius: '6px',
+                    border: '1px solid #DEE6EF',
+                    backgroundColor: '#F5F8FB',
+                    display: 'grid',
+                    placeItems: 'center',
+                    textAlign: 'center',
+                    px: 0.4,
+                    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+                    fontSize: '0.625rem',
+                    fontWeight: 700,
+                    color: '#16324F',
+                    letterSpacing: '0.025em',
+                    lineHeight: 1.2,
+                    wordBreak: 'break-word',
                   }}
                 >
-                  <Stethoscope size={13} />
-                  {department.doctorCount} doctor{department.doctorCount === 1 ? '' : 's'}
+                  {department.code}
                 </Box>
-              </Box>
 
-              <Typography variant="body2" sx={{ color: 'text.secondary', mt: 1.9, minHeight: 44, lineHeight: 1.65 }} className="line-clamp-2">
-                {department.description || 'No description has been added for this department yet.'}
-              </Typography>
-
-              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: '8px 20px', mt: 1.75, color: 'text.secondary' }}>
-                <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.7, fontSize: '0.78rem' }}>
-                  <MapPin size={14} />
-                  {department.location || 'Location not set'}
+                <Box sx={{ gridColumn: { xs: '2', md: 'auto' }, minWidth: 0 }}>
+                  <Typography component="h2" sx={{ fontFamily: '"Manrope Variable", Manrope, sans-serif', fontWeight: 700, fontSize: '0.875rem', color: 'text.primary', lineHeight: 1.35 }}>
+                    {department.name}
+                  </Typography>
+                  <Typography variant="caption" sx={{ color: 'text.secondary', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', mt: 0.25, lineHeight: 1.5, fontSize: '0.75rem' }}>
+                    {department.description || 'No description recorded.'}
+                  </Typography>
                 </Box>
-                <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.7, fontSize: '0.78rem' }}>
-                  <Phone size={14} />
-                  {department.phone || 'Phone not set'}
-                </Box>
-              </Box>
 
-              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, mt: 2.25, pt: 1.6, borderTop: '1px solid', borderColor: 'divider' }}>
-                <Typography variant="caption" sx={{ color: 'text.disabled', fontSize: '0.7rem' }}>
-                  Added {formatDate(department.createdAt, 'd MMM yyyy')}
-                </Typography>
-                <Box sx={{ display: 'flex', gap: 0.5 }}>
-                  <Button size="small" variant="text" startIcon={<Pencil size={13.5} />} onClick={() => { setEditing(department); setDialogOpen(true); }} sx={{ color: 'text.secondary', minHeight: 30 }}>
-                    Edit
-                  </Button>
+                <Box sx={{ gridColumn: { xs: '2 / 4', md: 'auto' }, gridRow: { xs: 2, md: 'auto' }, display: 'flex', flexDirection: { xs: 'row', md: 'column' }, flexWrap: 'wrap', alignItems: { xs: 'center', md: 'flex-start' }, gap: { xs: '3px 14px', md: '2px' }, color: 'text.secondary', minWidth: 0 }}>
+                  <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.6, fontSize: '0.75rem', minWidth: 0 }}>
+                    <MapPin size={13} style={{ flexShrink: 0 }} />
+                    <Box component="span" className="truncate">{department.location || 'Location not set'}</Box>
+                  </Box>
+                  <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.6, fontSize: '0.75rem' }}>
+                    <Phone size={13} style={{ flexShrink: 0 }} />
+                    <Box component="span">{department.phone || 'Phone not set'}</Box>
+                  </Box>
+                </Box>
+
+                <Box sx={{ gridColumn: { xs: '2', md: 'auto' }, gridRow: { xs: 3, md: 'auto' }, display: 'inline-flex', alignItems: 'baseline', gap: 0.5, whiteSpace: 'nowrap' }}>
+                  <Typography className="mono" sx={{ fontFamily: '"Manrope Variable", Manrope, sans-serif', fontWeight: 800, fontSize: '0.9375rem', color: department.doctorCount > 0 ? 'text.primary' : 'text.disabled', lineHeight: 1 }}>
+                    {department.doctorCount}
+                  </Typography>
+                  <Typography variant="caption" sx={{ color: 'text.secondary', fontSize: '0.7rem' }}>
+                    doctor{department.doctorCount === 1 ? '' : 's'}
+                  </Typography>
+                </Box>
+
+                <Box sx={{ gridColumn: { xs: '3', md: 'auto' }, gridRow: { xs: 3, md: 'auto' }, justifySelf: 'end', display: 'inline-flex', alignItems: 'center', gap: 0.15 }}>
+                  <Tooltip title="Edit department" arrow>
+                    <IconButton size="small" aria-label={`Edit ${department.name}`} onClick={() => { setEditing(department); setDialogOpen(true); }}>
+                      <Pencil size={15} />
+                    </IconButton>
+                  </Tooltip>
                   <Tooltip title={department.doctorCount > 0 ? 'Reassign doctors before deleting' : 'Delete department'} arrow>
                     <span>
-                      <Button
-                        size="small"
-                        variant="text"
-                        startIcon={<Trash2 size={13.5} />}
-                        onClick={() => setDeleteTarget(department)}
-                        sx={{ color: 'error.main', minHeight: 30, '&:hover': { backgroundColor: '#FEF2F2' } }}
-                      >
-                        Delete
-                      </Button>
+                      <IconButton size="small" aria-label={`Delete ${department.name}`} onClick={() => setDeleteTarget(department)} sx={{ color: 'error.main' }}>
+                        <Trash2 size={15} />
+                      </IconButton>
                     </span>
                   </Tooltip>
                 </Box>
               </Box>
-            </Card>
-          ))}
-        </Box>
-      )}
+            ))}
+          </Box>
+        )}
+      </Card>
 
       <DepartmentFormDialog open={dialogOpen} department={editing} onClose={() => setDialogOpen(false)} />
       <ConfirmDialog
         open={Boolean(deleteTarget)}
         title={`Delete ${deleteTarget?.name ?? 'department'}?`}
-        description="This permanently removes the department. It is only allowed when no doctors or appointments reference the department; otherwise the request will be refused to protect clinical records."
+        description="This permanently removes the department. It is only allowed when no doctors or appointments reference the department; otherwise the request is refused to protect clinical records."
         confirmLabel="Delete department"
         destructive
         loading={deleteMutation.isPending}

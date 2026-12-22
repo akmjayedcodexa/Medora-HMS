@@ -31,6 +31,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { PageHeader } from '../../components/common/PageHeader';
 import { Panel } from '../../components/common/Panel';
 import { StatusChip } from '../../components/common/StatusChip';
+import { MetricStrip } from '../../components/common/MetricStrip';
 import { DetailItem } from '../../components/common/DetailItem';
 import { EmptyState, ErrorState } from '../../components/common/States';
 import { DoctorFormDrawer } from '../../features/doctors/DoctorFormDrawer';
@@ -120,13 +121,13 @@ export default function DoctorProfilePage() {
 
   const doctor = query.data;
   const tone = TONE_COLORS[statusTone(doctor.availabilityStatus)];
-  const stats = [
+  const metricItems = [
     { label: 'Total appointments', value: doctor.stats.totalAppointments, icon: CalendarDays },
-    { label: 'Completed visits', value: doctor.stats.completedAppointments, icon: CheckCircle2 },
-    { label: 'Upcoming visits', value: doctor.stats.upcomingAppointments, icon: CalendarCheck2 },
+    { label: 'Completed visits', value: doctor.stats.completedAppointments, icon: CheckCircle2, tone: 'teal' as const },
+    { label: 'Upcoming visits', value: doctor.stats.upcomingAppointments, icon: CalendarCheck2, tone: 'blue' as const },
     { label: 'Total operations', value: doctor.stats.totalOperations, icon: Activity },
-    { label: 'Scheduled operations', value: doctor.stats.scheduledOperations, icon: Clock3 },
-    { label: 'Active admissions', value: doctor.stats.activeAdmissions, icon: ClipboardPlus },
+    { label: 'Scheduled operations', value: doctor.stats.scheduledOperations, icon: Clock3, tone: 'amber' as const },
+    { label: 'Active admissions', value: doctor.stats.activeAdmissions, icon: ClipboardPlus, tone: 'slate' as const },
   ];
 
   return (
@@ -152,17 +153,18 @@ export default function DoctorProfilePage() {
         </Alert>
       )}
 
-      <Card sx={{ p: { xs: 2.5, md: 3 }, mb: 2.25 }}>
+      <Card sx={{ p: { xs: 2, md: 2.35 }, mb: 1.75 }}>
         <Box sx={{ display: 'flex', alignItems: { xs: 'flex-start', md: 'center' }, justifyContent: 'space-between', gap: 2.5, flexWrap: 'wrap' }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, minWidth: 0 }}>
             <Avatar
               sx={{
-                width: 66,
-                height: 66,
-                fontSize: 21,
+                width: 56,
+                height: 56,
+                fontSize: 18,
+                borderRadius: '8px',
                 backgroundColor: '#16324F',
                 color: '#FFFFFF',
-                border: '3px solid #EEF3F8',
+                border: '2px solid #DEE6EF',
                 flexShrink: 0,
               }}
             >
@@ -170,7 +172,7 @@ export default function DoctorProfilePage() {
             </Avatar>
             <Box sx={{ minWidth: 0 }}>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-                <Typography variant="h5" component="h2" sx={{ fontSize: '1.25rem' }}>
+                <Typography variant="h5" component="h2" sx={{ fontSize: '1.15rem' }}>
                   {doctorName(doctor.fullName)}
                 </Typography>
                 {doctor.isArchived ? <StatusChip status="archived" /> : <StatusChip status={doctor.availabilityStatus} />}
@@ -216,7 +218,7 @@ export default function DoctorProfilePage() {
                   fontWeight: 600,
                   color: tone.color,
                   backgroundColor: tone.bg,
-                  borderRadius: '9px',
+                  borderRadius: '5px',
                   border: `1px solid ${tone.border}`,
                   '& .MuiSelect-select': { py: '6px', pl: '11px', pr: '30px !important' },
                   '& .MuiSelect-icon': { color: tone.dot },
@@ -239,21 +241,7 @@ export default function DoctorProfilePage() {
         </Box>
       </Card>
 
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', md: 'repeat(3, 1fr)', lg: 'repeat(6, 1fr)' }, gap: 1.75, mb: 2.25 }}>
-        {stats.map(({ label, value, icon: Icon }) => (
-          <Card key={label} sx={{ px: 2, py: 1.65 }}>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, color: 'text.secondary', mb: 0.9 }}>
-              <Icon size={14} />
-              <Typography variant="caption" sx={{ fontWeight: 600, fontSize: '0.72rem' }}>
-                {label}
-              </Typography>
-            </Box>
-            <Typography className="mono" sx={{ fontFamily: '"Manrope Variable", Manrope, sans-serif', fontWeight: 800, fontSize: '1.5rem', lineHeight: 1.1, letterSpacing: '-0.02em' }}>
-              {value}
-            </Typography>
-          </Card>
-        ))}
-      </Box>
+      <MetricStrip items={metricItems} columns={{ xs: 2, sm: 3, md: 6, lg: 6 }} compact sx={{ mb: 1.75 }} />
 
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'repeat(12, minmax(0, 1fr))' }, gap: 2.25 }}>
         <Panel title="Credentials & contact" icon={<Stethoscope size={16} />} sx={{ gridColumn: { lg: 'span 5' }, alignSelf: 'start' }}>

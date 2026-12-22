@@ -31,6 +31,7 @@ import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { PageHeader } from '../../components/common/PageHeader';
 import { StatusChip } from '../../components/common/StatusChip';
+import { MetricStrip } from '../../components/common/MetricStrip';
 import { SideDrawer } from '../../components/common/SideDrawer';
 import { DetailItem } from '../../components/common/DetailItem';
 import { EmptyState, ErrorState, TableSkeletonRows } from '../../components/common/States';
@@ -77,13 +78,13 @@ function DischargeDialog({
   return (
     <Dialog open={Boolean(admission)} onClose={loading ? undefined : onClose} maxWidth="sm" fullWidth PaperProps={{ className: 'modal-paper' }} aria-labelledby="discharge-dialog-title">
       <DialogTitle id="discharge-dialog-title" sx={{ display: 'flex', alignItems: 'center', gap: 1.15 }}>
-        <Box sx={{ width: 34, height: 34, borderRadius: '10px', display: 'grid', placeItems: 'center', backgroundColor: '#E6F6F4', color: '#0B7C72', flexShrink: 0 }}>
+        <Box sx={{ width: 34, height: 34, borderRadius: '6px', display: 'grid', placeItems: 'center', backgroundColor: '#E6F6F4', color: '#0B7C72', flexShrink: 0 }}>
           <LogOut size={17} />
         </Box>
         Discharge {admission.patientName}
       </DialogTitle>
       <DialogContent>
-        <Box sx={{ border: '1px solid', borderColor: 'divider', borderRadius: '11px', backgroundColor: '#F8FAFC', p: 2, mb: 2.25, display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 1.75 }}>
+        <Box sx={{ border: '1px solid', borderColor: 'divider', borderRadius: '6px', backgroundColor: '#F8FAFC', p: 2, mb: 2.25, display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 1.75 }}>
           <DetailItem label="Admission">{admission.admissionCode}</DetailItem>
           <DetailItem label="Cabin">{admission.cabinNumber} · {cabinTypeLabel(admission.cabinType)}</DetailItem>
           <DetailItem label="Admitted">{formatDateTime(admission.admittedAt)}</DetailItem>
@@ -152,7 +153,7 @@ function AdmissionDetailDrawer({ admission, onClose, onDischarge }: { admission:
       </Box>
 
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2.2 }}>
-        <Box sx={{ gridColumn: { sm: 'span 2' }, p: 1.85, border: '1px solid', borderColor: 'divider', borderRadius: '11px', backgroundColor: '#FBFCFE' }}>
+        <Box sx={{ gridColumn: { sm: 'span 2' }, p: 1.85, border: '1px solid', borderColor: 'divider', borderRadius: '6px', backgroundColor: '#FBFCFE' }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.1, mb: 1.1 }}>
             <Avatar sx={{ width: 34, height: 34, fontSize: 11.5, backgroundColor: '#EEF3F8', color: '#16324F' }}>{initials(admission.patientName)}</Avatar>
             <Box>
@@ -288,7 +289,7 @@ export default function AdmissionsPage() {
       <PageHeader
         eyebrow="Inpatient stays"
         title="Admissions"
-        subtitle="Admit patients into available cabins and discharge them safely. Each workflow runs in a database transaction with row locks to prevent double allocation."
+        subtitle="Manage inpatient stays from admission to discharge. Cabin occupancy and patient status update together inside one transaction."
         actions={
           <Button variant="contained" startIcon={<ClipboardPlus size={16} />} onClick={openAdmit}>
             Admit patient
@@ -296,37 +297,19 @@ export default function AdmissionsPage() {
         }
       />
 
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)' }, gap: 1.75, mb: 2.25 }}>
-        <Card sx={{ display: 'flex', alignItems: 'center', gap: 1.5, px: 2.25, py: 1.75 }}>
-          <Box sx={{ width: 38, height: 38, borderRadius: '10px', display: 'grid', placeItems: 'center', backgroundColor: '#EFF6FF', color: '#1D4ED8' }}>
-            <BedDouble size={18} />
-          </Box>
-          <Box>
-            <Typography className="mono" sx={{ fontFamily: '"Manrope Variable", Manrope, sans-serif', fontWeight: 800, fontSize: '1.4rem', lineHeight: 1.15 }}>
-              {summary.admitted}
-            </Typography>
-            <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-              Patients currently admitted
-            </Typography>
-          </Box>
-        </Card>
-        <Card sx={{ display: 'flex', alignItems: 'center', gap: 1.5, px: 2.25, py: 1.75 }}>
-          <Box sx={{ width: 38, height: 38, borderRadius: '10px', display: 'grid', placeItems: 'center', backgroundColor: '#E6F6F4', color: '#0B7C72' }}>
-            <LogOut size={18} />
-          </Box>
-          <Box>
-            <Typography className="mono" sx={{ fontFamily: '"Manrope Variable", Manrope, sans-serif', fontWeight: 800, fontSize: '1.4rem', lineHeight: 1.15 }}>
-              {summary.discharged}
-            </Typography>
-            <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-              Completed discharges on record
-            </Typography>
-          </Box>
-        </Card>
-      </Box>
+      <MetricStrip
+        compact
+        columns={{ xs: 1, sm: 3, md: 3, lg: 3 }}
+        sx={{ mb: 1.75 }}
+        items={[
+          { label: 'Currently admitted', value: summary.admitted, note: 'Active inpatient stays', icon: BedDouble, tone: 'blue' },
+          { label: 'Completed discharges', value: summary.discharged, note: 'Stays closed and cabins released', icon: LogOut, tone: 'teal' },
+          { label: 'Total stays on record', value: summary.admitted + summary.discharged, note: 'Admission history retained', icon: ClipboardPlus },
+        ]}
+      />
 
       <Card sx={{ overflow: 'hidden' }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap', px: 2, borderBottom: '1px solid', borderColor: 'divider' }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.25, flexWrap: 'wrap', px: 1.75, borderBottom: '1px solid', borderColor: 'divider', backgroundColor: '#FCFDFE' }}>
           <Tabs
             value={statusTab}
             onChange={(_event, next: number) => {
@@ -334,21 +317,21 @@ export default function AdmissionsPage() {
               setPage(0);
             }}
             aria-label="Filter admissions by status"
-            sx={{ minHeight: 50 }}
+            sx={{ minHeight: 46 }}
           >
-            <Tab label={`All stays (${summary.admitted + summary.discharged})`} sx={{ minHeight: 50 }} />
-            <Tab label={`Currently admitted (${summary.admitted})`} sx={{ minHeight: 50 }} />
-            <Tab label={`Discharged (${summary.discharged})`} sx={{ minHeight: 50 }} />
+            <Tab label={`All stays (${summary.admitted + summary.discharged})`} sx={{ minHeight: 46 }} />
+            <Tab label={`Currently admitted (${summary.admitted})`} sx={{ minHeight: 46 }} />
+            <Tab label={`Discharged (${summary.discharged})`} sx={{ minHeight: 46 }} />
           </Tabs>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, py: 1 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, py: 0.75 }}>
             <TextField
-              placeholder="Search patient, code, cabin or doctor"
+              placeholder="Search patient, code or cabin"
               value={searchInput}
               onChange={(event) => {
                 setSearchInput(event.target.value);
                 setPage(0);
               }}
-              sx={{ width: { xs: 240, sm: 300 } }}
+              sx={{ width: { xs: 225, sm: 270 } }}
               InputProps={{
                 startAdornment: (
                   <InputAdornment position="start">
@@ -388,7 +371,7 @@ export default function AdmissionsPage() {
         ) : (
           <>
             <TableContainer>
-              <Table sx={{ minWidth: 1080 }} aria-label="Admissions records">
+              <Table sx={{ minWidth: 1010, '& .MuiTableCell-root': { px: '10px' } }} aria-label="Admissions records">
                 <TableHead>
                   <TableRow>
                     <TableCell>Admission</TableCell>
@@ -405,10 +388,9 @@ export default function AdmissionsPage() {
                     <TableCell>Attending doctor</TableCell>
                     <TableCell sortDirection={sortBy === 'admittedAt' ? sortOrder : false}>
                       <TableSortLabel active={sortBy === 'admittedAt'} direction={sortBy === 'admittedAt' ? sortOrder : 'asc'} onClick={() => handleSort('admittedAt')}>
-                        Admitted
+                        Stay
                       </TableSortLabel>
                     </TableCell>
-                    <TableCell>Discharge</TableCell>
                     <TableCell>Invoice</TableCell>
                     <TableCell sortDirection={sortBy === 'status' ? sortOrder : false}>
                       <TableSortLabel active={sortBy === 'status'} direction={sortBy === 'status' ? sortOrder : 'asc'} onClick={() => handleSort('status')}>
@@ -420,10 +402,10 @@ export default function AdmissionsPage() {
                 </TableHead>
                 <TableBody>
                   {query.isLoading ? (
-                    <TableSkeletonRows rows={7} columns={9} />
+                    <TableSkeletonRows rows={7} columns={8} />
                   ) : rows.length === 0 ? (
                     <TableRow hover={false}>
-                      <TableCell colSpan={9} sx={{ p: 0, border: 0 }}>
+                      <TableCell colSpan={8} sx={{ p: 0, border: 0 }}>
                         <EmptyState
                           icon={ClipboardPlus}
                           title={hasFilters ? 'No admissions match these filters' : 'No admissions recorded yet'}
@@ -442,19 +424,19 @@ export default function AdmissionsPage() {
                     rows.map((admission) => (
                       <TableRow key={admission.id} hover>
                         <TableCell>
-                          <Typography variant="body2" className="mono" sx={{ fontWeight: 700 }}>{admission.admissionCode}</Typography>
-                          <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+                          <Typography variant="body2" className="mono" sx={{ fontWeight: 700, whiteSpace: 'nowrap', fontSize: '0.78125rem' }}>{admission.admissionCode}</Typography>
+                          <Typography variant="caption" title={admission.admissionReason} sx={{ color: 'text.secondary', display: 'block', maxWidth: 168, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', mt: 0.15, fontSize: '0.7rem' }}>
                             {admission.admissionReason}
                           </Typography>
                         </TableCell>
                         <TableCell>
                           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.1 }}>
-                            <Avatar sx={{ width: 32, height: 32, fontSize: 11, backgroundColor: '#EEF3F8', color: '#16324F' }}>{initials(admission.patientName)}</Avatar>
+                            <Avatar sx={{ width: 30, height: 30, fontSize: 10.5, borderRadius: '5px', backgroundColor: '#EEF3F8', color: '#16324F' }}>{initials(admission.patientName)}</Avatar>
                             <Box sx={{ minWidth: 0 }}>
-                              <Typography component={RouterLink} to={`/patients/${admission.patientId}`} variant="body2" sx={{ fontWeight: 600, lineHeight: 1.35, '&:hover': { color: 'info.main' } }} noWrap>
+                              <Typography component={RouterLink} to={`/patients/${admission.patientId}`} variant="body2" sx={{ display: 'block', fontWeight: 600, lineHeight: 1.35, '&:hover': { color: 'info.main' } }} noWrap>
                                 {admission.patientName}
                               </Typography>
-                              <Typography variant="caption" className="mono" sx={{ color: 'text.secondary' }}>{admission.patientCode}</Typography>
+                              <Typography variant="caption" className="mono" sx={{ color: 'text.secondary', display: 'block', whiteSpace: 'nowrap', fontSize: '0.69rem' }}>{admission.patientCode}</Typography>
                             </Box>
                           </Box>
                         </TableCell>
@@ -468,25 +450,14 @@ export default function AdmissionsPage() {
                         </TableCell>
                         <TableCell>
                           <Typography variant="body2" sx={{ whiteSpace: 'nowrap' }}>{formatDate(admission.admittedAt, 'd MMM yyyy')}</Typography>
-                          <Typography variant="caption" className="mono" sx={{ color: 'text.secondary' }}>{formatDateTime(admission.admittedAt, 'HH:mm')}</Typography>
-                        </TableCell>
-                        <TableCell>
                           {admission.status === 'discharged' ? (
-                            <>
-                              <Typography variant="body2" sx={{ whiteSpace: 'nowrap' }}>{formatDate(admission.dischargedAt, 'd MMM yyyy')}</Typography>
-                              <Typography variant="caption" className="mono" sx={{ color: 'text.secondary' }}>
-                                {formatDateTime(admission.dischargedAt, 'HH:mm')} · {billableStayDays(admission.admittedAt, admission.dischargedAt)} days
-                              </Typography>
-                            </>
+                            <Typography variant="caption" className="mono" sx={{ color: 'text.secondary', display: 'block', whiteSpace: 'nowrap', fontSize: '0.69rem' }}>
+                              Discharged {formatDate(admission.dischargedAt, 'd MMM')} · {billableStayDays(admission.admittedAt, admission.dischargedAt)} days
+                            </Typography>
                           ) : (
-                            <>
-                              <Typography variant="body2" sx={{ color: 'text.secondary', whiteSpace: 'nowrap' }}>
-                                Expected {admission.expectedDischargeDate ? formatDate(admission.expectedDischargeDate, 'd MMM') : 'not set'}
-                              </Typography>
-                              <Typography variant="caption" className="mono" sx={{ color: 'text.secondary' }}>
-                                {billableStayDays(admission.admittedAt, null)} day{billableStayDays(admission.admittedAt, null) === 1 ? '' : 's'} so far
-                              </Typography>
-                            </>
+                            <Typography variant="caption" className="mono" sx={{ color: 'text.secondary', display: 'block', whiteSpace: 'nowrap', fontSize: '0.69rem' }}>
+                              Exp. {admission.expectedDischargeDate ? formatDate(admission.expectedDischargeDate, 'd MMM') : 'not set'} · {billableStayDays(admission.admittedAt, null)} day{billableStayDays(admission.admittedAt, null) === 1 ? '' : 's'} so far
+                            </Typography>
                           )}
                         </TableCell>
                         <TableCell>
@@ -502,12 +473,12 @@ export default function AdmissionsPage() {
                         <TableCell align="right">
                           <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.25 }}>
                             <Tooltip title="View admission details" arrow>
-                              <IconButton size="small" aria-label={`View ${admission.admissionCode}`} onClick={() => setDetail(admission)}>
-                                <Eye size={16} />
+                              <IconButton size="small" aria-label={`View ${admission.admissionCode}`} onClick={() => setDetail(admission)} sx={{ p: 0.65 }}>
+                                <Eye size={15} />
                               </IconButton>
                             </Tooltip>
                             {admission.status === 'admitted' && (
-                              <Button size="small" variant="outlined" onClick={() => setDischargeTarget(admission)} sx={{ minHeight: 29, fontSize: '0.73rem', ml: 0.5 }}>
+                              <Button size="small" variant="outlined" onClick={() => setDischargeTarget(admission)} sx={{ minHeight: 28, fontSize: '0.72rem', ml: 0.35, px: 1.1 }}>
                                 Discharge
                               </Button>
                             )}

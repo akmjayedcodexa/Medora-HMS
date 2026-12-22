@@ -25,15 +25,15 @@ export function EmptyState({ icon: Icon, title, description, action, compact = f
     >
       <Box
         sx={{
-          width: 46,
-          height: 46,
-          borderRadius: '13px',
+          width: 42,
+          height: 42,
+          borderRadius: '8px',
           display: 'grid',
           placeItems: 'center',
-          backgroundColor: '#F1F5F9',
-          border: '1px solid #E2E8F0',
+          backgroundColor: '#F3F6FA',
+          border: '1px solid #DEE6EF',
           color: '#64748B',
-          mb: 1.5,
+          mb: 1.4,
         }}
       >
         <Icon size={21} strokeWidth={1.8} />

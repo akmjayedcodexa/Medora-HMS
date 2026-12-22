@@ -72,17 +72,18 @@ export default function AuditLogsPage() {
       <PageHeader
         eyebrow="Administration"
         title="Audit log"
-        subtitle="A read-only, timestamped record of significant actions — sign-ins, approvals, clinical changes, payments and archival — with the responsible user and client address."
+        subtitle="Read-only, timestamped record of significant system actions with the responsible user and client address."
         actions={
-          <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, px: 1.25, height: 32, borderRadius: '8px', border: '1px solid', borderColor: 'divider', backgroundColor: '#FFFFFF', color: 'text.secondary', fontSize: '0.75rem', fontWeight: 600 }}>
-            <Lock size={13} /> Read-only · administrator access
+          <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.65, px: 1.05, height: 29, borderRadius: '4px', border: '1px solid', borderColor: 'divider', backgroundColor: '#FFFFFF', color: 'text.secondary', fontSize: '0.7rem', fontWeight: 600 }}>
+            <Lock size={12.5} /> Read-only · admin
           </Box>
         }
       />
 
-      <Card sx={{ p: 1.75, mb: 2.25, display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
+      <Card sx={{ overflow: 'hidden' }}>
+        <Box sx={{ px: 1.75, py: 1.3, display: 'flex', alignItems: 'center', gap: 1.15, flexWrap: 'wrap', borderBottom: '1px solid', borderColor: 'divider', backgroundColor: '#FCFDFE' }}>
         <TextField
-          placeholder="Search description, action, resource ID or user"
+          placeholder="Search description, action or user"
           value={searchInput}
           onChange={(event) => {
             setSearchInput(event.target.value);
@@ -165,20 +166,18 @@ export default function AuditLogsPage() {
         />
         {hasFilters && (
           <Tooltip title="Reset all filters" arrow>
-            <IconButton size="small" aria-label="Reset filters" onClick={resetFilters} sx={{ ml: { sm: 'auto' } }}>
-              <RotateCcw size={15} />
+            <IconButton size="small" aria-label="Reset filters" onClick={resetFilters} sx={{ ml: { sm: 'auto' }, border: '1px solid', borderColor: 'divider' }}>
+              <RotateCcw size={14} />
             </IconButton>
           </Tooltip>
         )}
-      </Card>
-
-      <Card sx={{ overflow: 'hidden' }}>
+        </Box>
         {query.isError ? (
           <ErrorState title="Audit trail could not be loaded" message={getErrorMessage(query.error)} onRetry={() => query.refetch()} />
         ) : (
           <>
             <TableContainer>
-              <Table sx={{ minWidth: 1040 }} aria-label="Audit log entries">
+              <Table sx={{ minWidth: 980 }} aria-label="Audit log entries">
                 <TableHead>
                   <TableRow>
                     <TableCell sx={{ width: 150 }}>Timestamp</TableCell>
@@ -223,8 +222,8 @@ export default function AuditLogsPage() {
                           </Typography>
                         </TableCell>
                         <TableCell>
-                          <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.7, px: 0.9, py: 0.45, borderRadius: '6px', backgroundColor: '#F1F5F9', border: '1px solid', borderColor: '#E2E8F0', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: '0.71rem', fontWeight: 600, color: '#16324F', whiteSpace: 'nowrap' }}>
-                            <Box component="span" sx={{ width: 5, height: 5, borderRadius: '50%', backgroundColor: entry.action.includes('deleted') || entry.action.includes('blocked') || entry.action.includes('cancelled') ? '#DC2626' : entry.action.includes('paid') || entry.action.includes('approved') || entry.action.includes('completed') ? '#16A34A' : '#0D9488' }} />
+                          <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.7, px: 0.9, py: 0.45, borderRadius: '4px', backgroundColor: '#F3F6FA', border: '1px solid', borderColor: '#DEE6EF', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: '0.69rem', fontWeight: 600, color: '#16324F', whiteSpace: 'nowrap' }}>
+                            <Box component="span" sx={{ width: 5, height: 5, borderRadius: '50%', backgroundColor: entry.action.includes('deleted') || entry.action.includes('blocked') || entry.action.includes('cancelled') || entry.action.includes('rejected') ? '#C81E1E' : entry.action.includes('paid') || entry.action.includes('approved') || entry.action.includes('completed') ? '#16803C' : '#0D9488' }} />
                             {entry.action}
                           </Box>
                         </TableCell>

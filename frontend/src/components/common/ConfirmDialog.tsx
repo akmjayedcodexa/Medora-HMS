@@ -38,12 +38,12 @@ export function ConfirmDialog({
       <DialogTitle id="confirm-dialog-title" sx={{ display: 'flex', alignItems: 'center', gap: 1.25, pr: 2 }}>
         <Box
           sx={{
-            width: 34,
-            height: 34,
-            borderRadius: '10px',
+            width: 32,
+            height: 32,
+            borderRadius: '6px',
             display: 'grid',
             placeItems: 'center',
-            backgroundColor: destructive ? '#FEF2F2' : '#FFF7E6',
+            backgroundColor: destructive ? '#FEF2F2' : '#FFF8EC',
             color: destructive ? 'error.main' : 'warning.dark',
             flexShrink: 0,
           }}

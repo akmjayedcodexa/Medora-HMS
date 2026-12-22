@@ -28,6 +28,7 @@ import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { PageHeader } from '../../components/common/PageHeader';
 import { StatusChip } from '../../components/common/StatusChip';
+import { MetricStrip } from '../../components/common/MetricStrip';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
 import { EmptyState, ErrorState, TableSkeletonRows } from '../../components/common/States';
 import { DoctorFormDrawer } from '../../features/doctors/DoctorFormDrawer';
@@ -148,11 +149,11 @@ export default function DoctorsPage() {
     setDrawerOpen(true);
   };
 
-  const statCards = [
-    { label: 'Active doctors', value: (summary?.total ?? 0) - (summary?.archived ?? 0), icon: Stethoscope, tone: 'navy' },
-    { label: 'Available now', value: summary?.available ?? 0, icon: CheckCircle2, tone: 'teal' },
-    { label: 'On leave', value: summary?.onLeave ?? 0, icon: CalendarDays, tone: 'amber' },
-    { label: 'Archived', value: summary?.archived ?? 0, icon: Archive, tone: 'slate' },
+  const metricItems = [
+    { label: 'Active doctors', value: (summary?.total ?? 0) - (summary?.archived ?? 0), note: 'Current medical staff', icon: Stethoscope },
+    { label: 'Available now', value: summary?.available ?? 0, note: 'Schedulable immediately', icon: CheckCircle2, tone: 'teal' as const },
+    { label: 'On leave', value: summary?.onLeave ?? 0, note: 'Temporarily unavailable', icon: CalendarDays, tone: 'amber' as const },
+    { label: 'Archived', value: summary?.archived ?? 0, note: 'History retained', icon: Archive, tone: 'slate' as const },
   ];
 
   return (
@@ -160,130 +161,108 @@ export default function DoctorsPage() {
       <PageHeader
         eyebrow="Medical staff"
         title="Doctors"
-        subtitle="Manage clinician credentials, department assignments and scheduling availability. Archive records instead of deleting them to preserve clinical history."
+        subtitle="Clinician credentials, department assignments and scheduling availability. Archive records instead of deleting them to preserve clinical history."
         actions={
-          <Button variant="contained" startIcon={<Plus size={16} />} onClick={openCreate}>
+          <Button variant="contained" startIcon={<Plus size={15} />} onClick={openCreate}>
             Add doctor
           </Button>
         }
       />
 
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', lg: 'repeat(4, 1fr)' }, gap: 1.75, mb: 2.25 }}>
-        {statCards.map(({ label, value, icon: Icon, tone }) => {
-          const palette =
-            tone === 'teal'
-              ? { bg: '#E6F6F4', color: '#0B7C72' }
-              : tone === 'amber'
-                ? { bg: '#FFF7E6', color: '#B45309' }
-                : tone === 'slate'
-                  ? { bg: '#F1F5F9', color: '#475569' }
-                  : { bg: '#EEF3F8', color: '#16324F' };
-          return (
-            <Card key={label} sx={{ display: 'flex', alignItems: 'center', gap: 1.5, px: 2, py: 1.65 }}>
-              <Box sx={{ width: 36, height: 36, borderRadius: '10px', display: 'grid', placeItems: 'center', backgroundColor: palette.bg, color: palette.color, flexShrink: 0 }}>
-                <Icon size={17} />
-              </Box>
-              <Box>
-                <Typography className="mono" sx={{ fontFamily: '"Manrope Variable", Manrope, sans-serif', fontWeight: 800, fontSize: '1.3rem', lineHeight: 1.15, letterSpacing: '-0.02em' }}>
-                  {value}
-                </Typography>
-                <Typography variant="caption" sx={{ color: 'text.secondary', fontSize: '0.73rem' }}>
-                  {label}
-                </Typography>
-              </Box>
-            </Card>
-          );
-        })}
-      </Box>
-
-      <Card sx={{ p: 1.75, mb: 2, display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
-        <TextField
-          placeholder="Search name, license or specialization"
-          value={searchInput}
-          onChange={(event) => {
-            setSearchInput(event.target.value);
-            setPage(0);
-          }}
-          sx={{ width: { xs: '100%', sm: 290 } }}
-          InputProps={{
-            startAdornment: (
-              <InputAdornment position="start">
-                <Search size={15} style={{ color: '#64748B' }} />
-              </InputAdornment>
-            ),
-            endAdornment: searchInput ? (
-              <InputAdornment position="end">
-                <IconButton size="small" aria-label="Clear search" onClick={() => { setSearchInput(''); setPage(0); }}>
-                  <X size={14} />
-                </IconButton>
-              </InputAdornment>
-            ) : undefined,
-          }}
-        />
-        <TextField
-          select
-          value={departmentId}
-          onChange={(event) => {
-            setDepartmentId(event.target.value);
-            setPage(0);
-          }}
-          sx={{ width: { xs: 'calc(50% - 8px)', sm: 185 } }}
-          SelectProps={{ displayEmpty: true }}
-          inputProps={{ 'aria-label': 'Filter by department' }}
-        >
-          <MenuItem value="">All departments</MenuItem>
-          {(departmentsQuery.data ?? []).map((department) => (
-            <MenuItem key={department.id} value={String(department.id)}>
-              {department.name}
-            </MenuItem>
-          ))}
-        </TextField>
-        <TextField
-          select
-          value={availability}
-          onChange={(event) => {
-            setAvailability(event.target.value);
-            setPage(0);
-          }}
-          sx={{ width: { xs: 'calc(50% - 8px)', sm: 160 } }}
-          SelectProps={{ displayEmpty: true }}
-          inputProps={{ 'aria-label': 'Filter by availability' }}
-        >
-          <MenuItem value="">Any availability</MenuItem>
-          {availabilityOptions.map((option) => (
-            <MenuItem key={option.value} value={option.value}>
-              {option.label}
-            </MenuItem>
-          ))}
-        </TextField>
-        <FormControlLabel
-          control={
-            <Switch
-              size="small"
-              checked={includeArchived}
-              onChange={(event) => {
-                setIncludeArchived(event.target.checked);
-                setPage(0);
-              }}
-            />
-          }
-          label="Include archived"
-          sx={{ ml: 0.25 }}
-        />
-        {hasFilters && (
-          <Button size="small" color="inherit" startIcon={<RotateCcw size={13} />} onClick={resetFilters} sx={{ ml: { sm: 'auto' }, color: 'text.secondary' }}>
-            Reset filters
-          </Button>
-        )}
-      </Card>
+      <MetricStrip items={metricItems} columns={{ xs: 2, sm: 2, md: 4, lg: 4 }} sx={{ mb: 1.75 }} />
 
       <Card sx={{ overflow: 'hidden' }}>
+        <Box sx={{ px: 1.75, py: 1.3, display: 'flex', alignItems: 'center', gap: 1.25, flexWrap: 'wrap', borderBottom: '1px solid', borderColor: 'divider', backgroundColor: '#FCFDFE' }}>
+          <TextField
+            placeholder="Search name, license or specialty"
+            value={searchInput}
+            onChange={(event) => {
+              setSearchInput(event.target.value);
+              setPage(0);
+            }}
+            sx={{ width: { xs: '100%', sm: 270 } }}
+            InputProps={{
+              startAdornment: (
+                <InputAdornment position="start">
+                  <Search size={15} style={{ color: '#64748B' }} />
+                </InputAdornment>
+              ),
+              endAdornment: searchInput ? (
+                <InputAdornment position="end">
+                  <IconButton size="small" aria-label="Clear search" onClick={() => { setSearchInput(''); setPage(0); }}>
+                    <X size={14} />
+                  </IconButton>
+                </InputAdornment>
+              ) : undefined,
+            }}
+          />
+          <TextField
+            select
+            value={departmentId}
+            onChange={(event) => {
+              setDepartmentId(event.target.value);
+              setPage(0);
+            }}
+            sx={{ width: { xs: 'calc(50% - 8px)', sm: 172 } }}
+            SelectProps={{ displayEmpty: true }}
+            inputProps={{ 'aria-label': 'Filter by department' }}
+          >
+            <MenuItem value="">All departments</MenuItem>
+            {(departmentsQuery.data ?? []).map((department) => (
+              <MenuItem key={department.id} value={String(department.id)}>
+                {department.name}
+              </MenuItem>
+            ))}
+          </TextField>
+          <TextField
+            select
+            value={availability}
+            onChange={(event) => {
+              setAvailability(event.target.value);
+              setPage(0);
+            }}
+            sx={{ width: { xs: 'calc(50% - 8px)', sm: 150 } }}
+            SelectProps={{ displayEmpty: true }}
+            inputProps={{ 'aria-label': 'Filter by availability' }}
+          >
+            <MenuItem value="">Any availability</MenuItem>
+            {availabilityOptions.map((option) => (
+              <MenuItem key={option.value} value={option.value}>
+                {option.label}
+              </MenuItem>
+            ))}
+          </TextField>
+          <FormControlLabel
+            control={
+              <Switch
+                size="small"
+                checked={includeArchived}
+                onChange={(event) => {
+                  setIncludeArchived(event.target.checked);
+                  setPage(0);
+                }}
+              />
+            }
+            label="Include archived"
+            sx={{ ml: 0.15 }}
+          />
+          <Box sx={{ ml: { sm: 'auto' }, display: 'flex', alignItems: 'center', gap: 1 }}>
+            <Typography variant="caption" sx={{ color: 'text.secondary', whiteSpace: 'nowrap', fontSize: '0.7rem' }}>
+              {meta ? `${meta.total} record${meta.total === 1 ? '' : 's'}` : ''}
+            </Typography>
+            {hasFilters && (
+              <Button size="small" color="inherit" startIcon={<RotateCcw size={13} />} onClick={resetFilters} sx={{ color: 'text.secondary' }}>
+                Reset
+              </Button>
+            )}
+          </Box>
+        </Box>
         {query.isError ? (
           <ErrorState title="Doctors could not be loaded" message={getErrorMessage(query.error)} onRetry={() => query.refetch()} />
         ) : (
           <>
             <TableContainer>
-              <Table sx={{ minWidth: 1020 }} aria-label="Doctors directory">
+              <Table sx={{ minWidth: 980 }} aria-label="Doctors directory">
                 <TableHead>
                   <TableRow>
                     <TableCell sortDirection={sortBy === 'fullName' ? sortOrder : false}>
@@ -393,7 +372,7 @@ export default function DoctorsPage() {
                                   fontWeight: 600,
                                   color: tone.color,
                                   backgroundColor: tone.bg,
-                                  borderRadius: '7px',
+                                  borderRadius: '4px',
                                   border: `1px solid ${tone.border}`,
                                   '& .MuiSelect-select': { py: '3px', pl: '9px', pr: '28px !important' },
                                   '& .MuiSelect-icon': { fontSize: 17, right: 6, color: tone.dot },

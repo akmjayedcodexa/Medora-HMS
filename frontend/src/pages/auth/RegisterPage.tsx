@@ -84,12 +84,12 @@ export default function RegisterPage() {
           sx={{
             width: 52,
             height: 52,
-            borderRadius: '14px',
+            borderRadius: '8px',
             display: 'grid',
             placeItems: 'center',
             backgroundColor: '#ECFDF3',
             color: 'success.main',
-            border: '1px solid #BBF7D0',
+            border: '1px solid #B5E8C8',
             mb: 2.25,
           }}
         >
@@ -116,14 +116,14 @@ export default function RegisterPage() {
 
   return (
     <Box>
-      <Typography variant="overline" sx={{ color: 'secondary.dark', display: 'block', mb: 0.75 }}>
+      <Typography component="div" sx={{ color: '#0B7A70', fontFamily: '"Manrope Variable", Manrope, sans-serif', fontSize: '0.65625rem', fontWeight: 700, letterSpacing: '0.13em', textTransform: 'uppercase', mb: 0.8 }}>
         Staff registration
       </Typography>
-      <Typography variant="h2" component="h1" sx={{ fontSize: { xs: '1.75rem', sm: '2rem' }, mb: 1 }}>
+      <Typography variant="h2" component="h1" sx={{ fontSize: { xs: '1.65rem', sm: '1.875rem' }, mb: 0.75 }}>
         Request staff access
       </Typography>
-      <Typography variant="body1" sx={{ color: 'text.secondary', mb: 2.25 }}>
-        Create your hospital staff account. An administrator reviews every request before access is granted.
+      <Typography variant="body2" sx={{ color: 'text.secondary', mb: 2.5, lineHeight: 1.6 }}>
+        Create a hospital staff account. An administrator reviews every request before access is granted.
       </Typography>
 
       {serverError && (
@@ -203,7 +203,7 @@ export default function RegisterPage() {
         </Alert>
 
         <Button type="submit" variant="contained" size="large" disabled={isSubmitting} endIcon={<ArrowRight size={16} />} sx={{ mt: 0.25, justifyContent: 'space-between', pl: 2.25, pr: 1.75 }}>
-          {isSubmitting ? 'Submitting request…' : 'Submit access request'}
+          {isSubmitting ? 'Submitting request…' : 'Submit request'}
         </Button>
       </Box>
 

@@ -42,11 +42,11 @@ function ChartTooltip({ active, payload, label, money = false, totalRow = false 
       sx={{
         backgroundColor: '#FFFFFF',
         border: '1px solid #E2E8F0',
-        borderRadius: '10px',
-        boxShadow: '0 12px 28px rgba(16, 24, 40, 0.14)',
-        px: 1.5,
-        py: 1.1,
-        minWidth: 150,
+        borderRadius: '6px',
+        boxShadow: '0 10px 26px rgba(13, 34, 55, 0.15)',
+        px: 1.35,
+        py: 1,
+        minWidth: 146,
       }}
     >
       <Typography variant="caption" sx={{ display: 'block', fontWeight: 700, color: 'text.primary', mb: 0.55, fontSize: 12 }}>
@@ -72,7 +72,7 @@ function ChartTooltip({ active, payload, label, money = false, totalRow = false 
   );
 }
 
-const axisTick = { fill: '#64748B', fontSize: 11.5, fontWeight: 500 };
+const axisTick = { fill: '#6B7A8D', fontSize: 10.8, fontWeight: 500 };
 
 function dayTick(date: string, days: number): string {
   try {
@@ -84,11 +84,11 @@ function dayTick(date: string, days: number): string {
 
 function ChartLegend({ items }: { items: { label: string; color: string }[] }) {
   return (
-    <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '6px 16px', mb: 1.25, pl: 0.25 }}>
+    <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '5px 14px', mb: 0.9, pl: 0.1 }}>
       {items.map((item) => (
         <Box key={item.label} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.7 }}>
-          <Box sx={{ width: 8, height: 8, borderRadius: '2.5px', backgroundColor: item.color }} />
-          <Typography variant="caption" sx={{ color: 'text.secondary', fontSize: 11.5, fontWeight: 500 }}>
+          <Box sx={{ width: 7, height: 7, borderRadius: '1.5px', backgroundColor: item.color }} />
+          <Typography variant="caption" sx={{ color: 'text.secondary', fontSize: 10.8, fontWeight: 500 }}>
             {item.label}
           </Typography>
         </Box>
@@ -111,7 +111,7 @@ export function RegistrationChart({ data, days }: { data: DashboardData['charts'
     );
   }
   return (
-    <Box sx={{ width: '100%', height: 252 }}>
+    <Box sx={{ width: '100%', height: 226 }}>
       <ResponsiveContainer width="100%" height="100%">
         <AreaChart data={data} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
           <defs>
@@ -120,7 +120,7 @@ export function RegistrationChart({ data, days }: { data: DashboardData['charts'
               <stop offset="100%" stopColor="#0D9488" stopOpacity={0.015} />
             </linearGradient>
           </defs>
-          <CartesianGrid strokeDasharray="3 4" vertical={false} stroke="#E8EEF5" />
+          <CartesianGrid strokeDasharray="2 4" vertical={false} stroke="#E8EEF3" />
           <XAxis
             dataKey="date"
             tickFormatter={(value: string) => dayTick(value, days)}
@@ -140,7 +140,7 @@ export function RegistrationChart({ data, days }: { data: DashboardData['charts'
             dataKey="count"
             name="New patients"
             stroke="#0D9488"
-            strokeWidth={2.2}
+            strokeWidth={2}
             fill="url(#registrationFill)"
             dot={false}
             activeDot={{ r: 4, strokeWidth: 2, stroke: '#FFFFFF', fill: '#0D9488' }}
@@ -176,13 +176,13 @@ export function AppointmentsChart({ data, days }: { data: DashboardData['charts'
         items={[
           { label: 'Completed', color: '#0D9488' },
           { label: 'Scheduled / other', color: '#2563EB' },
-          { label: 'Cancelled', color: '#F87171' },
+          { label: 'Cancelled', color: '#E07979' },
         ]}
       />
-      <Box sx={{ width: '100%', height: 224 }}>
+      <Box sx={{ width: '100%', height: 200 }}>
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={chartData} margin={{ top: 4, right: 6, left: -22, bottom: 0 }} barCategoryGap="28%">
-            <CartesianGrid strokeDasharray="3 4" vertical={false} stroke="#E8EEF5" />
+            <CartesianGrid strokeDasharray="2 4" vertical={false} stroke="#E8EEF3" />
             <XAxis
               dataKey="date"
               tickFormatter={(value: string) => dayTick(value, days)}
@@ -197,9 +197,9 @@ export function AppointmentsChart({ data, days }: { data: DashboardData['charts'
               cursor={{ fill: 'rgba(22, 50, 79, 0.04)' }}
               content={<ChartTooltip totalRow />}
             />
-            <Bar dataKey="completed" name="Completed" stackId="appointments" fill="#0D9488" maxBarSize={22} isAnimationActive={!reduceMotion} animationDuration={500} />
-            <Bar dataKey="other" name="Scheduled / other" stackId="appointments" fill="#2563EB" maxBarSize={22} isAnimationActive={!reduceMotion} animationDuration={500} />
-            <Bar dataKey="cancelled" name="Cancelled" stackId="appointments" fill="#F87171" radius={[3, 3, 0, 0]} maxBarSize={22} isAnimationActive={!reduceMotion} animationDuration={500} />
+            <Bar dataKey="completed" name="Completed" stackId="appointments" fill="#0D9488" maxBarSize={18} isAnimationActive={!reduceMotion} animationDuration={500} />
+            <Bar dataKey="other" name="Scheduled / other" stackId="appointments" fill="#2563EB" maxBarSize={18} isAnimationActive={!reduceMotion} animationDuration={500} />
+            <Bar dataKey="cancelled" name="Cancelled" stackId="appointments" fill="#E07979" radius={[2, 2, 0, 0]} maxBarSize={18} isAnimationActive={!reduceMotion} animationDuration={500} />
           </BarChart>
         </ResponsiveContainer>
       </Box>
@@ -222,10 +222,10 @@ export function RevenueChart({ data, days }: { data: DashboardData['charts']['re
   }
   const chartData = data.map((point) => ({ date: point.date, collected: Number(point.collected) }));
   return (
-    <Box sx={{ width: '100%', height: 252 }}>
+    <Box sx={{ width: '100%', height: 226 }}>
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={chartData} margin={{ top: 8, right: 8, left: -6, bottom: 0 }} barCategoryGap="30%">
-          <CartesianGrid strokeDasharray="3 4" vertical={false} stroke="#E8EEF5" />
+          <CartesianGrid strokeDasharray="2 4" vertical={false} stroke="#E8EEF3" />
           <XAxis
             dataKey="date"
             tickFormatter={(value: string) => dayTick(value, days)}
@@ -247,8 +247,8 @@ export function RevenueChart({ data, days }: { data: DashboardData['charts']['re
             dataKey="collected"
             name="Collected"
             fill="#16324F"
-            radius={[4, 4, 0, 0]}
-            maxBarSize={24}
+            radius={[2, 2, 0, 0]}
+            maxBarSize={18}
             isAnimationActive={!reduceMotion}
             animationDuration={550}
           />
@@ -283,19 +283,19 @@ export function CabinOccupancyChart({ data }: { data: DashboardData['charts']['c
         items={[
           { label: 'Available', color: '#2DD4BF' },
           { label: 'Occupied', color: '#16324F' },
-          { label: 'Maintenance', color: '#F59E0B' },
+          { label: 'Maintenance', color: '#C2740C' },
         ]}
       />
-      <Box sx={{ width: '100%', height: 224 }}>
+      <Box sx={{ width: '100%', height: 200 }}>
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={chartData} layout="vertical" margin={{ top: 2, right: 14, left: 2, bottom: 0 }} barCategoryGap="26%">
-            <CartesianGrid strokeDasharray="3 4" horizontal={false} stroke="#E8EEF5" />
+            <CartesianGrid strokeDasharray="2 4" horizontal={false} stroke="#E8EEF3" />
             <XAxis type="number" allowDecimals={false} tick={axisTick} tickLine={false} axisLine={false} />
             <YAxis type="category" dataKey="name" tick={{ ...axisTick, fontSize: 12, fill: '#162337', fontWeight: 600 }} tickLine={false} axisLine={false} width={64} />
             <Tooltip cursor={{ fill: 'rgba(22, 50, 79, 0.035)' }} content={<ChartTooltip />} />
-            <Bar dataKey="Available" stackId="cabins" fill="#2DD4BF" barSize={22} isAnimationActive={!reduceMotion} animationDuration={500} />
-            <Bar dataKey="Occupied" stackId="cabins" fill="#16324F" barSize={22} isAnimationActive={!reduceMotion} animationDuration={500} />
-            <Bar dataKey="Maintenance" stackId="cabins" fill="#F59E0B" radius={[0, 4, 4, 0]} barSize={22} isAnimationActive={!reduceMotion} animationDuration={500} />
+            <Bar dataKey="Available" stackId="cabins" fill="#2DD4BF" barSize={18} isAnimationActive={!reduceMotion} animationDuration={500} />
+            <Bar dataKey="Occupied" stackId="cabins" fill="#16324F" barSize={18} isAnimationActive={!reduceMotion} animationDuration={500} />
+            <Bar dataKey="Maintenance" stackId="cabins" fill="#C2740C" radius={[0, 2, 2, 0]} barSize={18} isAnimationActive={!reduceMotion} animationDuration={500} />
           </BarChart>
         </ResponsiveContainer>
       </Box>

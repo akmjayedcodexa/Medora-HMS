@@ -222,7 +222,7 @@ export default function InvoicePrintPage() {
             )}
           </Box>
 
-          <Box sx={{ p: 2, borderRadius: '9px', backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0' }}>
+          <Box sx={{ p: 2, borderRadius: '5px', backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0' }}>
             <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.8, fontSize: 12 }}>
               <span style={{ color: '#64748B' }}>Subtotal</span>
               <span className="mono">{formatMoney(invoice.totalAmount)}</span>

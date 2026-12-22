@@ -107,8 +107,9 @@ export function NotificationCenter() {
           aria-label={`Notifications${unread > 0 ? `, ${unread} unread` : ''}`}
           onClick={(event) => setAnchorEl(event.currentTarget)}
           sx={{
-            width: 36,
-            height: 36,
+            width: 34,
+            height: 34,
+            borderRadius: '6px',
             border: '1px solid',
             borderColor: anchorEl ? 'divider' : 'transparent',
             backgroundColor: anchorEl ? '#F8FAFC' : 'transparent',
@@ -146,10 +147,10 @@ export function NotificationCenter() {
                 component="span"
                 sx={{
                   px: 0.8,
-                  height: 20,
+                  height: 19,
                   display: 'inline-grid',
                   placeItems: 'center',
-                  borderRadius: '6px',
+                  borderRadius: '4px',
                   backgroundColor: '#E6F6F4',
                   color: '#0B7C72',
                   fontSize: 11,
@@ -232,7 +233,7 @@ export function NotificationCenter() {
                     sx={{
                       width: 32,
                       height: 32,
-                      borderRadius: '9px',
+                      borderRadius: '5px',
                       display: 'grid',
                       placeItems: 'center',
                       backgroundColor: item.isRead ? '#F1F5F9' : '#E6F6F4',

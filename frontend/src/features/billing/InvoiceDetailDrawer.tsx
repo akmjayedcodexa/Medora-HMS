@@ -89,7 +89,7 @@ export function InvoiceDetailDrawer({ invoiceId, open, onClose, onEdit, onPay, o
           </Box>
 
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2.5, mb: 2.75 }}>
-            <Box sx={{ p: 2, borderRadius: '11px', border: '1px solid', borderColor: 'divider', backgroundColor: '#FBFCFE' }}>
+            <Box sx={{ p: 2, borderRadius: '6px', border: '1px solid', borderColor: 'divider', backgroundColor: '#FBFCFE' }}>
               <Typography variant="overline" sx={{ color: 'text.secondary', fontSize: '0.62rem', display: 'block', mb: 1 }}>
                 Billed to
               </Typography>
@@ -102,7 +102,7 @@ export function InvoiceDetailDrawer({ invoiceId, open, onClose, onEdit, onPay, o
                 {invoice.patientEmail ? ` · ${invoice.patientEmail}` : ''}
               </Typography>
             </Box>
-            <Box sx={{ p: 2, borderRadius: '11px', border: '1px solid', borderColor: 'divider', backgroundColor: '#FBFCFE' }}>
+            <Box sx={{ p: 2, borderRadius: '6px', border: '1px solid', borderColor: 'divider', backgroundColor: '#FBFCFE' }}>
               <Typography variant="overline" sx={{ color: 'text.secondary', fontSize: '0.62rem', display: 'block', mb: 1 }}>
                 Invoice & stay
               </Typography>
@@ -128,7 +128,7 @@ export function InvoiceDetailDrawer({ invoiceId, open, onClose, onEdit, onPay, o
           <Typography variant="overline" sx={{ color: 'text.secondary', fontSize: '0.64rem', display: 'block', mb: 1.1 }}>
             Itemised charges
           </Typography>
-          <TableContainer sx={{ border: '1px solid', borderColor: 'divider', borderRadius: '11px', mb: 2.5 }}>
+          <TableContainer sx={{ border: '1px solid', borderColor: 'divider', borderRadius: '6px', mb: 2.5 }}>
             <Table size="small" aria-label="Invoice line items">
               <TableHead>
                 <TableRow>
@@ -158,7 +158,7 @@ export function InvoiceDetailDrawer({ invoiceId, open, onClose, onEdit, onPay, o
           </TableContainer>
 
           <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: 2.5 }}>
-            <Box sx={{ width: { xs: '100%', sm: 310 }, border: '1px solid', borderColor: 'divider', borderRadius: '11px', p: 2, backgroundColor: '#FBFCFE' }}>
+            <Box sx={{ width: { xs: '100%', sm: 310 }, border: '1px solid', borderColor: 'divider', borderRadius: '6px', p: 2, backgroundColor: '#FBFCFE' }}>
               <Box sx={{ display: 'flex', justifyContent: 'space-between', py: 0.55 }}>
                 <Typography variant="body2" sx={{ color: 'text.secondary' }}>Subtotal</Typography>
                 <Typography variant="body2" className="mono">{formatMoney(invoice.totalAmount)}</Typography>
@@ -180,7 +180,7 @@ export function InvoiceDetailDrawer({ invoiceId, open, onClose, onEdit, onPay, o
           </Box>
 
           {invoice.notes && (
-            <Box sx={{ p: 1.85, borderRadius: '10px', backgroundColor: '#F8FAFC', border: '1px solid', borderColor: 'divider', mb: 2.5 }}>
+            <Box sx={{ p: 1.85, borderRadius: '6px', backgroundColor: '#F8FAFC', border: '1px solid', borderColor: 'divider', mb: 2.5 }}>
               <Typography variant="caption" sx={{ fontWeight: 700, color: 'text.secondary', textTransform: 'uppercase', letterSpacing: '0.07em', fontSize: '0.63rem', display: 'block', mb: 0.45 }}>
                 Notes
               </Typography>
@@ -192,11 +192,11 @@ export function InvoiceDetailDrawer({ invoiceId, open, onClose, onEdit, onPay, o
             Payment history
           </Typography>
           {invoice.payments.length === 0 ? (
-            <Box sx={{ p: 2, borderRadius: '10px', border: '1px dashed', borderColor: 'borderStrong', textAlign: 'center' }}>
+            <Box sx={{ p: 2, borderRadius: '6px', border: '1px dashed', borderColor: 'borderStrong', textAlign: 'center' }}>
               <Typography variant="body2" sx={{ color: 'text.secondary' }}>No payments recorded yet. This invoice is unpaid.</Typography>
             </Box>
           ) : (
-            <Box sx={{ border: '1px solid', borderColor: 'divider', borderRadius: '11px', overflow: 'hidden' }}>
+            <Box sx={{ border: '1px solid', borderColor: 'divider', borderRadius: '6px', overflow: 'hidden' }}>
               {invoice.payments.map((payment, index) => (
                 <Box key={payment.id} sx={{ display: 'flex', alignItems: 'center', gap: 1.5, px: 2, py: 1.35, borderBottom: index === invoice.payments.length - 1 ? 'none' : '1px solid', borderColor: 'divider' }}>
                   <Box sx={{ minWidth: 0, flex: 1 }}>

@@ -52,10 +52,10 @@ export function statusLabel(status: string): string {
 }
 
 export const TONE_COLORS: Record<StatusTone, { color: string; bg: string; border: string; dot: string }> = {
-  success: { color: '#15803D', bg: '#ECFDF3', border: '#BBF7D0', dot: '#16A34A' },
-  info: { color: '#1D4ED8', bg: '#EFF6FF', border: '#BFDBFE', dot: '#2563EB' },
-  warning: { color: '#B45309', bg: '#FFFBEB', border: '#FDE68A', dot: '#D97706' },
-  error: { color: '#B91C1C', bg: '#FEF2F2', border: '#FECACA', dot: '#DC2626' },
-  neutral: { color: '#475569', bg: '#F1F5F9', border: '#E2E8F0', dot: '#64748B' },
-  navy: { color: '#16324F', bg: '#EEF2F7', border: '#CBD5E1', dot: '#16324F' },
+  success: { color: '#126530', bg: '#ECFDF3', border: '#B5E8C8', dot: '#16803C' },
+  info: { color: '#1C45A6', bg: '#EEF4FF', border: '#C7D9FB', dot: '#2563EB' },
+  warning: { color: '#88420A', bg: '#FFF8EC', border: '#F5D9A8', dot: '#C2740C' },
+  error: { color: '#991B1B', bg: '#FEF2F2', border: '#F7C6C6', dot: '#DC2626' },
+  neutral: { color: '#475569', bg: '#F3F5F8', border: '#DEE6EF', dot: '#7C8BA1' },
+  navy: { color: '#16324F', bg: '#EEF3F8', border: '#C9D7E6', dot: '#16324F' },
 };

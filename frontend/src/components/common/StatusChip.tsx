@@ -8,7 +8,7 @@ interface Props {
   dot?: boolean;
 }
 
-/** Compact, consistently coloured status indicator used across every module. */
+/** Compact, consistently coloured status marker used across every module. */
 export function StatusChip({ status, label, size = 'medium', dot = true }: Props) {
   const tone = TONE_COLORS[statusTone(status)];
   const compact = size === 'small';
@@ -18,21 +18,21 @@ export function StatusChip({ status, label, size = 'medium', dot = true }: Props
       sx={{
         display: 'inline-flex',
         alignItems: 'center',
-        gap: 0.75,
-        height: compact ? 22 : 25,
-        px: compact ? 0.9 : 1.05,
-        borderRadius: '7px',
+        gap: 0.65,
+        height: compact ? 20 : 23,
+        px: compact ? 0.7 : 0.85,
+        borderRadius: '4px',
         border: `1px solid ${tone.border}`,
         backgroundColor: tone.bg,
         color: tone.color,
-        fontSize: compact ? '0.6875rem' : '0.75rem',
+        fontSize: compact ? '0.65625rem' : '0.71875rem',
         fontWeight: 600,
         lineHeight: 1,
         whiteSpace: 'nowrap',
         letterSpacing: '0.005em',
       }}
     >
-      {dot && <Box component="span" sx={{ width: 6, height: 6, borderRadius: '50%', backgroundColor: tone.dot, flexShrink: 0 }} />}
+      {dot && <Box component="span" sx={{ width: 5, height: 5, borderRadius: '50%', backgroundColor: tone.dot, flexShrink: 0 }} />}
       {label ?? statusLabel(status)}
     </Box>
   );

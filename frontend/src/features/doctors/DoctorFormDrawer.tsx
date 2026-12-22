@@ -225,7 +225,7 @@ export function DoctorFormDrawer({ open, onClose, doctor, onSaved }: Props) {
               )}
             />
           ) : (
-            <Box sx={{ display: 'flex', alignItems: 'center', px: 1.25, borderRadius: '9px', border: '1px dashed', borderColor: 'divider', backgroundColor: '#F8FAFC' }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', px: 1.25, borderRadius: '5px', border: '1px dashed', borderColor: 'divider', backgroundColor: '#F8FAFC' }}>
               <Box>
                 <Box component="span" sx={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: 'text.primary' }}>
                   Availability is managed separately

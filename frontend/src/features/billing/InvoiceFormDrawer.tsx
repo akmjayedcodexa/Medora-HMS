@@ -353,7 +353,7 @@ export function InvoiceFormDrawer({ open, onClose, invoiceId, presetPatientId, o
             </Box>
 
             {!isEdit && selectedAdmission && (
-              <Box sx={{ mt: 2, p: 2, borderRadius: '11px', border: '1px solid #CDEAE6', backgroundColor: '#F1FAF9' }}>
+              <Box sx={{ mt: 2, p: 2, borderRadius: '6px', border: '1px solid #CDEAE6', backgroundColor: '#F1FAF9' }}>
                 <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 0.9 }}>
                   Automatic charges from {selectedAdmission.admissionCode}
                 </Typography>
@@ -425,7 +425,7 @@ export function InvoiceFormDrawer({ open, onClose, invoiceId, presetPatientId, o
             </Box>
 
             {fields.length === 0 ? (
-              <Box sx={{ border: '1px dashed', borderColor: 'borderStrong', borderRadius: '10px', py: 2.25, px: 2, textAlign: 'center', backgroundColor: '#FBFCFE' }}>
+              <Box sx={{ border: '1px dashed', borderColor: 'borderStrong', borderRadius: '6px', py: 2.25, px: 2, textAlign: 'center', backgroundColor: '#FBFCFE' }}>
                 <Typography variant="body2" sx={{ color: 'text.secondary' }}>
                   {isEdit ? 'No charge lines yet — add at least one line below.' : selectedAdmission && (includeCabinCharge || includeOperationCharges) ? 'No custom lines. Automatic charges from the linked admission will be added on save.' : 'No custom charge lines yet. Add at least one line, or link a discharged admission with automatic charges.'}
                 </Typography>
@@ -435,7 +435,7 @@ export function InvoiceFormDrawer({ open, onClose, invoiceId, presetPatientId, o
                 {fields.map((field, index) => {
                   const itemErrors = errors.items?.[index];
                   return (
-                    <Box key={field.id} sx={{ p: 1.75, border: '1px solid', borderColor: 'divider', borderRadius: '11px', backgroundColor: '#FBFCFE' }}>
+                    <Box key={field.id} sx={{ p: 1.75, border: '1px solid', borderColor: 'divider', borderRadius: '6px', backgroundColor: '#FBFCFE' }}>
                       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.25 }}>
                         <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 700, fontSize: '0.69rem', textTransform: 'uppercase', letterSpacing: '0.07em' }}>
                           Line {index + 1}
@@ -489,7 +489,7 @@ export function InvoiceFormDrawer({ open, onClose, invoiceId, presetPatientId, o
             )}
           </Box>
 
-          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, p: 2, borderRadius: '11px', backgroundColor: '#16324F', color: '#FFFFFF' }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, p: 2, borderRadius: '6px', backgroundColor: '#16324F', color: '#FFFFFF' }}>
             <Box>
               <Typography variant="overline" sx={{ color: '#5EEAD4', fontSize: '0.62rem', display: 'block' }}>
                 {isEdit ? 'New invoice total' : 'Custom lines subtotal'}

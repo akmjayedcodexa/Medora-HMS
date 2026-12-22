@@ -95,11 +95,11 @@ export default function ProfilePage() {
     <Box className="page-enter">
       <PageHeader eyebrow="Account" title="My profile" subtitle="Keep your contact details current and manage the password used to sign in to Medora HMS." />
 
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: '340px minmax(0, 1fr)' }, gap: 2.5, alignItems: 'start' }}>
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: '320px minmax(0, 1fr)' }, gap: 2, alignItems: 'start' }}>
         {/* Identity card */}
-        <Card sx={{ p: 2.75, position: { lg: 'sticky' }, top: 92 }}>
+        <Card sx={{ p: 2.35, position: { lg: 'sticky' }, top: 84 }}>
           <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', pb: 2.5, borderBottom: '1px solid', borderColor: 'divider' }}>
-            <Avatar sx={{ width: 76, height: 76, fontSize: 24, backgroundColor: '#16324F', color: '#FFFFFF', border: '4px solid #EEF3F8', mb: 1.5 }}>
+            <Avatar sx={{ width: 66, height: 66, fontSize: 21, borderRadius: '8px', backgroundColor: '#16324F', color: '#FFFFFF', border: '2px solid #DEE6EF', mb: 1.35 }}>
               {initials(user.fullName)}
             </Avatar>
             <Typography variant="h5" component="h2" sx={{ fontSize: '1.15rem' }}>
@@ -109,7 +109,7 @@ export default function ProfilePage() {
               {user.email}
             </Typography>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 1.25 }}>
-              <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, px: 0.9, py: 0.45, borderRadius: '7px', backgroundColor: user.role === 'admin' ? '#EEF2F7' : '#E6F6F4', color: user.role === 'admin' ? '#16324F' : '#0B7C72', fontSize: 11.5, fontWeight: 700 }}>
+              <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, px: 0.9, py: 0.45, borderRadius: '4px', backgroundColor: user.role === 'admin' ? '#EEF2F7' : '#E6F6F4', color: user.role === 'admin' ? '#16324F' : '#0B7C72', fontSize: 11.5, fontWeight: 700 }}>
                 <ShieldCheck size={12.5} /> {user.role === 'admin' ? 'System administrator' : 'Hospital staff'}
               </Box>
               <StatusChip status={user.status} size="small" />
@@ -121,7 +121,7 @@ export default function ProfilePage() {
             <DetailItem label="Member since">{formatDateTime(user.createdAt, 'd MMM yyyy')}</DetailItem>
             <DetailItem label="Last sign-in">{user.lastLoginAt ? formatDateTime(user.lastLoginAt, 'd MMM yyyy, HH:mm') : 'Not recorded'}</DetailItem>
           </Box>
-          <Box sx={{ mt: 2.5, p: 1.75, borderRadius: '11px', backgroundColor: '#F8FAFC', border: '1px solid', borderColor: 'divider' }}>
+          <Box sx={{ mt: 2.25, p: 1.55, borderRadius: '6px', backgroundColor: '#F7F9FC', border: '1px solid', borderColor: 'divider' }}>
             <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.07em', fontSize: '0.63rem', display: 'block', mb: 1 }}>
               Session security
             </Typography>
@@ -139,7 +139,7 @@ export default function ProfilePage() {
         </Card>
 
         {/* Forms */}
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5, minWidth: 0 }}>
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
           <Panel title="Profile details" subtitle="Used for your account identity and notifications." icon={<UserRound size={16} />}>
             <Box component="form" noValidate onSubmit={profileForm.handleSubmit(onProfileSubmit)} sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
               {profileError && (
