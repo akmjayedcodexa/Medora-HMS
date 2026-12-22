@@ -1,176 +1,708 @@
-import { useState } from 'react';
-import { Box, Button, Card, Skeleton, Tab, Tabs, Typography } from '@mui/material';
+import { Box, Button, Card, Skeleton, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@mui/material';
 import {
-  Activity,
   ArrowRight,
   BedDouble,
+  BedSingle,
   CalendarDays,
   CalendarPlus,
-  ChartNoAxesCombined,
-  ClipboardPlus,
-  Clock3,
-  ReceiptText,
-  Stethoscope,
+  Scissors,
   Users,
-  Wallet,
   type LucideIcon,
 } from 'lucide-react';
 import { Link as RouterLink } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { format } from 'date-fns';
-import { PageHeader } from '../components/common/PageHeader';
-import { MetricStrip } from '../components/common/MetricStrip';
-import { StatusChip } from '../components/common/StatusChip';
 import { EmptyState, ErrorState } from '../components/common/States';
 import { useDocumentTitle } from '../hooks';
 import { dashboardApi } from '../services/dashboard';
-import { useAuth } from '../contexts/AuthContext';
-import type { DashboardData } from '../types';
+import type { DashboardAppointment, DashboardData, DashboardOperation } from '../types';
 import { getErrorMessage } from '../utils/errors';
-import {
-  cabinTypeLabel,
-  doctorName,
-  formatDate,
-  formatRelative,
-  formatTime,
-  initials,
-} from '../utils/format';
-import { formatMoney } from '../utils/money';
+import { doctorName, formatDate, formatTime } from '../utils/format';
+import { statusLabel, statusTone } from '../utils/status';
 
-type WatchTab = 'operations' | 'admissions' | 'activity';
+/* ------------------------------------------------------------------ */
+/* Dashboard design tokens (aligned with the reference artwork while   */
+/* keeping the Medora navy + medical teal brand palette).              */
+/* ------------------------------------------------------------------ */
+const FONT = '"Manrope Variable", Manrope, "Inter Variable", sans-serif';
+const NAVY = '#10263C';
+const NAVY_SOFT = '#1D3853';
+const TEAL = '#0E9388';
+const TEAL_DARK = '#0B7A70';
+const TEAL_SOFT = '#E4F6F2';
+const MUTED = '#64748B';
+const BORDER = '#E2EAF1';
+const CARD_SHADOW = '0 1px 2px rgba(16, 38, 60, 0.03), 0 10px 26px rgba(16, 38, 60, 0.045)';
+// 1280px desktop uses a slightly more compact treatment than 1440px+ so all four
+// metric labels stay on one line while preserving the reference layout.
+const compactDesktop = '@media (min-width: 1200px) and (max-width: 1379px)';
+const wideDesktop = '@media (min-width: 1380px)';
 
-const CABIN_TYPE_ORDER = ['general', 'vip', 'icu'];
+const cardSx = {
+  borderRadius: '14px',
+  border: `1px solid ${BORDER}`,
+  backgroundColor: '#FFFFFF',
+  boxShadow: CARD_SHADOW,
+} as const;
 
-function OperationalBand({ data }: { data: DashboardData }) {
-  const { metrics } = data;
-  const items = [
-    { label: "Today's appointments", value: metrics.todaysAppointments, note: 'Scheduled or completed' },
-    { label: 'Currently admitted', value: metrics.admittedPatients, note: 'Inpatients across all cabins' },
-    { label: 'Cabins available', value: metrics.availableCabins, note: `of ${metrics.totalCabins} · ${metrics.occupiedCabins} occupied` },
-    { label: 'Upcoming operations', value: metrics.upcomingOperations, note: 'Scheduled from now onward' },
-  ];
+const outlineButtonSx = {
+  height: 44,
+  px: 2.3,
+  borderRadius: '9px',
+  borderColor: '#0F9388',
+  borderWidth: '1px',
+  color: '#0B746C',
+  backgroundColor: '#FFFFFF',
+  fontWeight: 700,
+  fontSize: '0.85rem',
+  boxShadow: '0 1px 2px rgba(16, 38, 60, 0.04)',
+  '& .MuiButton-startIcon': { mr: 0.9 },
+  '&:hover': { borderColor: '#0B7A70', borderWidth: '1px', backgroundColor: '#F1FAF8' },
+};
+
+const solidButtonSx = {
+  height: 44,
+  px: 2.4,
+  borderRadius: '9px',
+  backgroundColor: '#0E9187',
+  color: '#FFFFFF',
+  fontWeight: 700,
+  fontSize: '0.85rem',
+  boxShadow: '0 6px 16px rgba(14, 145, 135, 0.24)',
+  '& .MuiButton-startIcon': { mr: 0.9 },
+  '&:hover': { backgroundColor: '#0B7A70', boxShadow: '0 8px 20px rgba(14, 145, 135, 0.3)' },
+};
+
+const PILL_TONES: Record<string, { bg: string; color: string; dot: string }> = {
+  success: { bg: '#E7F6EF', color: '#147A54', dot: '#189A68' },
+  info: { bg: '#EAF2FF', color: '#2563EB', dot: '#3B82F6' },
+  warning: { bg: '#FFF6E8', color: '#B45309', dot: '#D97706' },
+  error: { bg: '#FDECEC', color: '#B91C1C', dot: '#DC2626' },
+  neutral: { bg: '#F1F5F9', color: '#475569', dot: '#7C8BA1' },
+  navy: { bg: '#EEF3F8', color: '#16324F', dot: '#16324F' },
+};
+
+function StatusPill({ status }: { status: string }) {
+  const tone = PILL_TONES[statusTone(status)] ?? PILL_TONES.neutral;
   return (
     <Box
+      component="span"
       sx={{
-        display: 'grid',
-        gridTemplateColumns: { xs: '1fr', lg: '236px minmax(0, 1fr)' },
-        gap: { xs: 1.75, lg: 2.5 },
+        display: 'inline-flex',
         alignItems: 'center',
-        backgroundColor: '#122E4A',
-        borderLeft: '3px solid #0D9488',
-        borderRadius: '8px',
-        color: '#FFFFFF',
-        px: { xs: 2, md: 2.35 },
-        py: { xs: 2, md: 1.85 },
+        gap: 0.65,
+        height: 25,
+        px: '8px',
+        borderRadius: '5px',
+        backgroundColor: tone.bg,
+        color: tone.color,
+        fontSize: '0.72rem',
+        fontWeight: 700,
+        lineHeight: 1,
+        whiteSpace: 'nowrap',
+        [compactDesktop]: { height: 23, px: '7px', fontSize: '0.67rem' },
       }}
     >
-      <Box>
+      <Box component="span" aria-hidden sx={{ width: 5, height: 5, borderRadius: '50%', backgroundColor: tone.dot, flexShrink: 0 }} />
+      {statusLabel(status)}
+    </Box>
+  );
+}
+
+function PageHeading() {
+  return (
+    <Box sx={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 2.25, flexWrap: 'wrap', mb: 2.75 }}>
+      <Box sx={{ minWidth: 0 }}>
         <Typography
           component="div"
           sx={{
             display: 'flex',
             alignItems: 'center',
-            gap: 0.7,
-            color: '#5EEAD4',
-            fontFamily: '"Manrope Variable", Manrope, sans-serif',
-            fontSize: '0.6094rem',
+            gap: 1,
+            color: TEAL,
+            fontFamily: FONT,
+            fontSize: '0.7rem',
             fontWeight: 700,
-            letterSpacing: '0.125em',
+            letterSpacing: '0.14em',
             textTransform: 'uppercase',
-            mb: 0.55,
+            lineHeight: 1.4,
+            mb: 1,
           }}
         >
-          <Box component="span" sx={{ width: 5, height: 5, backgroundColor: '#2DD4BF', display: 'inline-block' }} />
-          Today · {format(new Date(), 'EEE, d MMM')}
+          <Box component="span" aria-hidden sx={{ width: 22, height: 2, borderRadius: 1, backgroundColor: TEAL, display: 'inline-block' }} />
+          Hospital operations
         </Typography>
-        <Typography sx={{ fontFamily: '"Manrope Variable", Manrope, sans-serif', fontWeight: 800, fontSize: '1.08rem', letterSpacing: '-0.02em', lineHeight: 1.3 }}>
-          Today&apos;s operational position
+        <Typography
+          component="h1"
+          sx={{
+            fontFamily: FONT,
+            fontWeight: 800,
+            fontSize: { xs: '2rem', md: '2.3rem' },
+            lineHeight: 1.08,
+            letterSpacing: '-0.032em',
+            color: NAVY,
+          }}
+        >
+          Dashboard
         </Typography>
-        <Typography sx={{ color: 'rgba(203,213,225,0.56)', fontSize: '0.7rem', mt: 0.4, lineHeight: 1.5 }}>
-          Clinic load and inpatient capacity right now.
+        <Typography sx={{ color: MUTED, fontSize: '0.94rem', mt: 0.95, lineHeight: 1.5 }}>
+          A real-time view of today&apos;s hospital operations.
         </Typography>
       </Box>
-      <Box
-        sx={{
-          display: 'grid',
-          gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', md: 'repeat(4, minmax(0, 1fr))' },
-          gap: { xs: '14px 16px', md: 0 },
-        }}
-      >
-        {items.map(({ label, value, note }, index) => (
-          <Box
-            key={label}
-            sx={{
-              pl: { xs: 0, md: index === 0 ? 0 : 1.85 },
-              pr: { md: 1.25 },
-              borderLeft: { xs: 'none', md: index === 0 ? 'none' : '1px solid rgba(255,255,255,0.12)' },
-            }}
-          >
-            <Typography
-              component="div"
-              sx={{
-                color: 'rgba(203,213,225,0.65)',
-                fontFamily: '"Manrope Variable", Manrope, sans-serif',
-                fontSize: '0.6094rem',
-                fontWeight: 700,
-                letterSpacing: '0.095em',
-                textTransform: 'uppercase',
-                lineHeight: 1.4,
-              }}
-            >
-              {label}
-            </Typography>
-            <Typography
-              className="mono"
-              sx={{
-                fontFamily: '"Manrope Variable", Manrope, sans-serif',
-                fontWeight: 800,
-                fontSize: { xs: '1.65rem', md: '1.75rem' },
-                letterSpacing: '-0.035em',
-                lineHeight: 1.15,
-                mt: 0.55,
-                color: '#FFFFFF',
-              }}
-            >
-              {value}
-            </Typography>
-            <Typography sx={{ fontSize: '0.67rem', color: 'rgba(203,213,225,0.48)', mt: 0.3 }}>{note}</Typography>
-          </Box>
-        ))}
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.1, flexWrap: 'wrap', maxWidth: '100%' }}>
+        <Button component={RouterLink} to="/appointments?new=1" variant="outlined" startIcon={<CalendarPlus size={17} />} sx={outlineButtonSx}>
+          Book appointment
+        </Button>
+        <Button component={RouterLink} to="/admissions?new=1" variant="contained" disableElevation startIcon={<BedDouble size={17} />} sx={solidButtonSx}>
+          Admit patient
+        </Button>
       </Box>
     </Box>
   );
 }
 
-function WatchEmpty({ icon: Icon, text }: { icon: LucideIcon; text: string }) {
+interface StatCard {
+  label: string;
+  value: number;
+  icon: LucideIcon;
+  to: string;
+  accent?: boolean;
+}
+
+function MetricCards({ stats }: { stats: StatCard[] }) {
   return (
-    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, py: 2.5, color: 'text.secondary' }}>
-      <Icon size={15} />
-      <Typography variant="caption">{text}</Typography>
+    <Box
+      sx={{
+        display: 'grid',
+        gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(4, minmax(0, 1fr))' },
+        gap: { xs: 1.5, sm: '20px' },
+        mb: { xs: 2, sm: '22px' },
+      }}
+    >
+      {stats.map((stat) => {
+        const Icon = stat.icon;
+        return (
+          <Box
+            key={stat.label}
+            component={RouterLink}
+            to={stat.to}
+            aria-label={`${stat.label}: ${stat.value}. Open details`}
+            sx={{
+              ...cardSx,
+              position: 'relative',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 2,
+              minHeight: 108,
+              px: '18px',
+              py: '20px',
+              [compactDesktop]: { gap: 1.25, minHeight: 94, px: '13px', py: '16px' },
+              overflow: 'hidden',
+              textDecoration: 'none',
+              color: 'inherit',
+              transition: 'transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease',
+              '&:hover': {
+                borderColor: '#C4E3DE',
+                transform: 'translateY(-1px)',
+                boxShadow: '0 2px 4px rgba(16, 38, 60, 0.04), 0 14px 30px rgba(16, 38, 60, 0.07)',
+              },
+              '&:focus-visible': { outline: `2px solid ${TEAL}`, outlineOffset: 2 },
+            }}
+          >
+            {stat.accent && (
+              <Box component="span" aria-hidden sx={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 4, backgroundColor: TEAL }} />
+            )}
+            <Box
+              aria-hidden
+              sx={{
+                width: 56,
+                height: 56,
+                borderRadius: '14px',
+                backgroundColor: TEAL_SOFT,
+                color: TEAL,
+                display: 'grid',
+                placeItems: 'center',
+                flexShrink: 0,
+                [compactDesktop]: { width: 46, height: 46, borderRadius: '12px' },
+              }}
+            >
+              <Icon size={27} strokeWidth={1.9} />
+            </Box>
+            <Box sx={{ minWidth: 0 }}>
+              <Typography
+                component="div"
+                sx={{
+                  fontFamily: FONT,
+                  fontWeight: 700,
+                  fontSize: '0.875rem',
+                  color: NAVY_SOFT,
+                  lineHeight: 1.35,
+                  whiteSpace: 'nowrap',
+                  [compactDesktop]: { fontSize: '0.745rem' },
+                }}
+              >
+                {stat.label}
+              </Typography>
+              <Typography
+                component="div"
+                sx={{
+                  fontFamily: FONT,
+                  fontWeight: 800,
+                  fontSize: '2rem',
+                  lineHeight: 1.12,
+                  letterSpacing: '-0.03em',
+                  color: NAVY,
+                  mt: 0.45,
+                  fontVariantNumeric: 'tabular-nums',
+                  [compactDesktop]: { fontSize: '1.62rem', mt: 0.3 },
+                }}
+              >
+                {stat.value}
+              </Typography>
+            </Box>
+          </Box>
+        );
+      })}
     </Box>
+  );
+}
+
+function AppointmentsCard({ appointments }: { appointments: DashboardAppointment[] }) {
+  const rows = appointments.slice(0, 4);
+  return (
+    <Card sx={{ ...cardSx, display: 'flex', flexDirection: 'column', overflow: 'hidden', height: '100%', minWidth: 0 }}>
+      <Box
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: { xs: 1, sm: 1.5 },
+          px: { xs: 2, sm: '22px' },
+          pt: { xs: 1.8, sm: 2.05 },
+          pb: { xs: 1.35, sm: 1.5 },
+        }}
+      >
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+          <CalendarDays size={22} strokeWidth={1.9} style={{ color: TEAL, flexShrink: 0 }} aria-hidden />
+          <Typography component="h2" sx={{ fontFamily: FONT, fontWeight: 700, fontSize: { xs: '0.95rem', sm: '1.22rem' }, letterSpacing: '-0.018em', color: NAVY }}>
+            Today&apos;s appointments
+          </Typography>
+        </Box>
+        <Button
+          component={RouterLink}
+          to="/appointments"
+          endIcon={<ArrowRight size={17} />}
+          sx={{
+            color: TEAL_DARK,
+            fontWeight: 700,
+            fontSize: { xs: '0.74rem', sm: '0.85rem' },
+            px: 0.75,
+            py: 0.4,
+            minWidth: 0,
+            whiteSpace: 'nowrap',
+            '& .MuiButton-endIcon': { ml: 0.5, transition: 'transform 140ms ease' },
+            '&:hover': { backgroundColor: 'transparent', color: '#075E57', '& .MuiButton-endIcon': { transform: 'translateX(2px)' } },
+          }}
+        >
+          View schedule
+        </Button>
+      </Box>
+
+      {rows.length === 0 ? (
+        <Box sx={{ flex: 1, display: 'grid', placeItems: 'center', minHeight: 300 }}>
+          <EmptyState icon={CalendarDays} title="No appointments scheduled today" description="Booked visits for today will appear in this schedule." compact />
+        </Box>
+      ) : (
+        <>
+        <TableContainer sx={{ display: { xs: 'none', sm: 'block' }, px: { xs: '12px', sm: '18px' }, pb: 1.5, flex: 1, [compactDesktop]: { px: '12px' } }}>
+          <Table
+            aria-label="Today's appointments"
+            sx={{
+              minWidth: { xs: 540, lg: 520 },
+              tableLayout: 'fixed',
+              borderCollapse: 'separate',
+              borderSpacing: 0,
+              '& .MuiTableCell-root': { border: 0, fontFamily: 'inherit' },
+            }}
+          >
+            <TableHead>
+              <TableRow>
+                {[
+                  { label: 'Time', width: '13%', align: 'left' as const },
+                  { label: 'Patient', width: '24%', align: 'left' as const },
+                  { label: 'Doctor', width: '24%', align: 'left' as const },
+                  { label: 'Purpose', width: '22%', align: 'left' as const },
+                  { label: 'Status', width: '17%', align: 'right' as const },
+                ].map((col, index) => (
+                  <TableCell
+                    key={col.label}
+                    align={col.align}
+                    sx={{
+                      width: col.width,
+                      py: '10px',
+                      pl: index === 0 ? '14px' : '10px',
+                      pr: index === 4 ? '12px' : '10px',
+                      [compactDesktop]: { pl: index === 0 ? '11px' : '7px', pr: index === 4 ? '10px' : '7px' },
+                      backgroundColor: '#F4F8FB',
+                      color: '#5E7186',
+                      fontFamily: FONT,
+                      fontWeight: 700,
+                      fontSize: '0.68rem',
+                      letterSpacing: '0.075em',
+                      textTransform: 'uppercase',
+                      lineHeight: 1.3,
+                      ...(index === 0 && { borderTopLeftRadius: '7px', borderBottomLeftRadius: '7px' }),
+                      ...(index === 4 && { borderTopRightRadius: '7px', borderBottomRightRadius: '7px' }),
+                    }}
+                  >
+                    {col.label}
+                  </TableCell>
+                ))}
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {rows.map((appointment, index) => (
+                <TableRow
+                  key={appointment.id}
+                  sx={{
+                    '& td': {
+                      py: { xs: '13px', sm: '16px' },
+                      [wideDesktop]: { py: '18px' },
+                      pl: '10px',
+                      pr: '10px',
+                      verticalAlign: 'middle',
+                      borderBottom: index === rows.length - 1 ? 0 : '1px solid #EDF2F7',
+                      [compactDesktop]: { pl: '7px', pr: '7px' },
+                    },
+                    '& td:first-of-type': { pl: '14px', [compactDesktop]: { pl: '11px' } },
+                    '& td:last-of-type': { pr: '12px', [compactDesktop]: { pr: '10px' } },
+                    '&:hover td': { backgroundColor: '#FAFCFE' },
+                  }}
+                >
+                  <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                    <Typography sx={{ fontFamily: FONT, fontWeight: 800, fontSize: '0.85rem', color: NAVY, lineHeight: 1.35, [compactDesktop]: { fontSize: '0.79rem' } }}>
+                      {formatTime(appointment.startTime)}
+                    </Typography>
+                  </TableCell>
+                  <TableCell>
+                    <Typography title={appointment.patientName} sx={{ fontWeight: 700, fontSize: '0.85rem', color: NAVY, lineHeight: 1.35, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', [compactDesktop]: { fontSize: '0.8rem' } }}>
+                      {appointment.patientName}
+                    </Typography>
+                    <Typography className="mono" sx={{ fontSize: '0.69rem', color: '#7B8DA1', mt: '3px', lineHeight: 1.3, whiteSpace: 'nowrap', [compactDesktop]: { fontSize: '0.64rem' } }}>
+                      {appointment.patientCode}
+                    </Typography>
+                  </TableCell>
+                  <TableCell>
+                    <Typography title={doctorName(appointment.doctorName)} sx={{ fontWeight: 600, fontSize: '0.83rem', color: NAVY, lineHeight: 1.35, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', [compactDesktop]: { fontSize: '0.77rem' } }}>
+                      {doctorName(appointment.doctorName)}
+                    </Typography>
+                    <Typography title={appointment.departmentName} sx={{ fontSize: '0.74rem', color: MUTED, mt: '3px', lineHeight: 1.35, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', [compactDesktop]: { fontSize: '0.69rem' } }}>
+                      {appointment.departmentName}
+                    </Typography>
+                  </TableCell>
+                  <TableCell>
+                    <Typography
+                      title={appointment.reason}
+                      sx={{
+                        fontSize: '0.79rem',
+                        color: '#334E68',
+                        lineHeight: 1.45,
+                        [compactDesktop]: { fontSize: '0.73rem' },
+                        display: '-webkit-box',
+                        WebkitLineClamp: 2,
+                        WebkitBoxOrient: 'vertical',
+                        overflow: 'hidden',
+                      }}
+                    >
+                      {appointment.reason}
+                    </Typography>
+                  </TableCell>
+                  <TableCell align="right">
+                    <StatusPill status={appointment.status} />
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
+        <Box
+          component="ul"
+          aria-label="Today's appointments"
+          sx={{ display: { xs: 'flex', sm: 'none' }, flexDirection: 'column', listStyle: 'none', m: 0, mt: 0.25, px: 2, pb: 1, flex: 1 }}
+        >
+          {rows.map((appointment, index) => (
+            <Box
+              component="li"
+              key={appointment.id}
+              sx={{ py: 1.45, borderBottom: index === rows.length - 1 ? 0 : '1px solid #EDF2F7' }}
+            >
+              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, mb: 0.65 }}>
+                <Typography sx={{ fontFamily: FONT, fontWeight: 800, fontSize: '0.82rem', color: TEAL_DARK, lineHeight: 1.35 }}>
+                  {formatTime(appointment.startTime)}
+                </Typography>
+                <StatusPill status={appointment.status} />
+              </Box>
+              <Typography sx={{ fontWeight: 700, fontSize: '0.84rem', color: NAVY, lineHeight: 1.35 }}>
+                {appointment.patientName}
+                <Box component="span" className="mono" sx={{ color: '#7B8DA1', fontWeight: 500, fontSize: '0.67rem', ml: 0.7 }}>
+                  {appointment.patientCode}
+                </Box>
+              </Typography>
+              <Typography sx={{ fontSize: '0.75rem', color: MUTED, mt: '3px', lineHeight: 1.4 }}>
+                {doctorName(appointment.doctorName)} · {appointment.departmentName}
+              </Typography>
+              <Typography sx={{ fontSize: '0.75rem', color: '#334E68', mt: '3px', lineHeight: 1.45 }}>
+                {appointment.reason}
+              </Typography>
+            </Box>
+          ))}
+        </Box>
+        </>
+      )}
+    </Card>
+  );
+}
+
+function CabinOccupancyCard({ data }: { data: DashboardData }) {
+  const { availableCabins: available, occupiedCabins: occupied, maintenanceCabins: maintenance, totalCabins: total } = data.metrics;
+  const rate = total > 0 ? Math.round((occupied / total) * 100) : 0;
+  const fraction = total > 0 ? Math.min(1, occupied / total) : 0;
+  const radius = 58;
+  const circumference = 2 * Math.PI * radius;
+
+  const legend = [
+    { label: 'Available', value: available, color: NAVY },
+    { label: 'Occupied', value: occupied, color: '#12A398' },
+    { label: 'Maintenance', value: maintenance, color: '#C7D4E0' },
+  ];
+
+  return (
+    <Card sx={{ ...cardSx, minWidth: 0 }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: '10px', px: { xs: 2, sm: '22px' }, pt: 2.1, pb: 0.65 }}>
+        <BedDouble size={22} strokeWidth={1.9} style={{ color: TEAL }} aria-hidden />
+        <Typography component="h2" sx={{ fontFamily: FONT, fontWeight: 700, fontSize: { xs: '1rem', sm: '1.22rem' }, letterSpacing: '-0.018em', color: NAVY }}>
+          Cabin occupancy
+        </Typography>
+      </Box>
+      <Box
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 2.25,
+          px: { xs: 2, sm: '22px' },
+          pt: 1.05,
+          pb: 2.2,
+          [compactDesktop]: { gap: 1.5 },
+        }}
+      >
+        <Box
+          sx={{
+            position: 'relative',
+            width: { xs: 132, sm: 150 },
+            height: { xs: 132, sm: 150 },
+            flexShrink: 0,
+            [compactDesktop]: { width: 128, height: 128 },
+          }}
+        >
+          <svg
+            viewBox="0 0 160 160"
+            width="100%"
+            height="100%"
+            role="img"
+            aria-label={`Cabin occupancy: ${rate}% occupied. ${available} available, ${occupied} occupied, ${maintenance} maintenance.`}
+          >
+            <circle cx="80" cy="80" r={radius} fill="none" stroke="#E7EEF3" strokeWidth="17" />
+            {fraction > 0 && (
+              <circle
+                cx="80"
+                cy="80"
+                r={radius}
+                fill="none"
+                stroke="#12A398"
+                strokeWidth="17"
+                strokeLinecap={fraction >= 0.995 ? 'butt' : 'round'}
+                strokeDasharray={circumference}
+                strokeDashoffset={circumference * (1 - fraction)}
+                transform="rotate(-90 80 80)"
+                style={{ transition: 'stroke-dashoffset 500ms ease' }}
+              />
+            )}
+          </svg>
+          <Box sx={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' }}>
+            <Typography
+              component="div"
+              sx={{
+                fontFamily: FONT,
+                fontWeight: 800,
+                fontSize: { xs: '1.7rem', sm: '1.9rem' },
+                lineHeight: 1.05,
+                letterSpacing: '-0.03em',
+                color: NAVY,
+                fontVariantNumeric: 'tabular-nums',
+              }}
+            >
+              {rate}%
+            </Typography>
+            <Typography component="div" sx={{ fontSize: '0.78rem', color: MUTED, mt: 0.45, fontWeight: 500 }}>
+              Occupied
+            </Typography>
+          </Box>
+        </Box>
+
+        <Box aria-hidden sx={{ width: '1px', alignSelf: 'stretch', my: 1.15, backgroundColor: '#E7EEF3', display: { xs: 'none', sm: 'block' }, flexShrink: 0 }} />
+
+        <Box component="dl" sx={{ flex: 1, minWidth: 0, m: 0, display: 'flex', flexDirection: 'column', gap: 1.65, [compactDesktop]: { gap: 1.25 } }}>
+          {legend.map((row) => (
+            <Box key={row.label} sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+              <Box component="dt" sx={{ display: 'inline-flex', alignItems: 'center', gap: 1.05, m: 0, fontSize: { xs: '0.8rem', sm: '0.85rem' }, color: '#334E68', fontWeight: 500, whiteSpace: 'nowrap', [compactDesktop]: { fontSize: '0.78rem' } }}>
+                <Box component="span" aria-hidden sx={{ width: 9, height: 9, borderRadius: '50%', backgroundColor: row.color, flexShrink: 0 }} />
+                {row.label}
+              </Box>
+              <Typography component="dd" sx={{ m: 0, fontFamily: FONT, fontWeight: 800, fontSize: { xs: '1rem', sm: '1.08rem' }, color: NAVY, fontVariantNumeric: 'tabular-nums', lineHeight: 1.2 }}>
+                {row.value}
+              </Typography>
+            </Box>
+          ))}
+        </Box>
+      </Box>
+    </Card>
+  );
+}
+
+function UpcomingOperationCard({ operations }: { operations: DashboardOperation[] }) {
+  // The panel highlights the next scheduled procedure; the full list lives on Operations.
+  const nextOperation = operations[0] ?? null;
+
+  return (
+    <Card sx={{ ...cardSx, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: '10px', px: { xs: 2, sm: '22px' }, pt: 2.1, pb: 1.15, [compactDesktop]: { px: '16px' } }}>
+        <Scissors size={22} strokeWidth={1.9} style={{ color: TEAL }} aria-hidden />
+        <Typography component="h2" sx={{ fontFamily: FONT, fontWeight: 700, fontSize: { xs: '1rem', sm: '1.22rem' }, letterSpacing: '-0.018em', color: NAVY }}>
+          Upcoming operations
+        </Typography>
+      </Box>
+
+      {!nextOperation ? (
+        <Box sx={{ flex: 1, display: 'grid', placeItems: 'center', px: 2.25, pb: 2.4, minHeight: 96 }}>
+          <Typography sx={{ fontSize: '0.8125rem', color: MUTED }}>No operations scheduled ahead.</Typography>
+        </Box>
+      ) : (
+        <Box sx={{ px: { xs: 2, sm: '22px' }, pb: 2.25, pt: 0.35, flex: 1, display: 'flex', alignItems: 'center', [compactDesktop]: { px: '16px' } }}>
+          <Box
+            component={RouterLink}
+            to="/operations"
+            aria-label={`Next operation: ${nextOperation.operationName} on ${formatDate(nextOperation.operationDate, 'd MMM yyyy')} at ${formatTime(nextOperation.startTime)}. Open operations`}
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '14px',
+              width: '100%',
+              p: '6px',
+              m: '-6px',
+              [compactDesktop]: { gap: '10px' },
+              borderRadius: '10px',
+              textDecoration: 'none',
+              color: 'inherit',
+              transition: 'background-color 140ms ease',
+              '&:hover': { backgroundColor: '#F5FAF9' },
+              '&:focus-visible': { outline: `2px solid ${TEAL}`, outlineOffset: 2 },
+            }}
+          >
+            <Box
+              aria-hidden
+              sx={{
+                width: 54,
+                height: 58,
+                borderRadius: '12px',
+                [compactDesktop]: { width: 46, height: 50, borderRadius: '10px' },
+                backgroundColor: TEAL_SOFT,
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+              }}
+            >
+              <Typography component="span" sx={{ fontFamily: FONT, fontSize: '0.58rem', fontWeight: 800, letterSpacing: '0.07em', color: '#0B8278', lineHeight: 1.1, textTransform: 'uppercase' }}>
+                {formatDate(nextOperation.operationDate, 'MMM')}
+              </Typography>
+              <Typography component="span" sx={{ fontFamily: FONT, fontWeight: 800, fontSize: '1.28rem', lineHeight: 1.1, color: '#0B6E66', mt: '2px' }}>
+                {formatDate(nextOperation.operationDate, 'd')}
+              </Typography>
+            </Box>
+            <Box sx={{ minWidth: 0, flex: 1 }}>
+              <Typography
+                title={nextOperation.operationName}
+                sx={{
+                  fontFamily: FONT,
+                  fontWeight: 700,
+                  fontSize: '0.87rem',
+                  lineHeight: 1.42,
+                  color: NAVY,
+                  [compactDesktop]: { fontSize: '0.79rem' },
+                  display: '-webkit-box',
+                  WebkitLineClamp: 2,
+                  WebkitBoxOrient: 'vertical',
+                  overflow: 'hidden',
+                }}
+              >
+                {nextOperation.operationName}
+              </Typography>
+              <Typography sx={{ fontSize: '0.77rem', color: MUTED, mt: '4px', lineHeight: 1.4, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: { xs: 'normal', sm: 'nowrap' }, [compactDesktop]: { fontSize: '0.7rem' } }}>
+                {nextOperation.patientName} · {doctorName(nextOperation.doctorName)}
+              </Typography>
+            </Box>
+            <Box
+              component="span"
+              sx={{
+                flexShrink: 0,
+                px: '11px',
+                py: '7px',
+                borderRadius: '7px',
+                border: `1px solid ${BORDER}`,
+                backgroundColor: '#F7FAFC',
+                fontFamily: FONT,
+                fontWeight: 700,
+                fontSize: '0.76rem',
+                color: NAVY,
+                whiteSpace: 'nowrap',
+                lineHeight: 1.2,
+                [compactDesktop]: { px: '8px', py: '5px', fontSize: '0.69rem' },
+              }}
+            >
+              {formatTime(nextOperation.startTime)}
+            </Box>
+          </Box>
+        </Box>
+      )}
+    </Card>
   );
 }
 
 function DashboardSkeleton() {
   return (
     <Box>
-      <Skeleton variant="text" width={130} height={16} />
-      <Skeleton variant="text" width={280} height={34} sx={{ mt: 0.4 }} />
-      <Skeleton variant="text" width={430} height={18} />
-      <Skeleton variant="rounded" height={102} sx={{ mt: 2.25, borderRadius: '8px' }} />
-      <Skeleton variant="rounded" height={86} sx={{ mt: 1.5, borderRadius: '8px' }} />
-      <Skeleton variant="rounded" height={300} sx={{ mt: 1.5, borderRadius: '8px' }} />
-      <Skeleton variant="rounded" height={210} sx={{ mt: 1.5, borderRadius: '8px' }} />
+      <Skeleton variant="text" width={140} height={16} />
+      <Skeleton variant="text" width={230} height={42} sx={{ mt: 0.6 }} />
+      <Skeleton variant="text" width={310} height={20} sx={{ mt: 0.4 }} />
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(4, 1fr)' }, gap: '20px', mt: 3.25 }}>
+        {[0, 1, 2, 3].map((item) => (
+          <Skeleton key={item} variant="rounded" height={108} sx={{ borderRadius: '14px' }} />
+        ))}
+      </Box>
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 1.5fr) minmax(0, 1fr)' }, gap: '18px', mt: '20px' }}>
+        <Skeleton variant="rounded" height={430} sx={{ borderRadius: '14px' }} />
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: '1fr' }, gap: '18px' }}>
+          <Skeleton variant="rounded" height={210} sx={{ borderRadius: '14px' }} />
+          <Skeleton variant="rounded" height={202} sx={{ borderRadius: '14px' }} />
+        </Box>
+      </Box>
     </Box>
   );
 }
 
 export default function DashboardPage() {
-  useDocumentTitle('Operations overview');
-  const { isAdmin } = useAuth();
-  const [watchTab, setWatchTab] = useState<WatchTab>('operations');
-
-  // The overview is a live snapshot; range-based trend analysis lives on /analytics.
+  useDocumentTitle('Dashboard');
+  // Shares the default 30-day query cache with the Analytics page; every number below is live.
   const params = { range: '30d' as const };
   const query = useQuery({
     queryKey: ['dashboard', params],
@@ -178,23 +710,6 @@ export default function DashboardPage() {
     placeholderData: keepPreviousData,
     staleTime: 15_000,
   });
-
-  const quickActions = (
-    <>
-      <Button component={RouterLink} to="/analytics" variant="outlined" size="small" startIcon={<ChartNoAxesCombined size={14} />}>
-        Analytics
-      </Button>
-      <Button component={RouterLink} to="/appointments?new=1" variant="outlined" size="small" startIcon={<CalendarPlus size={14} />}>
-        Book appointment
-      </Button>
-      <Button component={RouterLink} to="/admissions?new=1" variant="outlined" size="small" startIcon={<ClipboardPlus size={14} />}>
-        Admit patient
-      </Button>
-      <Button component={RouterLink} to="/billing?new=1" variant="contained" size="small" startIcon={<ReceiptText size={14} />}>
-        Create invoice
-      </Button>
-    </>
-  );
 
   if (query.isLoading && !query.data) {
     return (
@@ -207,8 +722,8 @@ export default function DashboardPage() {
   if (query.isError && !query.data) {
     return (
       <Box className="page-enter">
-        <PageHeader eyebrow="Hospital operations" title="Operations overview" actions={quickActions} />
-        <Card>
+        <PageHeading />
+        <Card sx={cardSx}>
           <ErrorState title="The dashboard could not be loaded" message={getErrorMessage(query.error)} onRetry={() => query.refetch()} />
         </Card>
       </Box>
@@ -216,335 +731,41 @@ export default function DashboardPage() {
   }
 
   const data = query.data as DashboardData;
-  const { metrics, charts } = data;
-  const occupancyRate = metrics.totalCabins === 0 ? 0 : Math.round((metrics.occupiedCabins / metrics.totalCabins) * 100);
-
-  const overviewItems = [
-    { label: 'Total patients', value: metrics.totalPatients, note: 'Registered & non-archived', icon: Users, to: '/patients' },
-    { label: 'Total doctors', value: metrics.totalDoctors, note: 'Active medical staff', icon: Stethoscope, to: '/doctors' },
-    {
-      label: 'Occupied cabins',
-      value: `${metrics.occupiedCabins} / ${metrics.totalCabins}`,
-      note: `${occupancyRate}% occupancy · ${metrics.availableCabins} available`,
-      icon: BedDouble,
-      to: '/cabins',
-    },
-    { label: 'Outstanding due', value: formatMoney(metrics.outstandingPayments), note: 'Unpaid invoice balances', icon: Wallet, tone: 'amber' as const, to: '/billing' },
+  const stats: StatCard[] = [
+    { label: 'Total patients', value: data.metrics.totalPatients, icon: Users, to: '/patients', accent: true },
+    { label: "Today's appointments", value: data.metrics.todaysAppointments, icon: CalendarDays, to: '/appointments' },
+    { label: 'Admitted patients', value: data.metrics.admittedPatients, icon: BedSingle, to: '/admissions' },
+    { label: 'Available cabins', value: data.metrics.availableCabins, icon: BedDouble, to: '/cabins' },
   ];
-
-  const cabinBreakdown = CABIN_TYPE_ORDER.map((type) => {
-    const row = charts.cabinOccupancy.find((entry) => entry.cabinType === type);
-    return row ?? { cabinType: type as DashboardData['charts']['cabinOccupancy'][number]['cabinType'], total: 0, available: 0, occupied: 0, maintenance: 0 };
-  });
-
-  const watchLink: { to: string; label: string } | null =
-    watchTab === 'operations'
-      ? { to: '/operations', label: 'All operations' }
-      : watchTab === 'admissions'
-        ? { to: '/admissions', label: 'All stays' }
-        : isAdmin
-          ? { to: '/admin/audit-log', label: 'Audit log' }
-          : null;
 
   return (
     <Box className="page-enter">
-      <PageHeader
-        eyebrow="Hospital operations"
-        title="Operations overview"
-        subtitle="Today's clinics, beds and theatre at a glance."
-        actions={quickActions}
-      />
+      <PageHeading />
 
-      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-        <OperationalBand data={data} />
+      <MetricCards stats={stats} />
 
-        <MetricStrip items={overviewItems} columns={{ xs: 2, sm: 2, md: 4, lg: 4 }} />
+      <Box
+        sx={{
+          display: 'grid',
+          gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 1.5fr) minmax(0, 1fr)' },
+          gap: '18px',
+          alignItems: 'stretch',
+        }}
+      >
+        <AppointmentsCard appointments={data.todayAppointments} />
 
-        {/* Today's essentials: clinic schedule + compact cabin summary */}
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 1.62fr) minmax(0, 1fr)' }, gap: 1.5, alignItems: 'start' }}>
-          <Card sx={{ overflow: 'hidden' }}>
-            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.25, px: 2.15, pt: 1.65, pb: 1.35 }}>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.85 }}>
-                <CalendarDays size={16} style={{ color: '#0D9488' }} />
-                <Box>
-                  <Typography variant="h6" component="h2" sx={{ fontSize: '0.9rem', lineHeight: 1.35 }}>
-                    Today&apos;s clinic schedule
-                  </Typography>
-                  <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', mt: 0.1, fontSize: '0.7rem' }}>
-                    {format(new Date(), 'EEEE, d MMMM yyyy')}
-                  </Typography>
-                </Box>
-              </Box>
-              <Button component={RouterLink} to="/appointments" size="small" endIcon={<ArrowRight size={13} />} sx={{ color: 'text.secondary', fontSize: '0.74rem' }}>
-                Appointments
-              </Button>
-            </Box>
-            {data.todayAppointments.length === 0 ? (
-              <Box sx={{ borderTop: '1px solid', borderColor: 'divider' }}>
-                <EmptyState icon={CalendarDays} title="No appointments scheduled today" description="Booked visits for today will appear in this schedule." compact />
-              </Box>
-            ) : (
-              <Box sx={{ borderTop: '1px solid', borderColor: 'divider' }}>
-                {data.todayAppointments.slice(0, 6).map((appointment) => (
-                  <Box
-                    key={appointment.id}
-                    sx={{
-                      display: 'grid',
-                      gridTemplateColumns: { xs: '62px minmax(0, 1fr) auto', md: '68px minmax(0, 1.25fr) minmax(0, 0.95fr) auto' },
-                      alignItems: 'center',
-                      columnGap: 1.5,
-                      rowGap: 0.35,
-                      px: 2.15,
-                      py: 1.05,
-                      borderBottom: '1px solid #EDF1F5',
-                      transition: 'background-color 130ms ease',
-                      '&:last-of-type': { borderBottom: 0 },
-                      '&:hover': { backgroundColor: '#F8FAFC' },
-                    }}
-                  >
-                    <Box sx={{ borderLeft: '2px solid #CBD5E1', pl: 1 }}>
-                      <Typography variant="body2" className="mono" sx={{ fontWeight: 700, lineHeight: 1.25, whiteSpace: 'nowrap', fontSize: '0.75rem' }}>
-                        {formatTime(appointment.startTime)}
-                      </Typography>
-                      <Typography variant="caption" className="mono" sx={{ color: 'text.disabled', fontSize: '0.66rem' }}>
-                        {formatTime(appointment.endTime)}
-                      </Typography>
-                    </Box>
-                    <Box sx={{ minWidth: 0 }}>
-                      <Typography variant="body2" sx={{ fontWeight: 600, lineHeight: 1.35, fontSize: '0.8rem' }} noWrap>
-                        {appointment.patientName}
-                        <Box component="span" className="mono" sx={{ display: { xs: 'none', sm: 'inline' }, color: 'text.disabled', fontWeight: 500, ml: 0.7, fontSize: '0.68rem' }}>
-                          {appointment.patientCode}
-                        </Box>
-                      </Typography>
-                      <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', fontSize: '0.7rem' }} noWrap>
-                        {appointment.reason}
-                      </Typography>
-                    </Box>
-                    <Box sx={{ display: { xs: 'none', md: 'block' }, minWidth: 0 }}>
-                      <Typography variant="body2" sx={{ fontWeight: 500, lineHeight: 1.35, fontSize: '0.78rem' }} noWrap>
-                        {doctorName(appointment.doctorName)}
-                      </Typography>
-                      <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', fontSize: '0.68rem' }} noWrap>
-                        {appointment.departmentName}
-                      </Typography>
-                    </Box>
-                    <StatusChip status={appointment.status} size="small" />
-                  </Box>
-                ))}
-                {data.todayAppointments.length > 6 && (
-                  <Box sx={{ px: 2.15, py: 1, borderTop: '1px solid #EDF1F5', display: 'flex', justifyContent: 'flex-end' }}>
-                    <Button component={RouterLink} to="/appointments" size="small" endIcon={<ArrowRight size={12} />} sx={{ color: 'text.secondary', fontSize: '0.71rem' }}>
-                      {data.todayAppointments.length - 6} more today
-                    </Button>
-                  </Box>
-                )}
-              </Box>
-            )}
-          </Card>
-
-          <Card sx={{ overflow: 'hidden' }}>
-            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.25, px: 2.15, pt: 1.65, pb: 1.35 }}>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.85 }}>
-                <BedDouble size={16} style={{ color: '#0D9488' }} />
-                <Box>
-                  <Typography variant="h6" component="h2" sx={{ fontSize: '0.9rem', lineHeight: 1.35 }}>
-                    Cabin availability
-                  </Typography>
-                  <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', mt: 0.1, fontSize: '0.7rem' }}>
-                    {metrics.availableCabins} available · {metrics.occupiedCabins} occupied · {metrics.maintenanceCabins} maintenance
-                  </Typography>
-                </Box>
-              </Box>
-              <Button component={RouterLink} to="/cabins" size="small" endIcon={<ArrowRight size={13} />} sx={{ color: 'text.secondary', fontSize: '0.74rem' }}>
-                Manage
-              </Button>
-            </Box>
-            <Box sx={{ borderTop: '1px solid', borderColor: 'divider', px: 2.15, py: 1.65 }}>
-              {data.cabins.length === 0 ? (
-                <EmptyState icon={BedDouble} title="No cabins configured" description="Add cabins to begin tracking inpatient capacity." compact />
-              ) : (
-                <>
-                  <Box sx={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', mb: 0.65 }}>
-                    <Typography className="medora-label" component="div">Current occupancy</Typography>
-                    <Typography className="mono" sx={{ fontSize: '0.78rem', fontWeight: 700, color: 'text.primary' }}>
-                      {metrics.occupiedCabins} / {metrics.totalCabins} · {occupancyRate}%
-                    </Typography>
-                  </Box>
-                  <Box sx={{ height: 6, borderRadius: '3px', backgroundColor: '#E8EDF3', overflow: 'hidden', mb: 1.65 }}>
-                    <Box sx={{ width: `${occupancyRate}%`, height: '100%', backgroundColor: '#16324F', borderRadius: '3px' }} />
-                  </Box>
-
-                  <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.15 }}>
-                    {cabinBreakdown.map((row) => {
-                      const pct = (value: number) => (row.total === 0 ? 0 : (value / row.total) * 100);
-                      return (
-                        <Box key={row.cabinType} sx={{ display: 'grid', gridTemplateColumns: '56px minmax(0, 1fr) 88px', alignItems: 'center', columnGap: 1.1 }}>
-                          <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 600, fontSize: '0.72rem' }}>
-                            {cabinTypeLabel(row.cabinType)}
-                          </Typography>
-                          {row.total === 0 ? (
-                            <Box sx={{ height: 8, borderRadius: '2px', backgroundColor: '#EDF1F5' }} />
-                          ) : (
-                            <Box
-                              sx={{ display: 'flex', height: 8, borderRadius: '2px', overflow: 'hidden', backgroundColor: '#EDF1F5', gap: '1px' }}
-                              title={`${row.available} available · ${row.occupied} occupied · ${row.maintenance} maintenance`}
-                            >
-                              {row.available > 0 && <Box sx={{ width: `${pct(row.available)}%`, backgroundColor: '#2DD4BF' }} />}
-                              {row.occupied > 0 && <Box sx={{ width: `${pct(row.occupied)}%`, backgroundColor: '#16324F' }} />}
-                              {row.maintenance > 0 && <Box sx={{ width: `${pct(row.maintenance)}%`, backgroundColor: '#F59E0B' }} />}
-                            </Box>
-                          )}
-                          <Typography className="mono" sx={{ fontSize: '0.7rem', color: row.available > 0 ? 'text.primary' : 'text.disabled', textAlign: 'right', fontWeight: 600, whiteSpace: 'nowrap' }}>
-                            {row.available} / {row.total} free
-                          </Typography>
-                        </Box>
-                      );
-                    })}
-                  </Box>
-
-                  <Box sx={{ mt: 1.65, pt: 1.25, borderTop: '1px solid', borderColor: 'divider', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap' }}>
-                    <Typography variant="caption" sx={{ color: 'text.secondary', fontSize: '0.68rem' }}>
-                      Floor-level status and rates are on the cabin board.
-                    </Typography>
-                    <Button component={RouterLink} to="/cabins" size="small" variant="outlined" sx={{ minHeight: 27, fontSize: '0.7rem', px: 1 }}>
-                      Open cabin board
-                    </Button>
-                  </Box>
-                </>
-              )}
-            </Box>
-          </Card>
+        <Box
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))', lg: '1fr' },
+            gridTemplateRows: { lg: 'auto 1fr' },
+            gap: '18px',
+            minWidth: 0,
+          }}
+        >
+          <CabinOccupancyCard data={data} />
+          <UpcomingOperationCard operations={data.upcomingOperations} />
         </Box>
-
-        {/* Deeper lists share one ledger surface and switch via tabs */}
-        <Card sx={{ overflow: 'hidden' }}>
-          <Box sx={{ px: 2.15, pt: 1.5, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap' }}>
-            <Typography variant="h6" component="h2" sx={{ fontSize: '0.9rem' }}>
-              Ward, theatre &amp; activity
-            </Typography>
-            {watchLink && (
-              <Button component={RouterLink} to={watchLink.to} size="small" endIcon={<ArrowRight size={13} />} sx={{ color: 'text.secondary', fontSize: '0.74rem' }}>
-                {watchLink.label}
-              </Button>
-            )}
-          </Box>
-          <Box sx={{ px: 1.5, borderBottom: '1px solid', borderColor: 'divider' }}>
-            <Tabs
-              value={watchTab}
-              onChange={(_event, next: WatchTab) => setWatchTab(next)}
-              variant="scrollable"
-              scrollButtons="auto"
-              allowScrollButtonsMobile
-              aria-label="Ward, theatre and activity views"
-              sx={{ minHeight: 42, '& .MuiTab-root': { minHeight: 42, fontSize: '0.76rem' } }}
-            >
-              <Tab value="operations" label={`Upcoming operations (${data.upcomingOperations.length})`} />
-              <Tab value="admissions" label={`Recent admissions (${data.recentAdmissions.length})`} />
-              <Tab value="activity" label="Recent activity" />
-            </Tabs>
-          </Box>
-
-          <Box sx={{ px: 2.15, py: 1.1 }}>
-            {watchTab === 'operations' &&
-              (data.upcomingOperations.length === 0 ? (
-                <WatchEmpty icon={Activity} text="No operations scheduled ahead." />
-              ) : (
-                data.upcomingOperations.slice(0, 6).map((operation, index) => (
-                  <Box
-                    key={operation.id}
-                    sx={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 1.15,
-                      py: 0.95,
-                      borderBottom: index === Math.min(5, data.upcomingOperations.length - 1) ? 'none' : '1px solid #EDF1F5',
-                    }}
-                  >
-                    <Box sx={{ width: 34, height: 36, border: '1px solid #DEE6EF', backgroundColor: '#F7F9FC', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                      <Typography component="span" sx={{ fontSize: 8.5, fontWeight: 700, textTransform: 'uppercase', color: '#0B7A70', lineHeight: 1.1, letterSpacing: '0.05em' }}>
-                        {formatDate(operation.operationDate, 'MMM')}
-                      </Typography>
-                      <Typography component="span" sx={{ fontFamily: '"Manrope Variable", Manrope, sans-serif', fontWeight: 800, fontSize: 14, lineHeight: 1.15, color: 'text.primary' }}>
-                        {formatDate(operation.operationDate, 'd')}
-                      </Typography>
-                    </Box>
-                    <Box sx={{ minWidth: 0, flex: 1 }}>
-                      <Typography variant="body2" sx={{ fontWeight: 600, lineHeight: 1.35, fontSize: '0.79rem' }} noWrap title={operation.operationName}>
-                        {operation.operationName}
-                      </Typography>
-                      <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', fontSize: '0.69rem' }} noWrap>
-                        {operation.patientName} · {doctorName(operation.doctorName)}
-                      </Typography>
-                    </Box>
-                    <Box sx={{ display: { xs: 'none', sm: 'block' }, textAlign: 'right', flexShrink: 0, minWidth: 96 }}>
-                      <Typography className="mono" sx={{ fontWeight: 600, color: 'text.primary', display: 'block', fontSize: '0.71rem' }}>
-                        {formatDate(operation.operationDate, 'EEE d MMM')} · {formatTime(operation.startTime)}
-                      </Typography>
-                      <Typography className="mono" sx={{ color: 'text.secondary', fontSize: '0.67rem' }}>
-                        {formatMoney(operation.cost, { compact: true })}
-                      </Typography>
-                    </Box>
-                  </Box>
-                ))
-              ))}
-
-            {watchTab === 'admissions' &&
-              (data.recentAdmissions.length === 0 ? (
-                <WatchEmpty icon={ClipboardPlus} text="No inpatient admissions yet." />
-              ) : (
-                data.recentAdmissions.slice(0, 6).map((admission, index) => (
-                  <Box
-                    key={admission.id}
-                    sx={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 1.1,
-                      py: 0.9,
-                      borderBottom: index === Math.min(5, data.recentAdmissions.length - 1) ? 'none' : '1px solid #EDF1F5',
-                    }}
-                  >
-                    <Box sx={{ width: 30, height: 30, display: 'grid', placeItems: 'center', border: '1px solid #DEE6EF', backgroundColor: '#F7F9FC', color: '#16324F', fontSize: 10.5, fontWeight: 700, fontFamily: '"Manrope Variable", Manrope, sans-serif', flexShrink: 0 }}>
-                      {initials(admission.patientName)}
-                    </Box>
-                    <Box sx={{ minWidth: 0, flex: 1 }}>
-                      <Typography variant="body2" sx={{ fontWeight: 600, lineHeight: 1.35, fontSize: '0.79rem' }} noWrap>
-                        {admission.patientName}
-                      </Typography>
-                      <Typography className="mono" variant="caption" sx={{ color: 'text.secondary', display: 'block', fontSize: '0.68rem' }} noWrap>
-                        {admission.cabinNumber} · {cabinTypeLabel(admission.cabinType)} · {formatDate(admission.admittedAt, 'd MMM')}
-                      </Typography>
-                    </Box>
-                    <StatusChip status={admission.status} size="small" />
-                  </Box>
-                ))
-              ))}
-
-            {watchTab === 'activity' &&
-              (data.recentActivity.length === 0 ? (
-                <WatchEmpty icon={Clock3} text="No recorded activity yet." />
-              ) : (
-                <Box sx={{ py: 0.35 }}>
-                  {data.recentActivity.slice(0, 5).map((item, index) => (
-                    <Box key={item.id} sx={{ display: 'flex', gap: 1.1, pb: index === Math.min(4, data.recentActivity.length - 1) ? 0 : 0.95, position: 'relative' }}>
-                      {index < Math.min(4, data.recentActivity.length - 1) && (
-                        <Box sx={{ position: 'absolute', left: 3.5, top: 10, bottom: -2, width: '1px', backgroundColor: '#DEE6EF' }} />
-                      )}
-                      <Box sx={{ width: 8, height: 8, borderRadius: '50%', backgroundColor: index === 0 ? '#0D9488' : '#FFFFFF', border: `2px solid ${index === 0 ? '#0D9488' : '#94A3B8'}`, mt: 0.65, flexShrink: 0, zIndex: 1 }} />
-                      <Box sx={{ minWidth: 0, flex: 1 }}>
-                        <Typography sx={{ fontSize: '0.77rem', lineHeight: 1.45, color: 'text.primary' }} className="line-clamp-2">
-                          {item.description}
-                        </Typography>
-                        <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', mt: 0.15, fontSize: '0.68rem' }}>
-                          {item.userName ?? 'System'} · {formatRelative(item.createdAt)}
-                        </Typography>
-                      </Box>
-                    </Box>
-                  ))}
-                </Box>
-              ))}
-          </Box>
-        </Card>
       </Box>
     </Box>
   );

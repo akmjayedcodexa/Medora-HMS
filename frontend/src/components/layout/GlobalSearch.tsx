@@ -80,18 +80,19 @@ export function GlobalSearch({ autoFocus = false, inDialog = false, onNavigate }
         sx={{
           display: 'flex',
           alignItems: 'center',
-          gap: 0.9,
-          height: 34,
-          px: 1.1,
-          borderRadius: '6px',
+          gap: 1,
+          height: 38,
+          px: 1.35,
+          borderRadius: '9px',
           border: '1px solid',
-          borderColor: open ? 'info.main' : 'divider',
-          backgroundColor: open ? '#FFFFFF' : '#F7F9FC',
-          boxShadow: open ? '0 0 0 3px rgba(37, 99, 235, 0.12)' : 'none',
+          borderColor: open ? '#0E9388' : '#E2E9F0',
+          backgroundColor: open ? '#FFFFFF' : '#F6F9FB',
+          boxShadow: open ? '0 0 0 3px rgba(14, 147, 136, 0.12)' : 'none',
           transition: 'border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease',
+          '&:hover': { borderColor: open ? '#0E9388' : '#C9D8E3' },
         }}
       >
-        <Search size={15} style={{ color: '#64748B', flexShrink: 0 }} />
+        <Search size={16} style={{ color: '#64748B', flexShrink: 0 }} />
         <InputBase
           inputRef={inputRef}
           autoFocus={autoFocus}

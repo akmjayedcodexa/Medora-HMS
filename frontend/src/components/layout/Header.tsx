@@ -13,7 +13,7 @@ interface Crumb {
 }
 
 function breadcrumbsFor(pathname: string): Crumb[] {
-  if (pathname === '/') return [{ label: 'Operations' }, { label: 'Overview' }];
+  if (pathname === '/') return [{ label: 'Operations' }, { label: 'Dashboard' }];
   if (pathname === '/analytics') return [{ label: 'Operations' }, { label: 'Analytics' }];
   if (pathname === '/appointments') return [{ label: 'Operations' }, { label: 'Appointments' }];
   if (pathname === '/doctors') return [{ label: 'Operations' }, { label: 'Doctors' }];
@@ -111,7 +111,7 @@ export function Header({ onOpenMobileNav }: HeaderProps) {
           </Breadcrumbs>
         </Box>
 
-        <Box sx={{ display: { xs: 'none', md: 'block' }, width: { md: 240, lg: 280, xl: 340 }, flexShrink: 0 }}>
+        <Box sx={{ display: { xs: 'none', md: 'block' }, width: { md: 250, lg: 340, xl: 390 }, flexShrink: 0 }}>
           <GlobalSearch />
         </Box>
 
@@ -129,20 +129,20 @@ export function Header({ onOpenMobileNav }: HeaderProps) {
           sx={{
             display: { xs: 'none', lg: 'flex' },
             alignItems: 'center',
-            gap: 0.7,
-            height: 34,
-            px: 1.1,
-            borderRadius: '6px',
-            border: '1px solid',
-            borderColor: 'divider',
-            color: 'text.secondary',
-            fontSize: '0.78125rem',
+            gap: 0.85,
+            height: 38,
+            px: 1.35,
+            borderRadius: '9px',
+            border: '1px solid #E2E9F0',
+            backgroundColor: '#FFFFFF',
+            color: '#334E68',
+            fontSize: '0.8rem',
             fontWeight: 500,
             whiteSpace: 'nowrap',
             flexShrink: 0,
           }}
         >
-          <CalendarDays size={14.5} style={{ color: '#64748B' }} />
+          <CalendarDays size={15.5} style={{ color: '#4B647A' }} />
           {today}
         </Box>
 

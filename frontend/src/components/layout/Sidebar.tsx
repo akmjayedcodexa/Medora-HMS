@@ -63,12 +63,23 @@ interface SidebarContentProps {
 
 function GroupLabel({ children }: { children: string }) {
   return (
-    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 1.2, mb: 0.85 }}>
-      <Typography component="span" sx={{ fontSize: 9.5, fontWeight: 700, letterSpacing: '0.135em', textTransform: 'uppercase', color: 'rgba(203,213,225,0.42)', whiteSpace: 'nowrap', fontFamily: '"Manrope Variable", Manrope, sans-serif' }}>
-        {children}
-      </Typography>
-      <Box component="span" sx={{ flex: 1, height: '1px', backgroundColor: 'rgba(255,255,255,0.075)' }} />
-    </Box>
+    <Typography
+      component="div"
+      sx={{
+        px: 1.2,
+        mb: 1.05,
+        fontSize: 9.5,
+        fontWeight: 700,
+        letterSpacing: '0.13em',
+        textTransform: 'uppercase',
+        color: 'rgba(214,230,238,0.62)',
+        whiteSpace: 'nowrap',
+        fontFamily: '"Manrope Variable", Manrope, sans-serif',
+        lineHeight: 1.4,
+      }}
+    >
+      {children}
+    </Typography>
   );
 }
 
@@ -100,26 +111,37 @@ function SidebarContent({ collapsed, onToggle, onNavigate, isMobile = false }: S
         aria-current={active ? 'page' : undefined}
         sx={{
           position: 'relative',
-          minHeight: 35,
-          mb: 0.25,
-          px: collapsed ? 0 : 1.2,
-          borderRadius: '4px',
+          minHeight: { xs: 38, lg: 39 },
+          mb: 0.5,
+          px: collapsed ? 0 : 1.45,
+          borderRadius: '8px',
           justifyContent: collapsed ? 'center' : 'flex-start',
-          gap: 1.15,
-          color: active ? '#FFFFFF' : 'rgba(214,224,236,0.68)',
-          backgroundColor: active ? 'rgba(45,212,191,0.10)' : 'transparent',
-          '&:hover': { backgroundColor: active ? 'rgba(45,212,191,0.14)' : 'rgba(255,255,255,0.045)', color: '#FFFFFF' },
-          '&.Mui-selected': { backgroundColor: 'rgba(45,212,191,0.10)', color: '#FFFFFF' },
-          '&.Mui-selected:hover': { backgroundColor: 'rgba(45,212,191,0.14)' },
-          '&::before': active
-            ? { content: '""', position: 'absolute', left: 0, top: 5, bottom: 5, width: 2, backgroundColor: '#2DD4BF' }
-            : undefined,
-          '& .MuiTouchRipple-root': { color: '#5EEAD4' },
+          gap: 1.25,
+          color: active ? '#FFFFFF' : 'rgba(224,237,244,0.82)',
+          backgroundColor: active ? 'transparent' : 'transparent',
+          background: active ? 'linear-gradient(90deg, #17A398 0%, #0E827A 100%)' : 'transparent',
+          boxShadow: active ? '0 5px 14px rgba(9, 92, 86, 0.30)' : 'none',
+          transition: 'background-color 150ms ease, color 150ms ease, box-shadow 150ms ease',
+          '&:hover': {
+            backgroundColor: active ? 'transparent' : 'rgba(255,255,255,0.06)',
+            background: active ? 'linear-gradient(90deg, #19AB9F 0%, #0F8C83 100%)' : 'rgba(255,255,255,0.06)',
+            color: '#FFFFFF',
+          },
+          '&.Mui-selected': {
+            backgroundColor: 'transparent',
+            background: 'linear-gradient(90deg, #17A398 0%, #0E827A 100%)',
+            color: '#FFFFFF',
+          },
+          '&.Mui-selected:hover': {
+            backgroundColor: 'transparent',
+            background: 'linear-gradient(90deg, #19AB9F 0%, #0F8C83 100%)',
+          },
+          '& .MuiTouchRipple-root': { color: '#A7F3EA' },
         }}
       >
-        <Icon size={16.5} strokeWidth={active ? 2.1 : 1.75} style={{ color: active ? '#5EEAD4' : 'rgba(203,213,225,0.52)', flexShrink: 0 }} />
+        <Icon size={18} strokeWidth={active ? 2.05 : 1.8} style={{ color: active ? '#FFFFFF' : 'rgba(214,230,238,0.72)', flexShrink: 0 }} />
         {!collapsed && (
-          <Typography component="span" sx={{ fontSize: '0.8125rem', fontWeight: active ? 600 : 500, letterSpacing: '-0.003em', flex: 1, whiteSpace: 'nowrap' }}>
+          <Typography component="span" sx={{ fontSize: '0.845rem', fontWeight: active ? 700 : 500, letterSpacing: '-0.004em', flex: 1, whiteSpace: 'nowrap' }}>
             {item.label}
           </Typography>
         )}
@@ -154,7 +176,7 @@ function SidebarContent({ collapsed, onToggle, onNavigate, isMobile = false }: S
               height: 6,
               borderRadius: '50%',
               backgroundColor: '#F59E0B',
-              border: '1.5px solid #0E2438',
+              border: '1.5px solid #0E2C39',
             }}
           />
         )}
@@ -171,22 +193,30 @@ function SidebarContent({ collapsed, onToggle, onNavigate, isMobile = false }: S
   };
 
   return (
-    <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', backgroundColor: '#0E2438', color: '#FFFFFF', borderRight: '1px solid rgba(255,255,255,0.06)' }}>
+    <Box
+      sx={{
+        height: '100%',
+        display: 'flex',
+        flexDirection: 'column',
+        background: 'linear-gradient(180deg, #0A2131 0%, #0B2939 46%, #0D3A43 100%)',
+        color: '#FFFFFF',
+        borderRight: '1px solid rgba(255,255,255,0.06)',
+      }}
+    >
       {/* Brand header */}
       <Box
         sx={{
           position: 'relative',
-          height: 64,
+          height: 70,
           flexShrink: 0,
           display: 'flex',
           alignItems: 'center',
           justifyContent: collapsed ? 'center' : 'space-between',
-          px: collapsed ? 1 : 2,
-          borderBottom: '1px solid rgba(255,255,255,0.07)',
-          '&::before': { content: '""', position: 'absolute', top: 0, left: 0, right: 0, height: 2, backgroundColor: '#0D9488' },
+          px: collapsed ? 1 : 2.15,
+          borderBottom: '1px solid rgba(255,255,255,0.075)',
         }}
       >
-        {collapsed ? <MedoraLogo variant="light" compact size={34} /> : <MedoraLogo variant="light" size={35} />}
+        {collapsed ? <MedoraLogo variant="light" compact size={36} /> : <MedoraLogo variant="light" size={39} />}
         {!isMobile && !collapsed && (
           <Tooltip title="Collapse sidebar" placement="right">
             <IconButton
@@ -227,41 +257,54 @@ function SidebarContent({ collapsed, onToggle, onNavigate, isMobile = false }: S
       )}
 
       {/* Navigation */}
-      <Box component="nav" aria-label="Main navigation" className="sidebar-scroll" sx={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', px: 1.15, pt: 1.85, pb: 1.25 }}>
+      <Box component="nav" aria-label="Main navigation" className="sidebar-scroll" sx={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', px: 1.3, pt: 1.65, pb: 1 }}>
         {!collapsed && <GroupLabel>Hospital operations</GroupLabel>}
         {operationsNav.map(renderItem)}
 
-        <Box sx={{ height: '1px', backgroundColor: 'rgba(255,255,255,0.07)', my: 1.65, mx: 0.75 }} />
+        <Box sx={{ height: '1px', backgroundColor: 'rgba(255,255,255,0.10)', my: 1.55, mx: 0.8 }} />
         {!collapsed && <GroupLabel>Administration</GroupLabel>}
         {adminNav.filter((item) => !item.adminOnly || isAdmin).map(renderItem)}
       </Box>
 
       {/* Signed-in identity */}
       {user && (
-        <Box sx={{ flexShrink: 0, px: 1.15, py: 1.2, borderTop: '1px solid rgba(255,255,255,0.07)' }}>
+        <Box sx={{ flexShrink: 0, px: 1.3, pb: 1.4 }}>
           <Tooltip title={collapsed ? `${user.fullName} · ${user.role === 'admin' ? 'Administrator' : 'Hospital staff'}` : ''} placement="right">
             <ListItemButton
               component={RouterLink}
               to="/profile"
               onClick={onNavigate}
               sx={{
-                p: collapsed ? 0.65 : 0.8,
-                minHeight: 44,
-                borderRadius: '4px',
+                p: collapsed ? 0.7 : 1.05,
+                minHeight: 54,
+                borderRadius: '9px',
                 justifyContent: collapsed ? 'center' : 'flex-start',
-                gap: 1,
-                '&:hover': { backgroundColor: 'rgba(255,255,255,0.055)' },
+                gap: 1.1,
+                backgroundColor: 'rgba(255,255,255,0.065)',
+                border: '1px solid rgba(255,255,255,0.09)',
+                '&:hover': { backgroundColor: 'rgba(255,255,255,0.10)' },
               }}
             >
-              <Avatar sx={{ width: 30, height: 30, fontSize: 11, borderRadius: '5px', backgroundColor: 'rgba(45,212,191,0.16)', color: '#99F6E4', border: '1px solid rgba(45,212,191,0.24)' }}>
+              <Avatar
+                sx={{
+                  width: 32,
+                  height: 32,
+                  fontSize: 11.5,
+                  fontWeight: 700,
+                  borderRadius: '7px',
+                  backgroundColor: 'rgba(7, 30, 43, 0.82)',
+                  color: '#F8FAFC',
+                  border: '1px solid rgba(255,255,255,0.16)',
+                }}
+              >
                 {initials(user.fullName)}
               </Avatar>
               {!collapsed && (
                 <Box sx={{ minWidth: 0, flex: 1 }}>
-                  <Typography sx={{ fontSize: '0.78125rem', fontWeight: 600, color: '#F1F5F9', lineHeight: 1.3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  <Typography sx={{ fontSize: '0.8125rem', fontWeight: 700, color: '#F8FAFC', lineHeight: 1.3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                     {user.fullName}
                   </Typography>
-                  <Typography sx={{ fontSize: '0.65625rem', color: 'rgba(203,213,225,0.5)', lineHeight: 1.35, letterSpacing: '0.01em' }}>
+                  <Typography sx={{ fontSize: '0.68rem', color: 'rgba(203,225,234,0.62)', lineHeight: 1.35, letterSpacing: '0.01em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                     {user.role === 'admin' ? 'System administrator' : 'Hospital staff'}
                   </Typography>
                 </Box>

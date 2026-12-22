@@ -65,7 +65,7 @@ export function AppLayout() {
           open={mobileOpen}
           onClose={() => setMobileOpen(false)}
           ModalProps={{ keepMounted: false }}
-          PaperProps={{ sx: { width: SIDEBAR_WIDTH, border: 0, backgroundColor: '#10283F' } }}
+          PaperProps={{ sx: { width: SIDEBAR_WIDTH, border: 0, backgroundColor: '#0B2939' } }}
         >
           <SidebarContent collapsed={false} onToggle={() => setMobileOpen(false)} onNavigate={() => setMobileOpen(false)} isMobile />
         </Drawer>
