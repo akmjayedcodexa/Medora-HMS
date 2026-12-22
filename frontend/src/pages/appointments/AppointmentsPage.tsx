@@ -23,8 +23,6 @@ import {
   ToggleButtonGroup,
   Tooltip,
   Typography,
-  useMediaQuery,
-  useTheme,
 } from '@mui/material';
 import {
   CalendarDays,
@@ -36,6 +34,7 @@ import {
   List,
   MoreHorizontal,
   Pencil,
+  Plus,
   RotateCcw,
   Search,
   UserX,
@@ -57,8 +56,6 @@ import {
 } from 'date-fns';
 import { useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { PageHeader } from '../../components/common/PageHeader';
-import { Panel } from '../../components/common/Panel';
 import { StatusChip } from '../../components/common/StatusChip';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
 import { SideDrawer } from '../../components/common/SideDrawer';
@@ -78,7 +75,6 @@ import {
   formatTime,
   initials,
   parseDateValue,
-  todayISO,
 } from '../../utils/format';
 import { getErrorMessage } from '../../utils/errors';
 import { statusLabel, statusTone, TONE_COLORS } from '../../utils/status';
@@ -87,6 +83,47 @@ type CalendarView = 'calendar' | 'list';
 type StatusAction = 'completed' | 'cancelled' | 'no_show';
 type SortField = 'appointmentDate' | 'patientName' | 'doctorName' | 'status';
 
+/* ------------------------------------------------------------------ */
+/* Scheduling UI tokens — aligned with the redesigned Dashboard and    */
+/* Analytics pages (navy + medical teal, soft 14px cards).             */
+/* ------------------------------------------------------------------ */
+const FONT = '"Manrope Variable", Manrope, "Inter Variable", sans-serif';
+const NAVY = '#10263C';
+const NAVY_SOFT = '#1D3853';
+const TEAL = '#0E9388';
+const TEAL_DARK = '#0B7A70';
+const MUTED = '#64748B';
+const BORDER = '#E2EAF1';
+const CARD_SHADOW = '0 1px 2px rgba(16, 38, 60, 0.03), 0 10px 26px rgba(16, 38, 60, 0.045)';
+const compactDesktop = '@media (min-width: 1200px) and (max-width: 1379px)';
+
+const cardSx = {
+  borderRadius: '14px',
+  border: `1px solid ${BORDER}`,
+  backgroundColor: '#FFFFFF',
+  boxShadow: CARD_SHADOW,
+} as const;
+
+const filterFieldSx = {
+  '& .MuiOutlinedInput-root': {
+    height: 44,
+    borderRadius: '9px',
+    backgroundColor: '#FFFFFF',
+    fontSize: '0.84rem',
+    color: NAVY,
+    fontWeight: 500,
+    '& fieldset': { borderColor: '#D6E1EA' },
+    '&:hover fieldset': { borderColor: '#B7C9D8' },
+    '&.Mui-focused': { boxShadow: '0 0 0 3px rgba(14, 147, 136, 0.12)' },
+    '&.Mui-focused fieldset': { borderColor: TEAL, borderWidth: '1px' },
+  },
+  '& .MuiInputBase-input': { py: '0', px: '12px' },
+  '& .MuiInputBase-input.MuiOutlinedInput-input': { height: 42, boxSizing: 'border-box' },
+  '& .MuiSelect-select': { py: '0 !important', pl: '13px !important', pr: '36px !important', display: 'flex', alignItems: 'center', height: 42 },
+  '& .MuiInputAdornment-root': { color: '#64748B', ml: '4px' },
+  '& input::placeholder': { color: '#7B8DA1', opacity: 1 },
+} as const;
+
 const statusFilters: { value: AppointmentStatus; label: string }[] = [
   { value: 'scheduled', label: 'Scheduled' },
   { value: 'completed', label: 'Completed' },
@@ -94,13 +131,17 @@ const statusFilters: { value: AppointmentStatus; label: string }[] = [
   { value: 'no_show', label: 'No-show' },
 ];
 
+function shortTimeLabel(time: string): string {
+  return formatTime(time).replace(':00', '').replace(' AM', 'a').replace(' PM', 'p');
+}
+
 function CalendarLegend() {
   return (
-    <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '5px 12px' }}>
+    <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: { xs: '4px 13px', sm: '4px 18px' }, [compactDesktop]: { gap: '4px 11px' } }}>
       {(['scheduled', 'completed', 'cancelled', 'no_show'] as AppointmentStatus[]).map((status) => (
-        <Box key={status} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.55 }}>
-          <Box sx={{ width: 7, height: 7, borderRadius: '2px', backgroundColor: TONE_COLORS[statusTone(status)].dot }} />
-          <Typography variant="caption" sx={{ color: 'text.secondary', fontSize: '0.7rem' }}>
+        <Box key={status} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.8, [compactDesktop]: { gap: 0.65 } }}>
+          <Box component="span" aria-hidden sx={{ width: 7, height: 7, borderRadius: '50%', backgroundColor: TONE_COLORS[statusTone(status)].dot, flexShrink: 0 }} />
+          <Typography component="span" sx={{ fontSize: { xs: '0.74rem', sm: '0.76rem' }, fontWeight: 600, color: '#334E68', lineHeight: 1.3, whiteSpace: 'nowrap', [compactDesktop]: { fontSize: '0.7rem' } }}>
             {statusLabel(status)}
           </Typography>
         </Box>
@@ -224,8 +265,6 @@ const STATUS_ACTION_COPY: Record<StatusAction, { title: string; description: str
 
 export default function AppointmentsPage() {
   useDocumentTitle('Appointments');
-  const theme = useTheme();
-  const sidePanelBesideCalendar = useMediaQuery('(min-width:1380px)');
   const toast = useToast();
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -347,15 +386,6 @@ export default function AppointmentsPage() {
 
   const selectedKey = format(selectedDay, 'yyyy-MM-dd');
   const selectedAppointments = appointmentsByDay.get(selectedKey) ?? [];
-  const monthStatusCounts = useMemo(() => {
-    const counts: Record<AppointmentStatus, number> = { scheduled: 0, completed: 0, cancelled: 0, no_show: 0 };
-    // The calendar query also loads leading/trailing days from adjacent months;
-    // count only appointments that actually fall inside the displayed month.
-    for (const appointment of calendarAppointments) {
-      if (isSameMonth(parseDateValue(appointment.appointmentDate), month)) counts[appointment.status] += 1;
-    }
-    return counts;
-  }, [calendarAppointments, month]);
 
   const listAppointments = listQuery.data?.data ?? [];
   const listMeta = listQuery.data?.meta;
@@ -413,40 +443,118 @@ export default function AppointmentsPage() {
     clearNewParams();
   };
 
-  const pageMetrics = calendarQuery.data?.meta;
   const actionCopy = statusAction ? STATUS_ACTION_COPY[statusAction.status] : null;
+  const filteredDoctors = (doctorsQuery.data?.data ?? []).filter((doctor) => !departmentId || String(doctor.departmentId) === departmentId);
 
   return (
     <Box className="page-enter">
-      <PageHeader
-        eyebrow="Outpatient scheduling"
-        title="Appointments"
-        subtitle="Manage outpatient bookings in calendar or list view. Each slot is checked against doctor and patient conflicts before confirmation."
-        actions={
-          <>
-            <ToggleButtonGroup
-              size="small"
-              exclusive
-              value={view}
-              onChange={(_event, next: CalendarView | null) => next && setView(next)}
-              aria-label="Appointment view"
-              sx={{ backgroundColor: '#FFFFFF' }}
-            >
-              <ToggleButton value="calendar" aria-label="Calendar view">
-                <CalendarDays size={14} /> Calendar
-              </ToggleButton>
-              <ToggleButton value="list" aria-label="List view">
-                <List size={14} /> List
-              </ToggleButton>
-            </ToggleButtonGroup>
-            <Button variant="contained" startIcon={<CalendarPlus size={16} />} onClick={openCreate}>
-              Book appointment
-            </Button>
-          </>
-        }
-      />
+      {/* Page heading — matches the Dashboard / Analytics header system */}
+      <Box sx={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 2.25, flexWrap: 'wrap', mb: 1.9 }}>
+        <Box sx={{ minWidth: 0 }}>
+          <Typography
+            component="div"
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 1,
+              color: TEAL,
+              fontFamily: FONT,
+              fontSize: '0.7rem',
+              fontWeight: 700,
+              letterSpacing: '0.14em',
+              textTransform: 'uppercase',
+              lineHeight: 1.4,
+              mb: 0.9,
+            }}
+          >
+            <Box component="span" aria-hidden sx={{ width: 22, height: 2, borderRadius: 1, backgroundColor: TEAL, display: 'inline-block' }} />
+            Outpatient scheduling
+          </Typography>
+          <Typography
+            component="h1"
+            sx={{
+              fontFamily: FONT,
+              fontWeight: 800,
+              fontSize: { xs: '2rem', md: '2.3rem' },
+              lineHeight: 1.08,
+              letterSpacing: '-0.032em',
+              color: NAVY,
+            }}
+          >
+            Appointments
+          </Typography>
+          <Typography sx={{ color: MUTED, fontSize: '0.94rem', mt: 0.9, lineHeight: 1.5 }}>
+            Manage and schedule patient visits.
+          </Typography>
+        </Box>
 
-      <Card sx={{ px: 1.75, py: 1.3, mb: 1.65, display: 'flex', alignItems: 'center', gap: 1.15, flexWrap: 'wrap' }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.1, flexWrap: 'wrap', maxWidth: '100%' }}>
+          <ToggleButtonGroup
+            exclusive
+            value={view}
+            onChange={(_event, next: CalendarView | null) => next && setView(next)}
+            aria-label="Appointment view"
+            sx={{
+              display: 'inline-flex',
+              gap: '2px',
+              p: '3px',
+              borderRadius: '10px',
+              border: '1px solid #DCE5ED',
+              backgroundColor: '#FFFFFF',
+              boxShadow: '0 1px 2px rgba(16, 38, 60, 0.03)',
+              '& .MuiToggleButtonGroup-grouped': {
+                m: 0,
+                border: 0,
+                borderRadius: '8px !important',
+                height: 38,
+                px: 1.75,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 0.85,
+                textTransform: 'none',
+                fontFamily: FONT,
+                fontWeight: 700,
+                fontSize: '0.84rem',
+                color: NAVY,
+                backgroundColor: 'transparent',
+                '&:hover': { backgroundColor: '#F3F7FA' },
+                '&.Mui-selected, &.Mui-selected:hover': { backgroundColor: '#132E43', color: '#FFFFFF' },
+                '&.Mui-selected svg': { color: '#FFFFFF' },
+              },
+            }}
+          >
+            <ToggleButton value="calendar" aria-label="Calendar view">
+              <CalendarDays size={16} /> Calendar
+            </ToggleButton>
+            <ToggleButton value="list" aria-label="List view">
+              <List size={16} /> List
+            </ToggleButton>
+          </ToggleButtonGroup>
+          <Button
+            variant="contained"
+            disableElevation
+            startIcon={<Plus size={17} />}
+            onClick={openCreate}
+            sx={{
+              height: 44,
+              px: '20px',
+              borderRadius: '9px',
+              backgroundColor: '#0E9187',
+              color: '#FFFFFF',
+              fontWeight: 700,
+              fontSize: '0.85rem',
+              boxShadow: '0 6px 16px rgba(14, 145, 135, 0.24)',
+              '& .MuiButton-startIcon': { mr: 0.9 },
+              '&:hover': { backgroundColor: '#0B7A70', boxShadow: '0 8px 20px rgba(14, 145, 135, 0.3)' },
+            }}
+          >
+            Book appointment
+          </Button>
+        </Box>
+      </Box>
+
+      {/* Filter bar */}
+      <Card sx={{ ...cardSx, px: '14px', py: '12px', mb: 1.9, display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
         <TextField
           placeholder="Search patient or doctor"
           value={searchInput}
@@ -454,11 +562,11 @@ export default function AppointmentsPage() {
             setSearchInput(event.target.value);
             setPage(0);
           }}
-          sx={{ width: { xs: '100%', sm: 245 } }}
+          sx={[filterFieldSx, { width: { xs: '100%', sm: 236, lg: 270 } }]}
           InputProps={{
             startAdornment: (
               <InputAdornment position="start">
-                <Search size={15} style={{ color: '#64748B' }} />
+                <Search size={17} />
               </InputAdornment>
             ),
             endAdornment: searchInput ? (
@@ -481,7 +589,7 @@ export default function AppointmentsPage() {
             }
             setPage(0);
           }}
-          sx={{ width: { xs: 'calc(50% - 8px)', sm: 170 } }}
+          sx={[filterFieldSx, { width: { xs: 'calc(50% - 6px)', sm: 158, lg: 180 } }]}
           SelectProps={{ displayEmpty: true }}
           inputProps={{ 'aria-label': 'Filter by department' }}
         >
@@ -499,18 +607,16 @@ export default function AppointmentsPage() {
             setDoctorId(event.target.value);
             setPage(0);
           }}
-          sx={{ width: { xs: 'calc(50% - 8px)', sm: 180 } }}
+          sx={[filterFieldSx, { width: { xs: 'calc(50% - 6px)', sm: 178, lg: 200 } }]}
           SelectProps={{ displayEmpty: true, MenuProps: { PaperProps: { sx: { maxHeight: 320 } } } }}
           inputProps={{ 'aria-label': 'Filter by doctor' }}
         >
           <MenuItem value="">All doctors</MenuItem>
-          {(doctorsQuery.data?.data ?? [])
-            .filter((doctor) => !departmentId || String(doctor.departmentId) === departmentId)
-            .map((doctor) => (
-              <MenuItem key={doctor.id} value={String(doctor.id)}>
-                {doctorName(doctor.fullName)}
-              </MenuItem>
-            ))}
+          {filteredDoctors.map((doctor) => (
+            <MenuItem key={doctor.id} value={String(doctor.id)}>
+              {doctorName(doctor.fullName)}
+            </MenuItem>
+          ))}
         </TextField>
         <TextField
           select
@@ -519,7 +625,7 @@ export default function AppointmentsPage() {
             setStatus(event.target.value);
             setPage(0);
           }}
-          sx={{ width: { xs: 'calc(50% - 8px)', sm: 145 } }}
+          sx={[filterFieldSx, { width: { xs: '100%', sm: 138, lg: 158 } }]}
           SelectProps={{ displayEmpty: true }}
           inputProps={{ 'aria-label': 'Filter by status' }}
         >
@@ -544,7 +650,7 @@ export default function AppointmentsPage() {
               }}
               InputLabelProps={{ shrink: true }}
               inputProps={{ max: to || undefined }}
-              sx={{ width: { xs: 'calc(50% - 8px)', sm: 142 } }}
+              sx={[filterFieldSx, { width: { xs: 'calc(50% - 6px)', sm: 138 } }]}
             />
             <TextField
               label="To"
@@ -558,60 +664,113 @@ export default function AppointmentsPage() {
               }}
               InputLabelProps={{ shrink: true }}
               inputProps={{ min: from || undefined }}
-              sx={{ width: { xs: 'calc(50% - 8px)', sm: 142 } }}
+              sx={[filterFieldSx, { width: { xs: 'calc(50% - 6px)', sm: 138 } }]}
             />
           </>
         )}
         {hasFilters && (
-          <Button size="small" color="inherit" startIcon={<RotateCcw size={13} />} onClick={resetFilters} sx={{ ml: { sm: 'auto' }, color: 'text.secondary' }}>
+          <Button
+            size="small"
+            color="inherit"
+            startIcon={<RotateCcw size={14} />}
+            onClick={resetFilters}
+            sx={{ ml: { sm: 'auto' }, color: '#51657B', fontWeight: 600, fontSize: '0.78rem', whiteSpace: 'nowrap' }}
+          >
             Reset filters
           </Button>
         )}
       </Card>
 
       {view === 'calendar' ? (
-        <Box sx={{ display: 'grid', gridTemplateColumns: sidePanelBesideCalendar ? 'minmax(0, 1fr) 292px' : '1fr', gap: 2.25, alignItems: 'start' }}>
-          <Panel flush>
-            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.25, px: 2.1, py: 1.3, borderBottom: '1px solid', borderColor: 'divider', flexWrap: 'wrap' }}>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.85 }}>
-                <IconButton size="small" aria-label="Previous month" onClick={() => goToMonth(subMonths(month, 1))} sx={{ border: '1px solid', borderColor: 'divider', width: 30, height: 30, borderRadius: '5px' }}>
-                  <ChevronLeft size={16} />
+        <Box
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 1.95fr) minmax(0, 1fr)' },
+            gap: '18px',
+            alignItems: 'stretch',
+          }}
+        >
+          {/* Month calendar */}
+          <Card sx={{ ...cardSx, minWidth: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+            <Box
+              sx={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: { xs: '10px 14px', sm: '10px 16px' },
+                flexWrap: 'wrap',
+                px: { xs: '14px', sm: '20px' },
+                py: { xs: 1.25, sm: 1.5 },
+                [compactDesktop]: { gap: '8px 10px', px: '16px', py: 1.25 },
+                borderBottom: '1px solid #EDF2F7',
+              }}
+            >
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap', [compactDesktop]: { gap: 0.5 } }}>
+                <IconButton
+                  size="small"
+                  aria-label="Previous month"
+                  onClick={() => goToMonth(subMonths(month, 1))}
+                  sx={{ width: { xs: 32, sm: 34 }, height: { xs: 32, sm: 34 }, borderRadius: '8px', [compactDesktop]: { width: 31, height: 31 }, border: '1px solid #DCE5ED', color: NAVY, backgroundColor: '#FFFFFF', '&:hover': { backgroundColor: '#F4F8FB', borderColor: '#C4D3E0' } }}
+                >
+                  <ChevronLeft size={17} />
                 </IconButton>
-                <IconButton size="small" aria-label="Next month" onClick={() => goToMonth(addMonths(month, 1))} sx={{ border: '1px solid', borderColor: 'divider', width: 30, height: 30, borderRadius: '5px' }}>
-                  <ChevronRight size={16} />
+                <IconButton
+                  size="small"
+                  aria-label="Next month"
+                  onClick={() => goToMonth(addMonths(month, 1))}
+                  sx={{ width: { xs: 32, sm: 34 }, height: { xs: 32, sm: 34 }, borderRadius: '8px', [compactDesktop]: { width: 31, height: 31 }, border: '1px solid #DCE5ED', color: NAVY, backgroundColor: '#FFFFFF', '&:hover': { backgroundColor: '#F4F8FB', borderColor: '#C4D3E0' } }}
+                >
+                  <ChevronRight size={17} />
                 </IconButton>
-                <Button size="small" variant="outlined" onClick={() => goToMonth(new Date())} sx={{ minHeight: 30, ml: 0.4 }}>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  onClick={() => goToMonth(new Date())}
+                  sx={{ height: { xs: 32, sm: 34 }, px: { xs: '11px', sm: '13px' }, borderRadius: '8px', borderColor: '#DCE5ED', color: NAVY, fontWeight: 600, fontSize: '0.78rem', backgroundColor: '#FFFFFF', '&:hover': { backgroundColor: '#F4F8FB', borderColor: '#C4D3E0' }, [compactDesktop]: { height: 31, px: '9px' } }}
+                >
                   Today
                 </Button>
-                <Typography variant="h6" component="h2" sx={{ ml: 1, fontSize: '1rem', whiteSpace: 'nowrap' }}>
+                <Typography
+                  component="h2"
+                  sx={{ fontFamily: FONT, fontWeight: 800, fontSize: { xs: '1.05rem', sm: '1.2rem' }, letterSpacing: '-0.02em', color: NAVY, ml: { xs: 0.35, sm: 0.9 }, whiteSpace: 'nowrap', [compactDesktop]: { fontSize: '1.04rem', ml: 0.55 } }}
+                >
                   {format(month, 'MMMM yyyy')}
                 </Typography>
               </Box>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
-                <CalendarLegend />
-                {pageMetrics && (
-                  <Typography variant="caption" className="mono" sx={{ color: 'text.secondary', fontWeight: 600, whiteSpace: 'nowrap' }}>
-                    {pageMetrics.total} in view
-                  </Typography>
-                )}
-              </Box>
+              <CalendarLegend />
             </Box>
 
-            <Typography variant="caption" sx={{ display: { xs: 'block', md: 'none' }, px: 2, pt: 1.25, color: 'text.secondary' }}>
-              Swipe sideways to view the full week.
-            </Typography>
-            <Box sx={{ overflowX: 'auto', p: 2 }}>
-              {calendarQuery.isError && <ErrorState title="Calendar could not be loaded" message={getErrorMessage(calendarQuery.error)} onRetry={() => calendarQuery.refetch()} compact />}
-              {!calendarQuery.isError && (
-                <Box sx={{ minWidth: 680 }}>
-                  <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 0.75, mb: 0.75, px: 0.15 }}>
+            <Box sx={{ p: { xs: '10px 10px 12px', sm: '12px 18px 16px' }, flex: 1 }}>
+              {calendarQuery.isError ? (
+                <ErrorState title="Calendar could not be loaded" message={getErrorMessage(calendarQuery.error)} onRetry={() => calendarQuery.refetch()} compact />
+              ) : (
+                <>
+                  <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: { xs: '4px', sm: '7px' }, mb: { xs: '4px', sm: '7px' } }}>
                     {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((label) => (
-                      <Typography key={label} variant="caption" sx={{ fontWeight: 700, color: 'text.secondary', textTransform: 'uppercase', letterSpacing: '0.08em', fontSize: '0.65rem', textAlign: 'center' }}>
+                      <Typography
+                        key={label}
+                        component="div"
+                        sx={{
+                          textAlign: 'center',
+                          fontFamily: FONT,
+                          fontWeight: 700,
+                          fontSize: { xs: '0.58rem', sm: '0.66rem' },
+                          letterSpacing: '0.08em',
+                          textTransform: 'uppercase',
+                          color: '#4E6379',
+                          lineHeight: 1.4,
+                          py: '2px',
+                        }}
+                      >
                         {label}
                       </Typography>
                     ))}
                   </Box>
-                  <Box role="grid" aria-label={`${format(month, 'MMMM yyyy')} calendar`} sx={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 0.75 }}>
+                  <Box
+                    role="grid"
+                    aria-label={`${format(month, 'MMMM yyyy')} calendar`}
+                    sx={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: { xs: '4px', sm: '7px' } }}
+                  >
                     {days.map((day) => {
                       const key = format(day, 'yyyy-MM-dd');
                       const dayAppointments = appointmentsByDay.get(key) ?? [];
@@ -627,22 +786,27 @@ export default function AppointmentsPage() {
                           aria-selected={selected}
                           onClick={() => setSelectedDay(day)}
                           sx={{
-                            minHeight: 102,
-                            p: 0.75,
-                            borderRadius: '6px',
+                            minHeight: { xs: 58, sm: 84, lg: 88 },
+                            p: { xs: '4px', sm: '6px' },
+                            borderRadius: '8px',
                             border: '1px solid',
-                            borderColor: selected ? 'info.main' : today ? '#BFDBFE' : 'divider',
-                            backgroundColor: selected ? '#F4F8FF' : inMonth ? '#FFFFFF' : '#FAFBFD',
-                            boxShadow: selected ? '0 0 0 1px #2563EB' : 'none',
+                            borderColor: selected ? TEAL : inMonth ? '#DCE6EE' : '#E6EDF3',
+                            backgroundColor: selected ? '#F2FBF9' : inMonth ? '#FFFFFF' : '#F5F8FB',
+                            boxShadow: selected ? '0 0 0 1px rgba(14, 147, 136, 0.22)' : 'none',
                             cursor: 'pointer',
                             transition: 'border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease',
-                            '&:hover': { borderColor: selected ? 'info.main' : '#CBD5E1', backgroundColor: selected ? '#F4F8FF' : '#FAFCFE' },
+                            '&:hover': {
+                              borderColor: selected ? TEAL : '#B8CBD9',
+                              backgroundColor: selected ? '#F2FBF9' : inMonth ? '#FAFCFE' : '#F1F5F9',
+                            },
+                            '&:hover .calendar-day-button': { backgroundColor: selected ? TEAL : today ? NAVY : '#EEF4F8' },
                           }}
                         >
-                          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 0.65 }}>
+                          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '2px', mb: { xs: 0, sm: '3px' } }}>
                             <Box
                               component="button"
                               type="button"
+                              className="calendar-day-button"
                               onClick={(event) => {
                                 event.stopPropagation();
                                 setSelectedDay(day);
@@ -652,105 +816,179 @@ export default function AppointmentsPage() {
                               sx={{
                                 display: 'inline-grid',
                                 placeItems: 'center',
-                                width: 22,
-                                height: 22,
+                                width: { xs: 20, sm: 22 },
+                                height: { xs: 20, sm: 22 },
                                 p: 0,
                                 border: 0,
-                                borderRadius: '4px',
-                                fontSize: 11.5,
+                                borderRadius: '5px',
+                                backgroundColor: selected ? TEAL : today ? NAVY : 'transparent',
+                                color: selected || today ? '#FFFFFF' : inMonth ? NAVY_SOFT : '#8A99AC',
+                                fontFamily: FONT,
+                                fontSize: { xs: '0.66rem', sm: '0.72rem' },
                                 fontWeight: 700,
+                                lineHeight: 1,
                                 cursor: 'pointer',
-                                backgroundColor: today ? '#16324F' : selected ? '#DBEAFE' : 'transparent',
-                                color: today ? '#FFFFFF' : inMonth ? 'text.primary' : 'text.disabled',
                                 outline: 'none',
-                                '&:focus-visible': { boxShadow: '0 0 0 2px rgba(37, 99, 235, 0.5)' },
+                                transition: 'background-color 140ms ease',
+                                '&:focus-visible': { boxShadow: '0 0 0 2px rgba(14, 147, 136, 0.55)' },
                               }}
                             >
                               {format(day, 'd')}
                             </Box>
                             {dayAppointments.length > 0 && inMonth && (
-                              <Typography component="span" className="mono" sx={{ fontSize: 10, fontWeight: 600, color: 'text.disabled' }}>
+                              <Typography
+                                component="span"
+                                sx={{ fontFamily: FONT, fontSize: '0.63rem', fontWeight: 600, color: '#64748B', lineHeight: 1, pr: '1px' }}
+                              >
                                 {dayAppointments.length}
                               </Typography>
                             )}
                           </Box>
-                          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.45 }}>
-                            {calendarQuery.isLoading && inMonth ? (
-                              <Skeleton variant="rounded" height={18} />
-                            ) : (
-                              visible.map((appointment) => {
-                                const tone = TONE_COLORS[statusTone(appointment.status)];
-                                return (
-                                  <Box
-                                    key={appointment.id}
-                                    component="button"
-                                    type="button"
-                                    onClick={(event) => {
-                                      event.stopPropagation();
-                                      setDetail(appointment);
-                                    }}
-                                    title={`${formatTime(appointment.startTime)} · ${appointment.patientName} · ${doctorName(appointment.doctorName)} · ${statusLabel(appointment.status)}`}
-                                    sx={{
-                                      display: 'flex',
-                                      alignItems: 'center',
-                                      gap: 0.45,
-                                      width: '100%',
-                                      border: 0,
-                                      borderRadius: '3px',
-                                      px: 0.5,
-                                      py: 0.25,
-                                      backgroundColor: tone.bg,
-                                      color: tone.color,
-                                      fontSize: 10.5,
-                                      fontWeight: 600,
-                                      textAlign: 'left',
-                                      cursor: 'pointer',
-                                      overflow: 'hidden',
-                                      whiteSpace: 'nowrap',
-                                      textOverflow: 'ellipsis',
-                                      '&:hover': { filter: 'brightness(0.97)' },
-                                    }}
-                                  >
-                                    <Box component="span" sx={{ width: 5, height: 5, borderRadius: '50%', backgroundColor: tone.dot, flexShrink: 0 }} />
-                                    <Box component="span" className="mono" sx={{ flexShrink: 0, fontWeight: 700 }}>
-                                      {formatTime(appointment.startTime).replace(':00', '').replace(' AM', 'a').replace(' PM', 'p')}
+
+                          {calendarQuery.isLoading && inMonth ? (
+                            <>
+                              <Skeleton variant="rounded" height={14} sx={{ display: { xs: 'none', sm: 'block' }, borderRadius: '4px', mt: '3px' }} />
+                              <Skeleton variant="rounded" height={5} sx={{ display: { xs: 'block', sm: 'none' }, borderRadius: '2px', mt: '6px' }} />
+                            </>
+                          ) : (
+                            <>
+                              {/* Desktop / tablet pills */}
+                              <Box sx={{ display: { xs: 'none', sm: 'flex' }, flexDirection: 'column', gap: '3px' }}>
+                                {visible.map((appointment) => {
+                                  const tone = TONE_COLORS[statusTone(appointment.status)];
+                                  return (
+                                    <Box
+                                      key={appointment.id}
+                                      component="button"
+                                      type="button"
+                                      onClick={(event) => {
+                                        event.stopPropagation();
+                                        setDetail(appointment);
+                                      }}
+                                      title={`${formatTime(appointment.startTime)} · ${appointment.patientName} · ${doctorName(appointment.doctorName)} · ${statusLabel(appointment.status)}`}
+                                      sx={{
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        gap: '3px',
+                                        width: '100%',
+                                        minWidth: 0,
+                                        height: 17,
+                                        border: 0,
+                                        borderRadius: '4px',
+                                        px: '4px',
+                                        backgroundColor: tone.bg,
+                                        color: tone.color,
+                                        fontFamily: 'inherit',
+                                        fontSize: '0.635rem',
+                                        fontWeight: 600,
+                                        lineHeight: 1,
+                                        textAlign: 'left',
+                                        cursor: 'pointer',
+                                        overflow: 'hidden',
+                                        '&:hover': { filter: 'brightness(0.97)' },
+                                        '&:focus-visible': { outline: `1px solid ${TEAL}`, outlineOffset: 1 },
+                                      }}
+                                    >
+                                      <Box component="span" aria-hidden sx={{ width: 4.5, height: 4.5, borderRadius: '50%', backgroundColor: tone.dot, flexShrink: 0 }} />
+                                      <Box component="span" sx={{ fontWeight: 700, flexShrink: 0 }}>
+                                        {shortTimeLabel(appointment.startTime)}
+                                      </Box>
+                                      <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
+                                        {appointment.patientName}
+                                      </Box>
                                     </Box>
-                                    <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                      {appointment.patientName}
-                                    </Box>
-                                  </Box>
-                                );
-                              })
-                            )}
-                            {extra > 0 && (
-                              <Typography sx={{ fontSize: 10.5, fontWeight: 600, color: 'text.secondary', pl: 0.5 }}>
-                                +{extra} more
-                              </Typography>
-                            )}
-                          </Box>
+                                  );
+                                })}
+                                {extra > 0 && (
+                                  <Typography sx={{ fontSize: '0.635rem', fontWeight: 600, color: '#51657B', pl: '4px', lineHeight: 1.25 }}>
+                                    +{extra} more
+                                  </Typography>
+                                )}
+                              </Box>
+
+                              {/* Mobile status dots (keeps the full month on screen) */}
+                              {dayAppointments.length > 0 && (
+                                <Box sx={{ display: { xs: 'flex', sm: 'none' }, flexWrap: 'wrap', gap: '3px', mt: '5px', px: '1px' }} aria-hidden>
+                                  {dayAppointments.slice(0, 4).map((appointment) => (
+                                    <Box
+                                      key={appointment.id}
+                                      component="span"
+                                      sx={{ width: 5, height: 5, borderRadius: '50%', backgroundColor: TONE_COLORS[statusTone(appointment.status)].dot }}
+                                    />
+                                  ))}
+                                </Box>
+                              )}
+                            </>
+                          )}
                         </Box>
                       );
                     })}
                   </Box>
-                </Box>
+                </>
               )}
             </Box>
-          </Panel>
+          </Card>
 
           {/* Selected day panel */}
-          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.25 }}>
-            <Panel
-              title={format(selectedDay, 'EEEE, d MMMM')}
-              subtitle={`${selectedAppointments.length} appointment${selectedAppointments.length === 1 ? '' : 's'} on this day`}
-              action={
-                <Button size="small" startIcon={<CalendarPlus size={14} />} onClick={() => { setEditing(null); setPresetPatientId(null); setFormOpen(true); }} sx={{ fontSize: '0.76rem' }}>
-                  Book
-                </Button>
-              }
-              flush
+          <Card sx={{ ...cardSx, display: 'flex', flexDirection: 'column', minWidth: 0, overflow: 'hidden', height: '100%' }}>
+            <Box
+              sx={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                justifyContent: 'space-between',
+                gap: { xs: 1.25, sm: 1.5 },
+                px: { xs: '16px', sm: '22px' },
+                [compactDesktop]: { gap: 1, px: '16px' },
+                pt: { xs: 1.6, sm: '18px' },
+                pb: { xs: 1.35, sm: '15px' },
+                borderBottom: '1px solid #EDF2F7',
+                flexShrink: 0,
+              }}
             >
+              <Box sx={{ minWidth: 0 }}>
+                <Typography
+                  component="h2"
+                  sx={{ fontFamily: FONT, fontWeight: 800, fontSize: { xs: '1.06rem', sm: '1.28rem' }, letterSpacing: '-0.02em', color: NAVY, lineHeight: 1.25, [compactDesktop]: { fontSize: '1.1rem' } }}
+                >
+                  {format(selectedDay, 'EEEE, d MMMM')}
+                </Typography>
+                <Typography sx={{ color: MUTED, fontSize: '0.8rem', mt: '5px', lineHeight: 1.35 }}>
+                  {selectedAppointments.length} appointment{selectedAppointments.length === 1 ? '' : 's'}
+                </Typography>
+              </Box>
+              <Button
+                size="small"
+                variant="outlined"
+                startIcon={<CalendarPlus size={15} />}
+                onClick={() => {
+                  setEditing(null);
+                  setPresetPatientId(null);
+                  setFormOpen(true);
+                }}
+                sx={{
+                  height: 36,
+                  px: { xs: '12px', sm: '14px' },
+                  borderRadius: '9px',
+                  borderColor: '#DCE5ED',
+                  color: NAVY,
+                  fontWeight: 700,
+                  fontSize: '0.8rem',
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0,
+                  '& .MuiButton-startIcon': { mr: 0.75 },
+                  '&:hover': { borderColor: TEAL, backgroundColor: '#F4FBFA' },
+                  [compactDesktop]: { px: '11px' },
+                }}
+              >
+                Book
+              </Button>
+            </Box>
+
+            <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
               {selectedAppointments.length === 0 ? (
-                <EmptyState icon={CalendarDays} title="No appointments on this day" description="Select another day or book a new consultation for this date." compact />
+                <Box sx={{ py: 3.5, px: 2 }}>
+                  <EmptyState icon={CalendarDays} title="No appointments on this day" description="Select another day or book a new visit for this date." compact />
+                </Box>
               ) : (
                 selectedAppointments.map((appointment, index) => (
                   <Box
@@ -760,70 +998,61 @@ export default function AppointmentsPage() {
                     onClick={() => setDetail(appointment)}
                     sx={{
                       width: '100%',
-                      display: 'block',
-                      textAlign: 'left',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: { xs: '12px', sm: '14px' },
+                      px: { xs: '16px', sm: '22px' },
+                      py: { xs: '11px', sm: '12px' },
                       border: 0,
-                      borderBottom: index === selectedAppointments.length - 1 ? 'none' : '1px solid',
-                      borderColor: 'divider',
+                      borderBottom: index === selectedAppointments.length - 1 ? 'none' : '1px solid #EDF2F7',
                       backgroundColor: 'transparent',
-                      px: 2.25,
-                      py: 1.35,
+                      textAlign: 'left',
+                      color: 'inherit',
                       cursor: 'pointer',
-                      color: 'text.primary',
                       transition: 'background-color 140ms ease',
-                      '&:hover, &:focus-visible': { backgroundColor: '#F8FAFC', outline: 'none' },
+                      '&:hover, &:focus-visible': { backgroundColor: '#F8FBFC', outline: 'none' },
+                      [compactDesktop]: { gap: '11px', px: '16px' },
                     }}
                   >
-                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, mb: 0.55 }}>
-                      <Typography className="mono" sx={{ fontSize: '0.78rem', fontWeight: 700 }}>
-                        {formatTime(appointment.startTime)} – {formatTime(appointment.endTime)}
+                    <Typography
+                      component="span"
+                      sx={{
+                        width: { xs: 60, sm: 66 },
+                        flexShrink: 0,
+                        fontFamily: FONT,
+                        fontWeight: 800,
+                        fontSize: { xs: '0.79rem', sm: '0.83rem' },
+                        color: NAVY,
+                        whiteSpace: 'nowrap',
+                        [compactDesktop]: { width: 58, fontSize: '0.765rem' },
+                      }}
+                    >
+                      {formatTime(appointment.startTime)}
+                    </Typography>
+                    <Box component="span" aria-hidden sx={{ width: '1px', alignSelf: 'stretch', backgroundColor: '#E3EBF2', flexShrink: 0 }} />
+                    <Box sx={{ minWidth: 0, flex: 1 }}>
+                      <Typography
+                        component="div"
+                        sx={{ fontWeight: 700, fontSize: { xs: '0.84rem', sm: '0.86rem' }, color: NAVY, lineHeight: 1.35, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', [compactDesktop]: { fontSize: '0.82rem' } }}
+                      >
+                        {appointment.patientName}
                       </Typography>
-                      <StatusChip status={appointment.status} size="small" />
+                      <Typography
+                        component="div"
+                        sx={{ fontSize: { xs: '0.73rem', sm: '0.75rem' }, color: MUTED, mt: '2px', lineHeight: 1.35, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', [compactDesktop]: { fontSize: '0.7rem' } }}
+                      >
+                        {doctorName(appointment.doctorName)}
+                      </Typography>
                     </Box>
-                    <Typography variant="body2" sx={{ fontWeight: 600, lineHeight: 1.35 }} noWrap>
-                      {appointment.patientName}
-                    </Typography>
-                    <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', mt: 0.2 }} noWrap>
-                      {doctorName(appointment.doctorName)} · {appointment.departmentName}
-                    </Typography>
-                    <Typography variant="caption" sx={{ color: 'text.disabled', display: 'block', mt: 0.35, fontSize: '0.69rem' }} noWrap>
-                      {appointment.reason}
-                    </Typography>
+                    <StatusChip status={appointment.status} />
                   </Box>
                 ))
               )}
-            </Panel>
-
-            <Panel title="This month" subtitle={format(month, 'MMMM yyyy')}>
-              <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', border: '1px solid #DEE6EF', borderRadius: '6px', overflow: 'hidden' }}>
-                {[
-                  { label: 'Scheduled', status: 'scheduled' as AppointmentStatus, count: monthStatusCounts.scheduled },
-                  { label: 'Completed', status: 'completed' as AppointmentStatus, count: monthStatusCounts.completed },
-                  { label: 'Cancelled', status: 'cancelled' as AppointmentStatus, count: monthStatusCounts.cancelled },
-                  { label: 'No-show', status: 'no_show' as AppointmentStatus, count: monthStatusCounts.no_show },
-                ].map((item) => {
-                  const tone = TONE_COLORS[statusTone(item.status)];
-                  return (
-                    <Box key={item.label} sx={{ p: 1.15, backgroundColor: '#FFFFFF', boxShadow: '1px 0 0 0 #DEE6EF, 0 1px 0 0 #DEE6EF' }}>
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.55, color: 'text.secondary', mb: 0.35 }}>
-                        <Box sx={{ width: 5, height: 5, borderRadius: '50%', backgroundColor: tone.dot }} />
-                        <Typography variant="caption" sx={{ fontSize: '0.66rem', fontWeight: 600 }}>{item.label}</Typography>
-                      </Box>
-                      <Typography className="mono" sx={{ fontFamily: '"Manrope Variable", Manrope, sans-serif', fontWeight: 800, fontSize: '1.15rem', lineHeight: 1 }}>
-                        {item.count}
-                      </Typography>
-                    </Box>
-                  );
-                })}
-              </Box>
-              <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', mt: 1.2, lineHeight: 1.5, fontSize: '0.68rem' }}>
-                Counts reflect the loaded month and active filters.
-              </Typography>
-            </Panel>
-          </Box>
+            </Box>
+          </Card>
         </Box>
       ) : (
-        <Card sx={{ overflow: 'hidden' }}>
+        <Card sx={{ ...cardSx, overflow: 'hidden' }}>
           {listQuery.isError ? (
             <ErrorState title="Appointments could not be loaded" message={getErrorMessage(listQuery.error)} onRetry={() => listQuery.refetch()} />
           ) : (
@@ -895,7 +1124,7 @@ export default function AppointmentsPage() {
                             </TableCell>
                             <TableCell>
                               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.1 }}>
-                                <Avatar sx={{ width: 32, height: 32, fontSize: 11, backgroundColor: '#EEF3F8', color: '#16324F' }}>{initials(appointment.patientName)}</Avatar>
+                                <Avatar sx={{ width: 32, height: 32, fontSize: 11, borderRadius: '5px', backgroundColor: '#EEF3F8', color: '#16324F' }}>{initials(appointment.patientName)}</Avatar>
                                 <Box sx={{ minWidth: 0 }}>
                                   <Typography variant="body2" sx={{ fontWeight: 600, lineHeight: 1.35 }} noWrap>{appointment.patientName}</Typography>
                                   <Typography variant="caption" className="mono" sx={{ color: 'text.secondary' }}>{appointment.patientCode}</Typography>

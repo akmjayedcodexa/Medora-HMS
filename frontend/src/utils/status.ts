@@ -16,7 +16,7 @@ const TONES: Record<string, StatusTone> = {
   blocked: 'error',
   rejected: 'error',
   cancelled: 'error',
-  no_show: 'error',
+  no_show: 'warning',
   overdue: 'error',
   occupied: 'navy',
   unavailable: 'neutral',
