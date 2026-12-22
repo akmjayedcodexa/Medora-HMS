@@ -76,7 +76,8 @@ Role checks exist in both the interface and the backend (`requireRole('admin')`)
 
 ### Core Modules
 
-- **Dashboard** — live metrics (total patients, total doctors, today's appointments, currently admitted, available/occupied cabins, upcoming operations, outstanding payments, collected revenue), real database-backed Recharts charts (patient registrations, appointments over time, revenue collected, cabin occupancy by type), 7/30/90-day and custom date ranges, today's schedule, upcoming operations, recent admissions, cabin availability overview, recent hospital activity and quick actions. Empty tables produce zero metrics and chart empty states — never fabricated values.
+- **Dashboard** — a focused live snapshot: today's operational position (appointments, admitted patients, available cabins, upcoming operations), a four-item metric strip (patients, doctors, occupied cabins, outstanding balance), today's clinic schedule, a compact cabin-availability summary and a tabbed ward/theatre/activity ledger. Detailed trends live on a separate **Analytics** page.
+- **Analytics** — real database-backed Recharts charts (patient registrations, appointments over time, revenue collected, cabin occupancy by type) with 7/30/90-day and custom date ranges, new registrations, appointment volume, collected revenue and occupancy metrics. Empty tables produce zero metrics and chart empty states — never fabricated values.
 - **Doctors** — full CRUD, unique doctor code and license validation, search by name/license/specialization/code, department and availability filters, sorting and pagination, inline availability change, dedicated profile with statistics and upcoming schedule, and safe **archive/restore** that preserves history and blocks archiving while active assignments exist.
 - **Departments** — complete CRUD in a single register-style list (code, description, location/phone, doctor count); deletion is refused while doctors or appointment history reference the department.
 - **Patients** — registration, viewing, editing and safe archive/restore; collision-resistant generated patient IDs (`PT-YYYYMMDD-XXXXXXXX`); search by name/ID/phone, status and gender filters, sorting and pagination; longitudinal profile with tabs for **Overview, Appointments, Admissions, Operations and Billing history**.
@@ -183,8 +184,8 @@ Medora-HMS/
 │   │   ├── app.ts                   # Express application factory
 │   │   └── server.ts                # HTTP server + graceful shutdown
 │   ├── tests/
-│   │   ├── unit/                    # 41 unit tests (6 suites)
-│   │   ├── functional/              # 27 API tests against isolated medora_hms_test DB
+│   │   ├── unit/                    # 47 unit tests (7 suites)
+│   │   ├── functional/              # 29 API tests against isolated medora_hms_test DB
 │   │   └── helpers/testDatabase.ts
 │   ├── jest.config.js
 │   ├── tsconfig.json
@@ -249,6 +250,7 @@ npm run install:all
 # 2. Create backend/.env from backend/.env.example and set your MySQL credentials + JWT secrets
 
 # 3. Create the database, apply schema.sql and load fictional demo data
+#    (non-destructive: does nothing if the database already has tables)
 npm run db:init
 
 # 4. Terminal A — start the API on http://localhost:4000
@@ -287,11 +289,12 @@ Open **http://localhost:5173** and sign in with a development demo account (belo
 
    ```bash
    cd backend
-   npm run db:init      # DROP/CREATE DB_NAME, apply schema.sql, load seed.sql
-   npm run db:schema    # DROP/CREATE DB_NAME, apply schema.sql only (empty database)
+   npm run db:init      # Safe init: create DB + schema + demo data only when the DB is empty
+   npm run db:schema    # Safe init with empty schema only (no demo data)
+   npm run db:reset -- --force   # Explicit destructive reset + demo data (requires --force)
    ```
 
-   `db:init` is destructive for the configured development database. It refuses to run tests against anything other than `medora_hms_test`.
+   `db:init` and `db:schema` are **non-destructive by default**: if the configured database already contains tables, they report the table count and change nothing. A destructive reset requires both `--reset` and `--force` (`npm run db:reset -- --force`, from the repository root) and is refused when `NODE_ENV=production` unless `ALLOW_DB_RESET=true` is set deliberately. Demo seeding is refused when `NODE_ENV=production` unless `ALLOW_DEMO_SEED=true` is set. The scripts refuse to touch anything other than the configured development database name (`DB_NAME`) and tests always use the isolated `medora_hms_test` database.
 
 5. Or initialize manually with the MySQL client:
 
@@ -301,7 +304,7 @@ Open **http://localhost:5173** and sign in with a development demo account (belo
    mysql -u root -p medora_hms < database/seed.sql
    ```
 
-**Empty database behaviour:** you can run `schema.sql` without `seed.sql`. The application then starts with zero records: dashboards show zeros/empty states, and the first administrator must be created with the bootstrap script or manually. Existing `schema.sql` tables use `CREATE TABLE`, while the file first drops tables in dependency order so it can be re-applied deterministically.
+**Empty database behaviour:** you can run `schema.sql` without `seed.sql` (e.g. `npm run db:schema`). The application then starts with zero records: dashboards show zeros/empty states, and the first administrator must be created with `npm run create-admin -- ...`. `schema.sql` starts with `DROP TABLE IF EXISTS` statements so a **manual** `mysql < database/schema.sql` on an existing database will erase its tables — use `db:init` (safe) or a new database name unless you intend a reset.
 
 **Schema overview (14 tables):** `users`, `departments`, `doctors`, `patients`, `appointments`, `cabins`, `admissions`, `operations`, `invoices`, `invoice_items`, `invoice_payments`, `activity_logs`, `revoked_tokens`, `notifications`. See `docs/System_Design.md` for the ER diagram and 3NF analysis.
 
@@ -326,8 +329,9 @@ Never commit real secrets. `.gitignore` excludes `.env` and local environment fi
 | `JWT_REFRESH_SECRET` | different 96-char random hex | ≥ 32 chars |
 | `JWT_ACCESS_EXPIRES_MINUTES` | `15` | Short-lived access tokens |
 | `JWT_REFRESH_EXPIRES_DAYS` | `7` | Refresh cookie lifetime |
-| `BCRYPT_ROUNDS` | `12` | bcrypt work factor |
-| `COOKIE_SECURE` | `false` | Set `true` behind HTTPS in production |
+| `BCRYPT_ROUNDS` | `12` | bcrypt work factor (4–15) |
+| `COOKIE_SECURE` | `false` (defaults to `true` in production) | Must be `true` for HTTPS production deployments |
+| `TRUST_PROXY` | `0` | Number of trusted reverse-proxy hops (e.g. `1` behind Nginx/Render) so rate limits and audit logs see real client IPs |
 
 Generate secrets with `openssl rand -hex 48`. In production the backend refuses to start when JWT secrets are shorter than 32 characters, identical, or when `DB_PASSWORD` is empty.
 
@@ -365,8 +369,9 @@ Useful scripts:
 | `npm run build` | Compile TypeScript to `dist/` |
 | `npm start` | Run compiled server |
 | `npm run typecheck` | Type-check without emitting |
-| `npm run db:init` | Recreate DB, apply schema, load demo seed |
-| `npm run db:schema` | Recreate DB with empty schema only |
+| `npm run db:init` | Safe init: create DB + schema + demo seed only when empty; never drops existing data |
+| `npm run db:schema` | Safe init with empty schema only (no demo seed) |
+| `npm run db:reset -- --force` | Destructive: drop/recreate DB, apply schema and demo seed (requires `--force`; blocked in production without `ALLOW_DB_RESET=true`) |
 | `npm run create-admin -- --name "…" --email "…" --password "…"` | Production-safe bootstrap of the first administrator (no default password) |
 | `npm test` | Run unit + functional tests |
 | `npm run test:unit` / `npm run test:functional` | Run one test project |
@@ -424,7 +429,7 @@ cd backend
 npm run create-admin -- --name "Hospital IT Lead" --email "lead@hospital.example" --password "Use-A-Strong-Unique-Password1!"
 ```
 
-The script validates the password policy, hashes with bcrypt, creates an active `admin`, writes an audit entry and stores no default credentials. In production, use `npm run db:schema` (empty schema) instead of `npm run db:init`.
+The script validates the password policy, hashes with bcrypt, creates an active `admin`, writes an audit entry and stores no default credentials. In production, use `npm run db:schema` (empty schema; demo seeding is refused in production unless `ALLOW_DEMO_SEED=true`) followed by `npm run create-admin -- ...`.
 
 ---
 
@@ -434,20 +439,20 @@ All automated tests use the isolated `medora_hms_test` database (dropped and rec
 
 ```bash
 cd backend
-npm test                 # 7 suites · 68 tests
-npm run test:unit        # 6 suites · 41 unit tests
-npm run test:functional  # 1 suite  · 27 API tests
+npm test                 # 8 suites · 76 tests
+npm run test:unit        # 7 suites · 47 unit tests
+npm run test:functional  # 1 suite  · 29 API tests
 ```
 
-**Last executed results (21 December 2026, local environment):**
+**Last executed results (22 December 2026, local environment):**
 
 | Suite type | Suites | Tests | Passed | Failed |
 | --- | ---: | ---: | ---: | ---: |
-| Unit tests | 6 | 41 | 41 | 0 |
-| Functional API tests | 1 | 27 | 27 | 0 |
-| **Total** | **7** | **68** | **68** | **0** |
+| Unit tests | 7 | 47 | 47 | 0 |
+| Functional API tests | 1 | 29 | 29 | 0 |
+| **Total** | **8** | **76** | **76** | **0** |
 
-Unit tests cover bcrypt hashing and password policy, fixed-precision money arithmetic (`0.10 × 3 = 0.30`), date/time and cabin-stay billing rules, JWT signing/verification and tampering, code generation, request validation schemas, scheduling helpers and dashboard range resolution. Functional tests (FT-01 … FT-27) cover registration, login, invalid credentials, refresh rotation and replay rejection, logout revocation, CSRF header enforcement, pending/rejected/blocked restrictions, role-based access, approval, self-protection, password change invalidation, department/doctor/patient/cabin CRUD, archive/restore safeguards, appointment conflict prevention, concurrent cabin double-allocation, operation cross-module conflicts, automatic cabin/operation billing, duplicate-billing prevention, payment protection, payment history, live dashboard aggregation on an empty and populated database, audit logs, notifications, global search and error handling.
+Unit tests cover bcrypt hashing and password policy (including the 72-byte limit), fixed-precision money arithmetic (`0.10 × 3 = 0.30`), date/time and cabin-stay billing rules, JWT signing/verification and tampering, code generation, request validation schemas, scheduling helpers, dashboard range resolution and database reset safety guards. Functional tests (FT-01 … FT-28, including concurrency and billing-guard regressions) cover registration, login, invalid credentials, refresh rotation, atomic concurrent replay rejection, logout revocation, CSRF header enforcement, pending/rejected/blocked restrictions, role-based access, approval, self-protection, password change invalidation, department/doctor/patient/cabin CRUD, archive/restore safeguards, appointment conflict prevention, concurrent cabin double-allocation, operation cross-module conflicts, automatic cabin/operation billing, duplicate-billing prevention, cabin tariff protection for uninvoiced stays, payment protection, payment history, live dashboard aggregation on an empty and populated database, audit logs, notifications, global search and error handling.
 
 Additional verification performed:
 
@@ -594,8 +599,8 @@ A sample contribution split for the existing work: **Member A** — database sch
 - **No real-time websockets:** notifications refresh on a 30-second interval and on focus/action; data is refetched after mutations.
 - **Password reset** is administrator-assisted only (no self-service email reset).
 - **No file uploads/attachments** (e.g. lab reports, consent forms); printable invoices are generated from structured data.
-- **Testing scope:** 68 automated backend tests and Playwright browser QA on Chromium; no sustained load testing, penetration testing, or multi-browser matrix was executed. Rate-limit 429 paths are implemented but disabled in test mode, so they were not asserted by automated tests.
-- **Production hardening ideas:** refresh-token family reuse detection, audit log tamper-evidence (hash chaining), granular permissions, paginated audit export, Docker/CI pipeline, database migrations tooling, structured logging/metrics.
+- **Testing scope:** 76 automated backend tests and Playwright browser QA on Chromium; no sustained load testing, penetration testing, or multi-browser matrix was executed. Rate-limit 429 paths are implemented but disabled in test mode, so they were not asserted by automated tests.
+- **Production hardening ideas:** audit log tamper-evidence (hash chaining), granular permissions, paginated audit export, Docker/CI pipeline, database migrations tooling, structured logging/metrics.
 - **Deployment:** deployment guidance is provided, but no live cloud deployment was performed in this workspace.
 
 ---
