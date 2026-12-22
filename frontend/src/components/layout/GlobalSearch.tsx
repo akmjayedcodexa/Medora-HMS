@@ -4,6 +4,7 @@ import { BedDouble, CornerDownLeft, ReceiptText, Search, Stethoscope, UserRound 
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { searchApi } from '../../services/auth';
+import { ProfileAvatar } from '../common/ProfileAvatar';
 import { useDebouncedValue } from '../../hooks';
 import type { GlobalSearchResults, SearchHit } from '../../types';
 import { getErrorMessage } from '../../utils/errors';
@@ -219,20 +220,30 @@ export function GlobalSearch({ autoFocus = false, inDialog = false, onNavigate }
                         '&:hover, &:focus-visible': { backgroundColor: '#F4F7FB', outline: 'none' },
                       }}
                     >
-                      <Box
-                        sx={{
-                          width: 28,
-                          height: 28,
-                          borderRadius: '5px',
-                          display: 'grid',
-                          placeItems: 'center',
-                          backgroundColor: '#EEF3F8',
-                          color: 'primary.main',
-                          flexShrink: 0,
-                        }}
-                      >
-                        <Icon size={14} />
-                      </Box>
+                      {hit.photoKind ? (
+                        <ProfileAvatar
+                          fullName={hit.title}
+                          photoPath={hit.photoPath}
+                          kind={hit.photoKind}
+                          entityId={hit.entityId ?? hit.id}
+                          size={28}
+                        />
+                      ) : (
+                        <Box
+                          sx={{
+                            width: 28,
+                            height: 28,
+                            borderRadius: '5px',
+                            display: 'grid',
+                            placeItems: 'center',
+                            backgroundColor: '#EEF3F8',
+                            color: 'primary.main',
+                            flexShrink: 0,
+                          }}
+                        >
+                          <Icon size={14} />
+                        </Box>
+                      )}
                       <Box sx={{ minWidth: 0, flex: 1 }}>
                         <Typography variant="body2" sx={{ fontWeight: 600, lineHeight: 1.35 }} noWrap>
                           {hit.title}

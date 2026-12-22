@@ -13,6 +13,7 @@ export interface ActivityLogRow extends RowDataPacket {
   resourceId: string | null;
   description: string;
   ipAddress: string | null;
+  userPhotoPath: string | null;
   createdAt: string;
 }
 
@@ -60,9 +61,9 @@ export async function listActivityLogs(
   const where: string[] = [];
   const params: unknown[] = [];
   if (filters.search) {
-    where.push('(l.description LIKE ? OR l.`action` LIKE ? OR l.resource_id LIKE ? OR u.full_name LIKE ? OR u.email LIKE ?)');
+    where.push('(l.description LIKE ? OR l.`action` LIKE ? OR l.resource_id LIKE ? OR u.full_name LIKE ? OR u.email LIKE ? OR doc.full_name LIKE ?)');
     const like = `%${escapeLike(filters.search)}%`;
-    params.push(like, like, like, like, like);
+    params.push(like, like, like, like, like, like);
   }
   if (filters.action) {
     where.push('l.`action` = ?');
@@ -89,10 +90,12 @@ export async function listActivityLogs(
   const rows = await queryRows<ActivityLogRow>(
     db,
     `SELECT l.id, l.user_id AS userId, u.full_name AS userName, u.email AS userEmail, u.role AS userRole,
+            COALESCE(doc.photo_path, u.photo_path) AS userPhotoPath,
             l.\`action\`, l.resource_type AS resourceType, l.resource_id AS resourceId,
             l.description, l.ip_address AS ipAddress, l.created_at AS createdAt
      FROM activity_logs l
      LEFT JOIN users u ON u.id = l.user_id
+     LEFT JOIN doctors doc ON doc.id = u.doctor_id
      ${whereSql}
      ORDER BY l.created_at DESC, l.id DESC
      LIMIT ? OFFSET ?`,
@@ -100,7 +103,10 @@ export async function listActivityLogs(
   );
   const countRows = await queryRows<RowDataPacket & { total: number }>(
     db,
-    `SELECT COUNT(*) AS total FROM activity_logs l LEFT JOIN users u ON u.id = l.user_id ${whereSql}`,
+    `SELECT COUNT(*) AS total FROM activity_logs l
+     LEFT JOIN users u ON u.id = l.user_id
+     LEFT JOIN doctors doc ON doc.id = u.doctor_id
+     ${whereSql}`,
     params,
   );
   return { rows, total: Number(countRows[0]?.total ?? 0) };

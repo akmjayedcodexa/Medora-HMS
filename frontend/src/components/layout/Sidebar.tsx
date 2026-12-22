@@ -1,4 +1,4 @@
-import { Avatar, Box, IconButton, ListItemButton, Tooltip, Typography } from '@mui/material';
+import { Box, IconButton, ListItemButton, Tooltip, Typography } from '@mui/material';
 import {
   Activity,
   BedDouble,
@@ -13,6 +13,7 @@ import {
   ScrollText,
   ShieldCheck,
   Stethoscope,
+  UserRound,
   Users,
   X,
   type LucideIcon,
@@ -22,7 +23,8 @@ import { useQuery } from '@tanstack/react-query';
 import { MedoraLogo } from '../brand/MedoraBrand';
 import { useAuth } from '../../contexts/AuthContext';
 import { usersApi } from '../../services/auth';
-import { initials } from '../../utils/format';
+import { ProfileAvatar } from '../common/ProfileAvatar';
+import { accountRoleLabel } from '../../utils/roles';
 
 export const SIDEBAR_WIDTH = 244;
 export const SIDEBAR_COLLAPSED_WIDTH = 72;
@@ -46,6 +48,15 @@ const operationsNav: NavItem[] = [
   { label: 'Admissions', to: '/admissions', icon: ClipboardList },
   { label: 'Operations', to: '/operations', icon: Activity },
   { label: 'Billing & invoices', to: '/billing', icon: ReceiptText },
+];
+
+const doctorNav: NavItem[] = [
+  { label: 'Dashboard', to: '/', icon: LayoutDashboard, end: true },
+  { label: 'My appointments', to: '/appointments', icon: CalendarDays },
+  { label: 'My patients', to: '/patients', icon: Users },
+  { label: 'Assigned admissions', to: '/admissions', icon: ClipboardList },
+  { label: 'Assigned operations', to: '/operations', icon: Activity },
+  { label: 'My profile', to: '/profile', icon: UserRound },
 ];
 
 const adminNav: NavItem[] = [
@@ -85,7 +96,7 @@ function GroupLabel({ children }: { children: string }) {
 
 function SidebarContent({ collapsed, onToggle, onNavigate, isMobile = false }: SidebarContentProps) {
   const location = useLocation();
-  const { user, isAdmin } = useAuth();
+  const { user, isAdmin, isDoctor } = useAuth();
 
   const pendingQuery = useQuery({
     queryKey: ['users', 'pending-count'],
@@ -258,18 +269,27 @@ function SidebarContent({ collapsed, onToggle, onNavigate, isMobile = false }: S
 
       {/* Navigation */}
       <Box component="nav" aria-label="Main navigation" className="sidebar-scroll" sx={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', px: 1.3, pt: 1.65, pb: 1 }}>
-        {!collapsed && <GroupLabel>Hospital operations</GroupLabel>}
-        {operationsNav.map(renderItem)}
+        {isDoctor ? (
+          <>
+            {!collapsed && <GroupLabel>Doctor workspace</GroupLabel>}
+            {doctorNav.map(renderItem)}
+          </>
+        ) : (
+          <>
+            {!collapsed && <GroupLabel>Hospital operations</GroupLabel>}
+            {operationsNav.map(renderItem)}
 
-        <Box sx={{ height: '1px', backgroundColor: 'rgba(255,255,255,0.10)', my: 1.55, mx: 0.8 }} />
-        {!collapsed && <GroupLabel>Administration</GroupLabel>}
-        {adminNav.filter((item) => !item.adminOnly || isAdmin).map(renderItem)}
+            <Box sx={{ height: '1px', backgroundColor: 'rgba(255,255,255,0.10)', my: 1.55, mx: 0.8 }} />
+            {!collapsed && <GroupLabel>Administration</GroupLabel>}
+            {adminNav.filter((item) => !item.adminOnly || isAdmin).map(renderItem)}
+          </>
+        )}
       </Box>
 
       {/* Signed-in identity */}
       {user && (
         <Box sx={{ flexShrink: 0, px: 1.3, pb: 1.4 }}>
-          <Tooltip title={collapsed ? `${user.fullName} · ${user.role === 'admin' ? 'Administrator' : 'Hospital staff'}` : ''} placement="right">
+          <Tooltip title={collapsed ? `${user.fullName} · ${accountRoleLabel(user.role)}` : ''} placement="right">
             <ListItemButton
               component={RouterLink}
               to="/profile"
@@ -285,27 +305,14 @@ function SidebarContent({ collapsed, onToggle, onNavigate, isMobile = false }: S
                 '&:hover': { backgroundColor: 'rgba(255,255,255,0.10)' },
               }}
             >
-              <Avatar
-                sx={{
-                  width: 32,
-                  height: 32,
-                  fontSize: 11.5,
-                  fontWeight: 700,
-                  borderRadius: '7px',
-                  backgroundColor: 'rgba(7, 30, 43, 0.82)',
-                  color: '#F8FAFC',
-                  border: '1px solid rgba(255,255,255,0.16)',
-                }}
-              >
-                {initials(user.fullName)}
-              </Avatar>
+              <ProfileAvatar fullName={user.fullName} photoPath={user.photoPath} kind="user" entityId={user.id} size={32} onDark />
               {!collapsed && (
                 <Box sx={{ minWidth: 0, flex: 1 }}>
                   <Typography sx={{ fontSize: '0.8125rem', fontWeight: 700, color: '#F8FAFC', lineHeight: 1.3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                     {user.fullName}
                   </Typography>
                   <Typography sx={{ fontSize: '0.68rem', color: 'rgba(203,225,234,0.62)', lineHeight: 1.35, letterSpacing: '0.01em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    {user.role === 'admin' ? 'System administrator' : 'Hospital staff'}
+                    {accountRoleLabel(user.role)}
                   </Typography>
                 </Box>
               )}

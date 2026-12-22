@@ -18,6 +18,10 @@ import type {
   PageMeta,
   Patient,
   PatientDetail,
+  Consultation,
+  ConsultationPayload,
+  CreateConsultationPayload,
+  AmendConsultationPayload,
   PatientSummary,
 } from '../types';
 
@@ -117,6 +121,24 @@ export interface PatientPayload {
   bloodGroup?: string;
   emergencyContactName?: string | null;
   emergencyContactPhone?: string | null;
+  allergies?: string | null;
+  existingConditions?: string | null;
+  medicalHistory?: string | null;
+}
+
+export interface PatientPhotoOptions {
+  photo?: File | null;
+  removePhoto?: boolean;
+}
+function buildPatientFormData(payload: Record<string, unknown>, options: PatientPhotoOptions = {}): FormData {
+  const form = new FormData();
+  for (const [key, value] of Object.entries(payload)) {
+    if (value === undefined || value === null) continue;
+    form.append(key, String(value));
+  }
+  if (options.photo) form.append('photo', options.photo, options.photo.name);
+  if (options.removePhoto) form.append('removePhoto', 'true');
+  return form;
 }
 
 export const patientsApi = {
@@ -131,12 +153,14 @@ export const patientsApi = {
     const { data } = await api.get(`/patients/${id}`);
     return data.data as PatientDetail;
   },
-  async create(payload: PatientPayload) {
-    const { data } = await api.post('/patients', payload);
+  async create(payload: PatientPayload, options: PatientPhotoOptions = {}) {
+    const body = options.photo ? buildPatientFormData({ ...payload }, options) : payload;
+    const { data } = await api.post('/patients', body);
     return data.data as PatientDetail;
   },
-  async update(id: number, payload: PatientPayload) {
-    const { data } = await api.put(`/patients/${id}`, payload);
+  async update(id: number, payload: PatientPayload, options: PatientPhotoOptions = {}) {
+    const body = options.photo || options.removePhoto ? buildPatientFormData({ ...payload }, options) : payload;
+    const { data } = await api.put(`/patients/${id}`, body);
     return data.data as PatientDetail;
   },
   async archive(id: number) {
@@ -239,5 +263,35 @@ export const operationsApi = {
   async changeStatus(id: number, status: 'completed' | 'cancelled') {
     const { data } = await api.patch(`/operations/${id}/status`, { status });
     return data.data as Operation;
+  },
+};
+
+export const consultationsApi = {
+  async list(params: Record<string, unknown>) {
+    const { data } = await api.get('/consultations', { params });
+    return {
+      data: data.data as Consultation[],
+      meta: data.meta as PageMeta,
+    };
+  },
+  async get(id: number) {
+    const { data } = await api.get(`/consultations/${id}`);
+    return data.data as Consultation;
+  },
+  async create(payload: CreateConsultationPayload) {
+    const { data } = await api.post('/consultations', payload);
+    return data.data as Consultation;
+  },
+  async update(id: number, payload: ConsultationPayload) {
+    const { data } = await api.put(`/consultations/${id}`, payload);
+    return data.data as Consultation;
+  },
+  async finalize(id: number) {
+    const { data } = await api.post(`/consultations/${id}/finalize`);
+    return data.data as Consultation;
+  },
+  async amend(id: number, payload: AmendConsultationPayload) {
+    const { data } = await api.post(`/consultations/${id}/amend`, payload);
+    return data.data as Consultation;
   },
 };

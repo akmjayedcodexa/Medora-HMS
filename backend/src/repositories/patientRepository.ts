@@ -18,6 +18,10 @@ export interface PatientRow extends RowDataPacket {
   bloodGroup: BloodGroup;
   emergencyContactName: string | null;
   emergencyContactPhone: string | null;
+  photoPath: string | null;
+  allergies: string | null;
+  existingConditions: string | null;
+  medicalHistory: string | null;
   status: PatientStatus;
   archivedAt: string | null;
   createdBy: number | null;
@@ -29,14 +33,24 @@ const PATIENT_COLUMNS = `
   p.id, p.patient_code AS patientCode, p.full_name AS fullName, p.date_of_birth AS dateOfBirth,
   p.gender, p.phone, p.email, p.address, p.blood_group AS bloodGroup,
   p.emergency_contact_name AS emergencyContactName, p.emergency_contact_phone AS emergencyContactPhone,
+  p.photo_path AS photoPath, p.allergies, p.existing_conditions AS existingConditions, p.medical_history AS medicalHistory,
   p.status, p.archived_at AS archivedAt, p.created_by AS createdBy,
   p.created_at AS createdAt, p.updated_at AS updatedAt
 `;
+
+/** SQL predicate selecting patients inside a doctor's authorized care relationships (4 doctorId params). */
+export const DOCTOR_PATIENT_SCOPE_SQL = `p.id IN (
+  SELECT patient_id FROM appointments WHERE doctor_id = ? AND status <> 'cancelled'
+  UNION SELECT patient_id FROM admissions WHERE doctor_id = ?
+  UNION SELECT patient_id FROM operations WHERE doctor_id = ? AND status <> 'cancelled'
+  UNION SELECT patient_id FROM consultations WHERE doctor_id = ?
+)`;
 
 export interface ListPatientsFilters {
   search?: string;
   status?: PatientStatus;
   gender?: PatientGender;
+  authorizedDoctorId?: number;
   sortBy?: string;
   sortOrder?: 'asc' | 'desc';
   limit: number;
@@ -63,6 +77,10 @@ export async function listPatients(
   } else {
     where.push("p.status <> 'archived'");
   }
+  if (filters.authorizedDoctorId) {
+    where.push(DOCTOR_PATIENT_SCOPE_SQL);
+    params.push(filters.authorizedDoctorId, filters.authorizedDoctorId, filters.authorizedDoctorId, filters.authorizedDoctorId);
+  }
   if (filters.search) {
     const like = `%${escapeLike(filters.search)}%`;
     where.push('(p.full_name LIKE ? OR p.patient_code LIKE ? OR p.phone LIKE ?)');
@@ -81,9 +99,21 @@ export async function listPatients(
     [...params, filters.limit, filters.offset],
   );
   const countRows = await queryRows<RowDataPacket & { total: number }>(db, `SELECT COUNT(*) AS total FROM patients p ${whereSql}`, params);
+  const summaryParams: unknown[] = [];
+  let summaryWhere = '';
+  if (filters.authorizedDoctorId) {
+    summaryWhere = `WHERE ${DOCTOR_PATIENT_SCOPE_SQL}`;
+    summaryParams.push(
+      filters.authorizedDoctorId,
+      filters.authorizedDoctorId,
+      filters.authorizedDoctorId,
+      filters.authorizedDoctorId,
+    );
+  }
   const summaryRows = await queryRows<RowDataPacket & { status: string; total: number }>(
     db,
-    'SELECT status, COUNT(*) AS total FROM patients GROUP BY status',
+    `SELECT p.status, COUNT(*) AS total FROM patients p ${summaryWhere} GROUP BY p.status`,
+    summaryParams,
   );
   const summary: Record<string, number> = { active: 0, admitted: 0, discharged: 0, archived: 0, totalRegistered: 0 };
   for (const row of summaryRows) {
@@ -104,27 +134,32 @@ export async function findPatientForUpdate(id: number, db: DbConnection): Promis
   return rows[0] ?? null;
 }
 
+export interface PatientMutableFields {
+  fullName: string;
+  dateOfBirth: string;
+  gender: PatientGender;
+  phone: string;
+  email: string | null;
+  address: string;
+  bloodGroup: BloodGroup;
+  emergencyContactName: string | null;
+  emergencyContactPhone: string | null;
+  photoPath?: string | null;
+  allergies?: string | null;
+  existingConditions?: string | null;
+  medicalHistory?: string | null;
+}
+
 export async function insertPatient(
-  data: {
-    patientCode: string;
-    fullName: string;
-    dateOfBirth: string;
-    gender: PatientGender;
-    phone: string;
-    email: string | null;
-    address: string;
-    bloodGroup: BloodGroup;
-    emergencyContactName: string | null;
-    emergencyContactPhone: string | null;
-    createdBy: number | null;
-  },
+  data: PatientMutableFields & { patientCode: string; createdBy: number | null },
   db: DbConnection = pool,
 ): Promise<number> {
   const result = await executeStatement(
     db,
     `INSERT INTO patients (patient_code, full_name, date_of_birth, gender, phone, email, address, blood_group,
-                           emergency_contact_name, emergency_contact_phone, status, created_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
+                           emergency_contact_name, emergency_contact_phone, photo_path, allergies, existing_conditions,
+                           medical_history, status, created_by)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
     [
       data.patientCode,
       data.fullName,
@@ -136,6 +171,10 @@ export async function insertPatient(
       data.bloodGroup,
       data.emergencyContactName,
       data.emergencyContactPhone,
+      data.photoPath ?? null,
+      data.allergies ?? null,
+      data.existingConditions ?? null,
+      data.medicalHistory ?? null,
       data.createdBy,
     ],
   );
@@ -144,23 +183,14 @@ export async function insertPatient(
 
 export async function updatePatientRow(
   id: number,
-  data: {
-    fullName: string;
-    dateOfBirth: string;
-    gender: PatientGender;
-    phone: string;
-    email: string | null;
-    address: string;
-    bloodGroup: BloodGroup;
-    emergencyContactName: string | null;
-    emergencyContactPhone: string | null;
-  },
+  data: PatientMutableFields & { photoPath: string | null; allergies: string | null; existingConditions: string | null; medicalHistory: string | null },
   db: DbConnection = pool,
 ): Promise<void> {
   await executeStatement(
     db,
     `UPDATE patients SET full_name = ?, date_of_birth = ?, gender = ?, phone = ?, email = ?, address = ?, blood_group = ?,
-                         emergency_contact_name = ?, emergency_contact_phone = ?
+                         emergency_contact_name = ?, emergency_contact_phone = ?, photo_path = ?, allergies = ?,
+                         existing_conditions = ?, medical_history = ?
      WHERE id = ?`,
     [
       data.fullName,
@@ -172,6 +202,10 @@ export async function updatePatientRow(
       data.bloodGroup,
       data.emergencyContactName,
       data.emergencyContactPhone,
+      data.photoPath,
+      data.allergies,
+      data.existingConditions,
+      data.medicalHistory,
       id,
     ],
   );
@@ -213,7 +247,11 @@ export async function countPatientArchiveBlockers(
   };
 }
 
-export async function getPatientClinicalHistory(patientId: number, db: DbConnection = pool): Promise<{
+export async function getPatientClinicalHistory(
+  patientId: number,
+  db: DbConnection = pool,
+  options: { includeBilling?: boolean } = {},
+): Promise<{
   appointments: RowDataPacket[];
   admissions: RowDataPacket[];
   operations: RowDataPacket[];
@@ -257,24 +295,27 @@ export async function getPatientClinicalHistory(patientId: number, db: DbConnect
      ORDER BY o.operation_date DESC, o.start_time DESC`,
     [patientId],
   );
-  const invoices = await queryRows<RowDataPacket>(
-    db,
-    `SELECT inv.id, inv.invoice_number AS invoiceNumber,
-            inv.patient_id AS patientId, p.patient_code AS patientCode, p.full_name AS patientName,
-            inv.admission_id AS admissionId, a.admission_code AS admissionCode,
-            inv.status, inv.issued_date AS issuedDate, inv.due_date AS dueDate, inv.paid_at AS paidAt, inv.notes,
-            CAST(COALESCE(t.total, 0) AS DECIMAL(12,2)) AS totalAmount,
-            CAST(COALESCE(pay.paid, 0) AS DECIMAL(12,2)) AS amountPaid,
-            CAST(COALESCE(t.total, 0) - COALESCE(pay.paid, 0) AS DECIMAL(12,2)) AS balanceDue,
-            inv.created_at AS createdAt, inv.updated_at AS updatedAt
-     FROM invoices inv
-     INNER JOIN patients p ON p.id = inv.patient_id
-     LEFT JOIN admissions a ON a.id = inv.admission_id
-     LEFT JOIN (SELECT invoice_id, SUM(quantity * unit_price) AS total FROM invoice_items GROUP BY invoice_id) t ON t.invoice_id = inv.id
-     LEFT JOIN (SELECT invoice_id, SUM(amount) AS paid FROM invoice_payments GROUP BY invoice_id) pay ON pay.invoice_id = inv.id
-     WHERE inv.patient_id = ?
-     ORDER BY inv.issued_date DESC, inv.id DESC`,
-    [patientId],
-  );
+  const invoices =
+    options.includeBilling === false
+      ? []
+      : await queryRows<RowDataPacket>(
+          db,
+          `SELECT inv.id, inv.invoice_number AS invoiceNumber,
+                  inv.patient_id AS patientId, p.patient_code AS patientCode, p.full_name AS patientName,
+                  inv.admission_id AS admissionId, a.admission_code AS admissionCode,
+                  inv.status, inv.issued_date AS issuedDate, inv.due_date AS dueDate, inv.paid_at AS paidAt, inv.notes,
+                  CAST(COALESCE(t.total, 0) AS DECIMAL(12,2)) AS totalAmount,
+                  CAST(COALESCE(pay.paid, 0) AS DECIMAL(12,2)) AS amountPaid,
+                  CAST(COALESCE(t.total, 0) - COALESCE(pay.paid, 0) AS DECIMAL(12,2)) AS balanceDue,
+                  inv.created_at AS createdAt, inv.updated_at AS updatedAt
+           FROM invoices inv
+           INNER JOIN patients p ON p.id = inv.patient_id
+           LEFT JOIN admissions a ON a.id = inv.admission_id
+           LEFT JOIN (SELECT invoice_id, SUM(quantity * unit_price) AS total FROM invoice_items GROUP BY invoice_id) t ON t.invoice_id = inv.id
+           LEFT JOIN (SELECT invoice_id, SUM(amount) AS paid FROM invoice_payments GROUP BY invoice_id) pay ON pay.invoice_id = inv.id
+           WHERE inv.patient_id = ?
+           ORDER BY inv.issued_date DESC, inv.id DESC`,
+          [patientId],
+        );
   return { appointments, admissions, operations, invoices };
 }

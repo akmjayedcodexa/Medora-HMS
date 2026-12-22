@@ -12,13 +12,12 @@ import { departmentsApi, doctorsApi } from '../../services/clinical';
 import type { Doctor } from '../../types';
 import { getErrorMessage, parseApiError } from '../../utils/errors';
 import { todayISO } from '../../utils/format';
+import { prepareSquareProfilePhoto, validateProfilePhotoFile } from '../../utils/profilePhoto';
 
 const FONT = '"Manrope Variable", Manrope, "Inter Variable", sans-serif';
 const NAVY = '#10263C';
 const MUTED = '#64748B';
 const TEAL = '#0E9388';
-const ALLOWED_PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
-const MAX_PHOTO_BYTES = 2 * 1024 * 1024;
 
 const schema = z.object({
   fullName: z.string().trim().min(2, 'Enter the doctor’s full name.').max(120, 'Name is too long.'),
@@ -51,17 +50,6 @@ const availabilityOptions = [
   { value: 'on_leave', label: 'On leave' },
   { value: 'unavailable', label: 'Unavailable' },
 ];
-
-function validatePhotoFile(file: File): string | null {
-  const type = file.type.toLowerCase();
-  const extensionAllowed = /\.(jpe?g|png|webp)$/i.test(file.name);
-  if (!ALLOWED_PHOTO_TYPES.includes(type) && !(type === '' && extensionAllowed)) {
-    return 'Photo must be a JPEG, PNG or WebP image.';
-  }
-  if (file.size === 0) return 'Choose a non-empty JPEG, PNG or WebP image.';
-  if (file.size > MAX_PHOTO_BYTES) return 'Photo must be 2 MB or smaller.';
-  return null;
-}
 
 export function DoctorFormDrawer({ open, onClose, doctor, onSaved }: Props) {
   const isEdit = Boolean(doctor);
@@ -139,18 +127,24 @@ export function DoctorFormDrawer({ open, onClose, doctor, onSaved }: Props) {
     return () => URL.revokeObjectURL(url);
   }, [selectedPhoto]);
 
-  const handlePhotoSelect = (event: ChangeEvent<HTMLInputElement>) => {
+  const handlePhotoSelect = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
-    const problem = validatePhotoFile(file);
+    const problem = validateProfilePhotoFile(file);
     if (problem) {
       setPhotoError(problem);
       event.target.value = '';
       return;
     }
-    setPhotoError(null);
-    setRemovePhoto(false);
-    setSelectedPhoto(file);
+    try {
+      const prepared = await prepareSquareProfilePhoto(file);
+      setPhotoError(null);
+      setRemovePhoto(false);
+      setSelectedPhoto(prepared);
+    } catch {
+      setPhotoError('Choose a valid JPEG, PNG or WebP image.');
+    }
+    event.target.value = '';
   };
 
   const handleRemovePhoto = () => {
@@ -215,12 +209,12 @@ export function DoctorFormDrawer({ open, onClose, doctor, onSaved }: Props) {
   const displayPhoto = selectedPhoto && photoPreviewUrl ? photoPreviewUrl : existingPhoto ? doctor?.photoPath : null;
   const canRemovePhoto = Boolean(selectedPhoto) || existingPhoto;
   const photoHelper = selectedPhoto
-    ? 'Selected photo will be saved with this profile. JPEG, PNG or WebP, up to 2 MB.'
+    ? 'Selected photo will be center-cropped to a square and saved with this profile.'
     : removePhoto && doctor?.photoPath
       ? 'Current photo will be removed when you save. Upload a new image to keep one instead.'
       : isEdit && doctor?.photoPath
-        ? 'JPEG, PNG or WebP, up to 2 MB. Upload a new image to replace the current photo.'
-        : 'Optional. JPEG, PNG or WebP, up to 2 MB. Without a photo, initials are shown.';
+        ? 'JPEG, PNG or WebP, up to 5 MB. Upload a new image to replace the current photo.'
+        : 'Optional. JPEG, PNG or WebP, up to 5 MB. Images are center-cropped to a square; without a photo, initials are shown.';
 
   return (
     <SideDrawer

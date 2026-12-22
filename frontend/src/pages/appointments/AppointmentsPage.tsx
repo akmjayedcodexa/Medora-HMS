@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
-  Avatar,
   Box,
   Button,
   Card,
@@ -57,6 +56,7 @@ import {
 import { useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { StatusChip } from '../../components/common/StatusChip';
+import { ProfileAvatar } from '../../components/common/ProfileAvatar';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
 import { SideDrawer } from '../../components/common/SideDrawer';
 import { DetailItem } from '../../components/common/DetailItem';
@@ -78,6 +78,7 @@ import {
 } from '../../utils/format';
 import { getErrorMessage } from '../../utils/errors';
 import { statusLabel, statusTone, TONE_COLORS } from '../../utils/status';
+import { useAuth } from '../../contexts/AuthContext';
 
 type CalendarView = 'calendar' | 'list';
 type StatusAction = 'completed' | 'cancelled' | 'no_show';
@@ -155,11 +156,13 @@ function AppointmentDetailDrawer({
   onClose,
   onEdit,
   onAction,
+  canReschedule = true,
 }: {
   appointment: Appointment | null;
   onClose: () => void;
   onEdit: (appointment: Appointment) => void;
   onAction: (appointment: Appointment, status: StatusAction) => void;
+  canReschedule?: boolean;
 }) {
   if (!appointment) return null;
   const minutes = durationBetween(appointment.startTime, appointment.endTime);
@@ -179,9 +182,11 @@ function AppointmentDetailDrawer({
             <Button variant="outlined" onClick={() => onAction(appointment, 'no_show')}>
               Mark no-show
             </Button>
-            <Button variant="outlined" startIcon={<Pencil size={14} />} onClick={() => onEdit(appointment)}>
-              Reschedule
-            </Button>
+            {canReschedule && (
+              <Button variant="outlined" startIcon={<Pencil size={14} />} onClick={() => onEdit(appointment)}>
+                Reschedule
+              </Button>
+            )}
             <Button variant="contained" startIcon={<Check size={15} />} onClick={() => onAction(appointment, 'completed')}>
               Mark completed
             </Button>
@@ -206,7 +211,7 @@ function AppointmentDetailDrawer({
             Patient
           </Typography>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.1 }}>
-            <Avatar sx={{ width: 30, height: 30, fontSize: 10.5, borderRadius: '5px', backgroundColor: '#EEF3F8', color: '#16324F' }}>{initials(appointment.patientName)}</Avatar>
+            <ProfileAvatar fullName={appointment.patientName} photoPath={appointment.patientPhotoPath} kind="patient" entityId={appointment.patientId} size={30} />
             <Box sx={{ minWidth: 0 }}>
               <Typography variant="body2" sx={{ fontWeight: 600 }} noWrap>{appointment.patientName}</Typography>
               <Typography variant="caption" className="mono" sx={{ color: 'text.secondary' }}>{appointment.patientCode}</Typography>
@@ -267,6 +272,7 @@ export default function AppointmentsPage() {
   useDocumentTitle('Appointments');
   const toast = useToast();
   const queryClient = useQueryClient();
+  const { isDoctor } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const [view, setView] = useState<CalendarView>('calendar');
@@ -327,13 +333,14 @@ export default function AppointmentsPage() {
 
   // Open the booking drawer when navigated with ?new=1&patientId=…
   useEffect(() => {
+    if (isDoctor) return;
     if (searchParams.get('new') === '1') {
       const patientParam = Number(searchParams.get('patientId'));
       setEditing(null);
       setPresetPatientId(Number.isInteger(patientParam) && patientParam > 0 ? patientParam : null);
       setFormOpen(true);
     }
-  }, [searchParams]);
+  }, [searchParams, isDoctor]);
 
   const clearNewParams = () => {
     if (searchParams.has('new') || searchParams.has('patientId')) {
@@ -530,26 +537,28 @@ export default function AppointmentsPage() {
               <List size={16} /> List
             </ToggleButton>
           </ToggleButtonGroup>
-          <Button
-            variant="contained"
-            disableElevation
-            startIcon={<Plus size={17} />}
-            onClick={openCreate}
-            sx={{
-              height: 44,
-              px: '20px',
-              borderRadius: '9px',
-              backgroundColor: '#0E9187',
-              color: '#FFFFFF',
-              fontWeight: 700,
-              fontSize: '0.85rem',
-              boxShadow: '0 6px 16px rgba(14, 145, 135, 0.24)',
-              '& .MuiButton-startIcon': { mr: 0.9 },
-              '&:hover': { backgroundColor: '#0B7A70', boxShadow: '0 8px 20px rgba(14, 145, 135, 0.3)' },
-            }}
-          >
-            Book appointment
-          </Button>
+          {!isDoctor && (
+            <Button
+              variant="contained"
+              disableElevation
+              startIcon={<Plus size={17} />}
+              onClick={openCreate}
+              sx={{
+                height: 44,
+                px: '20px',
+                borderRadius: '9px',
+                backgroundColor: '#0E9187',
+                color: '#FFFFFF',
+                fontWeight: 700,
+                fontSize: '0.85rem',
+                boxShadow: '0 6px 16px rgba(14, 145, 135, 0.24)',
+                '& .MuiButton-startIcon': { mr: 0.9 },
+                '&:hover': { backgroundColor: '#0B7A70', boxShadow: '0 8px 20px rgba(14, 145, 135, 0.3)' },
+              }}
+            >
+              Book appointment
+            </Button>
+          )}
         </Box>
       </Box>
 
@@ -956,32 +965,34 @@ export default function AppointmentsPage() {
                   {selectedAppointments.length} appointment{selectedAppointments.length === 1 ? '' : 's'}
                 </Typography>
               </Box>
-              <Button
-                size="small"
-                variant="outlined"
-                startIcon={<CalendarPlus size={15} />}
-                onClick={() => {
-                  setEditing(null);
-                  setPresetPatientId(null);
-                  setFormOpen(true);
-                }}
-                sx={{
-                  height: 36,
-                  px: { xs: '12px', sm: '14px' },
-                  borderRadius: '9px',
-                  borderColor: '#DCE5ED',
-                  color: NAVY,
-                  fontWeight: 700,
-                  fontSize: '0.8rem',
-                  whiteSpace: 'nowrap',
-                  flexShrink: 0,
-                  '& .MuiButton-startIcon': { mr: 0.75 },
-                  '&:hover': { borderColor: TEAL, backgroundColor: '#F4FBFA' },
-                  [compactDesktop]: { px: '11px' },
-                }}
-              >
-                Book
-              </Button>
+              {!isDoctor && (
+                <Button
+                  size="small"
+                  variant="outlined"
+                  startIcon={<CalendarPlus size={15} />}
+                  onClick={() => {
+                    setEditing(null);
+                    setPresetPatientId(null);
+                    setFormOpen(true);
+                  }}
+                  sx={{
+                    height: 36,
+                    px: { xs: '12px', sm: '14px' },
+                    borderRadius: '9px',
+                    borderColor: '#DCE5ED',
+                    color: NAVY,
+                    fontWeight: 700,
+                    fontSize: '0.8rem',
+                    whiteSpace: 'nowrap',
+                    flexShrink: 0,
+                    '& .MuiButton-startIcon': { mr: 0.75 },
+                    '&:hover': { borderColor: TEAL, backgroundColor: '#F4FBFA' },
+                    [compactDesktop]: { px: '11px' },
+                  }}
+                >
+                  Book
+                </Button>
+              )}
             </Box>
 
             <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
@@ -1094,13 +1105,13 @@ export default function AppointmentsPage() {
                           <EmptyState
                             icon={CalendarDays}
                             title={hasFilters ? 'No appointments match these filters' : 'No appointments yet'}
-                            description={hasFilters ? 'Try widening the date range or clearing one of the filters.' : 'Book the first consultation to populate the schedule.'}
+                            description={hasFilters ? 'Try widening the date range or clearing one of the filters.' : isDoctor ? 'Appointments assigned to you will appear here.' : 'Book the first consultation to populate the schedule.'}
                             action={
                               hasFilters ? (
                                 <Button variant="outlined" onClick={resetFilters}>Clear filters</Button>
-                              ) : (
+                              ) : !isDoctor ? (
                                 <Button variant="contained" startIcon={<CalendarPlus size={15} />} onClick={openCreate}>Book appointment</Button>
-                              )
+                              ) : undefined
                             }
                           />
                         </TableCell>
@@ -1124,7 +1135,7 @@ export default function AppointmentsPage() {
                             </TableCell>
                             <TableCell>
                               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.1 }}>
-                                <Avatar sx={{ width: 32, height: 32, fontSize: 11, borderRadius: '5px', backgroundColor: '#EEF3F8', color: '#16324F' }}>{initials(appointment.patientName)}</Avatar>
+                                <ProfileAvatar fullName={appointment.patientName} photoPath={appointment.patientPhotoPath} kind="patient" entityId={appointment.patientId} size={32} />
                                 <Box sx={{ minWidth: 0 }}>
                                   <Typography variant="body2" sx={{ fontWeight: 600, lineHeight: 1.35 }} noWrap>{appointment.patientName}</Typography>
                                   <Typography variant="caption" className="mono" sx={{ color: 'text.secondary' }}>{appointment.patientCode}</Typography>
@@ -1146,7 +1157,7 @@ export default function AppointmentsPage() {
                                     <Eye size={16} />
                                   </IconButton>
                                 </Tooltip>
-                                {scheduled && (
+                                {scheduled && !isDoctor && (
                                   <Tooltip title="Reschedule" arrow>
                                     <IconButton size="small" aria-label={`Reschedule ${appointment.appointmentCode}`} onClick={() => openEdit(appointment)}>
                                       <Pencil size={15.5} />
@@ -1176,7 +1187,7 @@ export default function AppointmentsPage() {
                                   <MenuItem onClick={() => { setActionMenuAnchor(null); setDetail(appointment); }}>
                                     <Eye size={15} /> View details
                                   </MenuItem>
-                                  {scheduled && (
+                                  {scheduled && !isDoctor && (
                                     <MenuItem onClick={() => { setActionMenuAnchor(null); openEdit(appointment); }}>
                                       <Pencil size={15} /> Reschedule
                                     </MenuItem>
@@ -1226,7 +1237,7 @@ export default function AppointmentsPage() {
       )}
 
       <AppointmentFormDrawer
-        open={formOpen}
+        open={formOpen && !isDoctor}
         appointment={editing}
         presetPatientId={presetPatientId}
         initialDate={format(selectedDay, 'yyyy-MM-dd')}
@@ -1236,6 +1247,7 @@ export default function AppointmentsPage() {
 
       <AppointmentDetailDrawer
         appointment={detail}
+        canReschedule={!isDoctor}
         onClose={() => setDetail(null)}
         onEdit={openEdit}
         onAction={(appointment, nextStatus) => {

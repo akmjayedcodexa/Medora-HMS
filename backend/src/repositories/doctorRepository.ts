@@ -45,6 +45,7 @@ export interface ListDoctorsFilters {
   departmentId?: number;
   availability?: DoctorAvailability;
   includeArchived?: boolean;
+  onlyDoctorId?: number;
   sortBy?: string;
   sortOrder?: 'asc' | 'desc';
   limit: number;
@@ -65,6 +66,10 @@ function buildWhere(filters: ListDoctorsFilters): { sql: string; params: unknown
   const where: string[] = [];
   const params: unknown[] = [];
   if (!filters.includeArchived) where.push('d.is_archived = 0');
+  if (filters.onlyDoctorId) {
+    where.push('d.id = ?');
+    params.push(filters.onlyDoctorId);
+  }
   if (filters.search) {
     const like = `%${escapeLike(filters.search)}%`;
     where.push('(d.full_name LIKE ? OR d.license_number LIKE ? OR d.specialization LIKE ? OR d.doctor_code LIKE ?)');
@@ -98,14 +103,24 @@ export async function listDoctors(
     `SELECT COUNT(*) AS total FROM doctors d INNER JOIN departments dep ON dep.id = d.department_id ${whereSql}`,
     params,
   );
-  const summaryRows = await queryRows<RowDataPacket & { total: number; available: number; onLeave: number; archived: number }>(
-    db,
-    `SELECT COUNT(*) AS total,
-            SUM(availability_status = 'available' AND is_archived = 0) AS available,
-            SUM(availability_status = 'on_leave' AND is_archived = 0) AS onLeave,
-            SUM(is_archived = 1) AS archived
-     FROM doctors`,
-  );
+  const summaryRows = filters.onlyDoctorId
+    ? await queryRows<RowDataPacket & { total: number; available: number; onLeave: number; archived: number }>(
+        db,
+        `SELECT COUNT(*) AS total,
+                COALESCE(SUM(availability_status = 'available' AND is_archived = 0), 0) AS available,
+                COALESCE(SUM(availability_status = 'on_leave' AND is_archived = 0), 0) AS onLeave,
+                COALESCE(SUM(is_archived = 1), 0) AS archived
+         FROM doctors WHERE id = ?`,
+        [filters.onlyDoctorId],
+      )
+    : await queryRows<RowDataPacket & { total: number; available: number; onLeave: number; archived: number }>(
+        db,
+        `SELECT COUNT(*) AS total,
+                SUM(availability_status = 'available' AND is_archived = 0) AS available,
+                SUM(availability_status = 'on_leave' AND is_archived = 0) AS onLeave,
+                SUM(is_archived = 1) AS archived
+         FROM doctors`,
+      );
   const summary = summaryRows[0];
   return {
     rows,
@@ -117,6 +132,18 @@ export async function listDoctors(
       archived: Number(summary?.archived ?? 0),
     },
   };
+}
+
+export async function updateDoctorPhotoPath(id: number, photoPath: string | null, db: DbConnection = pool): Promise<void> {
+  await executeStatement(db, 'UPDATE doctors SET photo_path = ? WHERE id = ?', [photoPath, id]);
+}
+
+export async function updateDoctorIdentity(
+  id: number,
+  data: { fullName: string; email: string | null },
+  db: DbConnection = pool,
+): Promise<void> {
+  await executeStatement(db, 'UPDATE doctors SET full_name = ?, email = ? WHERE id = ?', [data.fullName, data.email, id]);
 }
 
 export async function findDoctorById(id: number, db: DbConnection = pool): Promise<DoctorRow | null> {

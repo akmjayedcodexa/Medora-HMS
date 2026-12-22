@@ -1,20 +1,23 @@
 import { useEffect, useState } from 'react';
-import { Alert, Avatar, Box, Button, Card, CircularProgress, Divider, TextField, Typography } from '@mui/material';
-import { Check, KeyRound, Lock, Mail, Save, ShieldCheck, UserRound } from 'lucide-react';
+import { Alert, Box, Button, Card, CircularProgress, Divider, TextField, Typography } from '@mui/material';
+import { Check, KeyRound, Lock, Mail, Save, ShieldCheck, Stethoscope, UserRound } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { useNavigate } from 'react-router-dom';
+import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { PageHeader } from '../../components/common/PageHeader';
 import { Panel } from '../../components/common/Panel';
 import { StatusChip } from '../../components/common/StatusChip';
 import { DetailItem } from '../../components/common/DetailItem';
+import { ProfileAvatar } from '../../components/common/ProfileAvatar';
+import { ProfilePhotoPicker } from '../../components/common/ProfilePhotoPicker';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../contexts/ToastContext';
 import { useDocumentTitle } from '../../hooks';
 import { profileApi } from '../../services/auth';
-import { formatDateTime, initials, titleCase } from '../../utils/format';
+import { formatDateTime } from '../../utils/format';
+import { accountRoleLabel, shortRoleLabel } from '../../utils/roles';
 import { parseApiError } from '../../utils/errors';
 
 const profileSchema = z.object({
@@ -42,12 +45,19 @@ export default function ProfilePage() {
   const queryClient = useQueryClient();
   const [profileError, setProfileError] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [removePhoto, setRemovePhoto] = useState(false);
+  const [photoSaving, setPhotoSaving] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
 
   const profileForm = useForm<ProfileValues>({ resolver: zodResolver(profileSchema), defaultValues: { fullName: '', email: '' }, mode: 'onTouched' });
   const passwordForm = useForm<PasswordValues>({ resolver: zodResolver(passwordSchema), defaultValues: { currentPassword: '', newPassword: '', confirmPassword: '' }, mode: 'onTouched' });
 
   useEffect(() => {
     if (user) profileForm.reset({ fullName: user.fullName, email: user.email });
+    setPhotoFile(null);
+    setRemovePhoto(false);
+    setPhotoError(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
 
@@ -91,6 +101,24 @@ export default function ProfilePage() {
     }
   };
 
+  const savePhoto = async () => {
+    if (!photoFile && !removePhoto) return;
+    setPhotoSaving(true);
+    setPhotoError(null);
+    try {
+      const updated = photoFile ? await profileApi.uploadPhoto(photoFile) : await profileApi.removePhoto();
+      updateUser(updated);
+      setPhotoFile(null);
+      setRemovePhoto(false);
+      await queryClient.invalidateQueries();
+      toast.success(photoFile ? 'Profile photo updated.' : 'Profile photo removed.');
+    } catch (error) {
+      setPhotoError(parseApiError(error).message);
+    } finally {
+      setPhotoSaving(false);
+    }
+  };
+
   return (
     <Box className="page-enter">
       <PageHeader eyebrow="Account" title="My profile" subtitle="Keep your contact details current and manage the password used to sign in to Medora HMS." />
@@ -99,9 +127,9 @@ export default function ProfilePage() {
         {/* Identity card */}
         <Card sx={{ p: 2.35, position: { lg: 'sticky' }, top: 84 }}>
           <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', pb: 2.5, borderBottom: '1px solid', borderColor: 'divider' }}>
-            <Avatar sx={{ width: 66, height: 66, fontSize: 21, borderRadius: '8px', backgroundColor: '#16324F', color: '#FFFFFF', border: '2px solid #DEE6EF', mb: 1.35 }}>
-              {initials(user.fullName)}
-            </Avatar>
+            <Box sx={{ mb: 1.35 }}>
+              <ProfileAvatar fullName={user.fullName} photoPath={user.photoPath} kind="user" entityId={user.id} size={78} ring />
+            </Box>
             <Typography variant="h5" component="h2" sx={{ fontSize: '1.15rem' }}>
               {user.fullName}
             </Typography>
@@ -109,18 +137,31 @@ export default function ProfilePage() {
               {user.email}
             </Typography>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 1.25 }}>
-              <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, px: 0.9, py: 0.45, borderRadius: '4px', backgroundColor: user.role === 'admin' ? '#EEF2F7' : '#E6F6F4', color: user.role === 'admin' ? '#16324F' : '#0B7C72', fontSize: 11.5, fontWeight: 700 }}>
-                <ShieldCheck size={12.5} /> {user.role === 'admin' ? 'System administrator' : 'Hospital staff'}
+              <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, px: 0.9, py: 0.45, borderRadius: '4px', backgroundColor: user.role === 'admin' ? '#EEF2F7' : user.role === 'doctor' ? '#EAF3FE' : '#E6F6F4', color: user.role === 'admin' ? '#16324F' : user.role === 'doctor' ? '#1D5FA8' : '#0B7C72', fontSize: 11.5, fontWeight: 700 }}>
+                {user.role === 'doctor' ? <Stethoscope size={12.5} /> : <ShieldCheck size={12.5} />} {accountRoleLabel(user.role)}
               </Box>
               <StatusChip status={user.status} size="small" />
             </Box>
           </Box>
           <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2, pt: 2.25 }}>
             <DetailItem label="Account ID"><span className="mono">#{user.id}</span></DetailItem>
-            <DetailItem label="Role">{titleCase(user.role)}</DetailItem>
+            <DetailItem label="Role">{shortRoleLabel(user.role)}</DetailItem>
             <DetailItem label="Member since">{formatDateTime(user.createdAt, 'd MMM yyyy')}</DetailItem>
             <DetailItem label="Last sign-in">{user.lastLoginAt ? formatDateTime(user.lastLoginAt, 'd MMM yyyy, HH:mm') : 'Not recorded'}</DetailItem>
           </Box>
+          {user.doctorId && (
+            <Button
+              component={RouterLink}
+              to={`/doctors/${user.doctorId}`}
+              variant="outlined"
+              fullWidth
+              size="small"
+              startIcon={<Stethoscope size={14} />}
+              sx={{ mt: 2, minHeight: 34, borderRadius: '7px', fontWeight: 700, fontSize: '0.77rem' }}
+            >
+              View professional profile{user.doctorCode ? ` · ${user.doctorCode}` : ''}
+            </Button>
+          )}
           <Box sx={{ mt: 2.25, p: 1.55, borderRadius: '6px', backgroundColor: '#F7F9FC', border: '1px solid', borderColor: 'divider' }}>
             <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.07em', fontSize: '0.63rem', display: 'block', mb: 1 }}>
               Session security
@@ -140,6 +181,40 @@ export default function ProfilePage() {
 
         {/* Forms */}
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+          <Panel title="Profile photo" subtitle="Shown across Medora HMS wherever your name appears." icon={<UserRound size={16} />}>
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+              {photoError && (
+                <Alert severity="error" onClose={() => setPhotoError(null)}>
+                  {photoError}
+                </Alert>
+              )}
+              <ProfilePhotoPicker
+                fullName={user.fullName}
+                kind="user"
+                entityId={user.id}
+                currentPhotoPath={user.photoPath}
+                photo={photoFile}
+                removePhoto={removePhoto}
+                onPhotoChange={setPhotoFile}
+                onRemoveChange={setRemovePhoto}
+                disabled={photoSaving}
+              />
+              <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+                <Button
+                  type="button"
+                  variant="contained"
+                  size="small"
+                  disabled={photoSaving || (!photoFile && !removePhoto)}
+                  startIcon={photoSaving ? <CircularProgress size={13} color="inherit" /> : <Save size={14} />}
+                  onClick={savePhoto}
+                  sx={{ minHeight: 34, px: 1.75, borderRadius: '7px', fontWeight: 700, fontSize: '0.77rem' }}
+                >
+                  {photoSaving ? 'Saving photo…' : 'Save photo changes'}
+                </Button>
+              </Box>
+            </Box>
+          </Panel>
+
           <Panel title="Profile details" subtitle="Used for your account identity and notifications." icon={<UserRound size={16} />}>
             <Box component="form" noValidate onSubmit={profileForm.handleSubmit(onProfileSubmit)} sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
               {profileError && (

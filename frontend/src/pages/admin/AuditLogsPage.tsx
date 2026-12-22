@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
-  Avatar,
   Box,
   Button,
   Card,
@@ -36,11 +35,12 @@ import {
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { DetailItem, MetaLabel } from '../../components/common/DetailItem';
 import { SideDrawer } from '../../components/common/SideDrawer';
+import { ProfileAvatar } from '../../components/common/ProfileAvatar';
 import { EmptyState, ErrorState, TableSkeletonRows } from '../../components/common/States';
 import { useDebouncedValue, useDocumentTitle } from '../../hooks';
 import { activityApi, usersApi } from '../../services/auth';
 import type { ActivityLog } from '../../types';
-import { addDaysISO, formatDate, formatDateTime, initials, titleCase, todayISO } from '../../utils/format';
+import { addDaysISO, formatDate, formatDateTime, titleCase, todayISO } from '../../utils/format';
 import { getErrorMessage } from '../../utils/errors';
 
 type RangePreset = 'all' | 'today' | '7d' | '30d' | 'custom';
@@ -216,6 +216,13 @@ const ACTION_LABELS: Record<string, string> = {
   blocked: 'Blocked',
   unblocked: 'Unblocked',
   password_changed: 'Password changed',
+  photo_updated: 'Photo updated',
+  photo_removed: 'Photo removed',
+  role_changed: 'Role changed',
+  finalized: 'Finalized',
+  amended: 'Amended',
+  access_denied: 'Access denied',
+  doctor_created: 'Doctor account created',
 };
 
 const TONE_STYLES: Record<BadgeTone, { backgroundColor: string; color: string }> = {
@@ -237,6 +244,7 @@ const MODULE_LABELS: Record<string, string> = {
   department: 'Departments',
   cabin: 'Cabins & beds',
   operation: 'Surgical operations',
+  consultation: 'Consultation notes',
   profile: 'My profile',
 };
 
@@ -252,10 +260,10 @@ function actionLabel(action: string): string {
 
 function actionTone(action: string): BadgeTone {
   const suffix = actionSuffix(action);
-  if (['created', 'registered', 'paid', 'approved', 'completed'].includes(suffix)) return 'success';
-  if (['updated', 'restored', 'unblocked', 'scheduled', 'status_changed', 'availability_changed', 'discharged'].includes(suffix)) return 'info';
-  if (['archived', 'deleted', 'cancelled', 'no_show'].includes(suffix)) return 'warning';
-  if (['blocked', 'rejected'].includes(suffix)) return 'error';
+  if (['created', 'registered', 'paid', 'approved', 'completed', 'finalized', 'doctor_created'].includes(suffix)) return 'success';
+  if (['updated', 'restored', 'unblocked', 'scheduled', 'status_changed', 'availability_changed', 'discharged', 'amended', 'photo_updated', 'role_changed'].includes(suffix)) return 'info';
+  if (['archived', 'deleted', 'cancelled', 'no_show', 'photo_removed'].includes(suffix)) return 'warning';
+  if (['blocked', 'rejected', 'access_denied'].includes(suffix)) return 'error';
   return 'neutral';
 }
 
@@ -271,6 +279,7 @@ function actionScopeLabel(action: string): string {
 
 function userRoleLabel(role: string | null | undefined): string {
   if (role === 'admin') return 'System administrator';
+  if (role === 'doctor') return 'Doctor';
   if (role === 'staff') return 'Hospital staff';
   if (role) return titleCase(role);
   return 'Automated action';
@@ -492,24 +501,16 @@ function AuditKpi({
 }
 
 function ActorAvatar({ entry, size = 32 }: { entry: ActivityLog; size?: number }) {
-  const system = !entry.userName;
+  const system = !entry.userName || !entry.userId;
   return (
-    <Avatar
-      sx={{
-        width: size,
-        height: size,
-        flexShrink: 0,
-        fontFamily: FONT,
-        fontWeight: 800,
-        fontSize: size >= 32 ? '0.71rem' : '0.66rem',
-        letterSpacing: '0.01em',
-        backgroundColor: system ? '#EEF2F6' : '#EAF2F9',
-        color: system ? '#475569' : '#16324F',
-        [compactDesktop]: { width: 28, height: 28, fontSize: '0.65rem' },
-      }}
-    >
-      {initials(entry.userName || 'System')}
-    </Avatar>
+    <ProfileAvatar
+      fullName={entry.userName || 'System'}
+      photoPath={entry.userPhotoPath ?? null}
+      kind={system ? undefined : 'user'}
+      entityId={entry.userId}
+      size={size}
+      sx={system ? { backgroundColor: '#EEF2F6', color: '#475569' } : undefined}
+    />
   );
 }
 

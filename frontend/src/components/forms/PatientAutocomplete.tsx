@@ -5,10 +5,11 @@ import { useQuery } from '@tanstack/react-query';
 import { patientsApi } from '../../services/clinical';
 import { useDebouncedValue } from '../../hooks';
 import type { Patient } from '../../types';
-import { initials } from '../../utils/format';
 import { StatusChip } from '../common/StatusChip';
+import { ProfileAvatar } from '../common/ProfileAvatar';
 
 export type PatientOption = Pick<Patient, 'id' | 'patientCode' | 'fullName' | 'phone' | 'status'> & {
+  photoPath?: string | null;
   dateOfBirth?: string;
   gender?: string;
 };
@@ -56,6 +57,7 @@ export function PatientAutocomplete({
         fullName: p.fullName,
         phone: p.phone,
         status: p.status,
+        photoPath: p.photoPath,
         dateOfBirth: p.dateOfBirth,
         gender: p.gender,
       });
@@ -85,6 +87,7 @@ export function PatientAutocomplete({
       fullName: p.fullName,
       phone: p.phone,
       status: p.status,
+      photoPath: p.photoPath,
       dateOfBirth: p.dateOfBirth,
       gender: p.gender,
     }));
@@ -118,23 +121,7 @@ export function PatientAutocomplete({
             {...rest}
             sx={{ display: 'flex', alignItems: 'center', gap: 1.25, py: 1 }}
           >
-            <Box
-              sx={{
-                width: 30,
-                height: 30,
-                borderRadius: '8px',
-                display: 'grid',
-                placeItems: 'center',
-                backgroundColor: '#EEF3F8',
-                color: 'primary.main',
-                fontSize: 11,
-                fontWeight: 700,
-                fontFamily: '"Manrope Variable", Manrope, sans-serif',
-                flexShrink: 0,
-              }}
-            >
-              {initials(option.fullName)}
-            </Box>
+            <ProfileAvatar fullName={option.fullName} photoPath={option.photoPath} kind="patient" entityId={option.id} size={30} />
             <Box sx={{ minWidth: 0, flex: 1 }}>
               <Typography variant="body2" sx={{ fontWeight: 600, lineHeight: 1.3 }} noWrap>
                 {option.fullName}

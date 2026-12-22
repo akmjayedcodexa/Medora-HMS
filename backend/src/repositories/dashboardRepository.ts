@@ -146,3 +146,115 @@ export async function getRecentActivity() {
      LIMIT 8`,
   );
 }
+
+/* ------------------------------------------------------------------ */
+/* Doctor workspace aggregates (scoped to the authenticated doctor)    */
+/* ------------------------------------------------------------------ */
+const DOCTOR_PATIENT_SCOPE_SQL = `p.id IN (
+  SELECT patient_id FROM appointments WHERE doctor_id = ? AND status <> 'cancelled'
+  UNION SELECT patient_id FROM admissions WHERE doctor_id = ?
+  UNION SELECT patient_id FROM operations WHERE doctor_id = ? AND status <> 'cancelled'
+  UNION SELECT patient_id FROM consultations WHERE doctor_id = ?
+)`;
+
+export async function getDoctorDashboardMetrics(doctorId: number) {
+  const rows = await queryRows<
+    RowDataPacket & {
+      todayAppointments: number;
+      assignedPatients: number;
+      currentInpatients: number;
+      upcomingOperations: number;
+      draftConsultations: number;
+    }
+  >(
+    pool,
+    `SELECT
+       (SELECT COUNT(*) FROM appointments WHERE doctor_id = ? AND appointment_date = CURDATE() AND status <> 'cancelled') AS todayAppointments,
+       (SELECT COUNT(*) FROM patients p WHERE ${DOCTOR_PATIENT_SCOPE_SQL}) AS assignedPatients,
+       (SELECT COUNT(*) FROM admissions WHERE doctor_id = ? AND status = 'admitted') AS currentInpatients,
+       (SELECT COUNT(*) FROM operations WHERE doctor_id = ? AND status = 'scheduled' AND TIMESTAMP(operation_date, start_time) >= NOW()) AS upcomingOperations,
+       (SELECT COUNT(*) FROM consultations WHERE doctor_id = ? AND status = 'draft') AS draftConsultations`,
+    [doctorId, doctorId, doctorId, doctorId, doctorId, doctorId, doctorId, doctorId],
+  );
+  const row = rows[0];
+  return {
+    todayAppointments: Number(row?.todayAppointments ?? 0),
+    assignedPatients: Number(row?.assignedPatients ?? 0),
+    currentInpatients: Number(row?.currentInpatients ?? 0),
+    upcomingOperations: Number(row?.upcomingOperations ?? 0),
+    draftConsultations: Number(row?.draftConsultations ?? 0),
+  };
+}
+
+export async function getDoctorTodayAppointments(doctorId: number) {
+  return queryRows<RowDataPacket>(
+    pool,
+    `SELECT a.id, a.appointment_code AS appointmentCode, a.appointment_date AS appointmentDate,
+            a.start_time AS startTime, a.end_time AS endTime, a.status, a.reason,
+            a.patient_id AS patientId, p.patient_code AS patientCode, p.full_name AS patientName,
+            p.photo_path AS patientPhotoPath
+     FROM appointments a
+     INNER JOIN patients p ON p.id = a.patient_id
+     WHERE a.doctor_id = ? AND a.appointment_date = CURDATE() AND a.status <> 'cancelled'
+     ORDER BY a.start_time ASC, a.id ASC LIMIT 20`,
+    [doctorId],
+  );
+}
+
+export async function getDoctorUpcomingOperations(doctorId: number) {
+  return queryRows<RowDataPacket>(
+    pool,
+    `SELECT o.id, o.operation_code AS operationCode, o.operation_name AS operationName,
+            o.operation_date AS operationDate, o.start_time AS startTime, o.end_time AS endTime, o.status,
+            o.patient_id AS patientId, p.patient_code AS patientCode, p.full_name AS patientName,
+            p.photo_path AS patientPhotoPath
+     FROM operations o
+     INNER JOIN patients p ON p.id = o.patient_id
+     WHERE o.doctor_id = ? AND o.status = 'scheduled' AND TIMESTAMP(o.operation_date, o.start_time) >= NOW()
+     ORDER BY o.operation_date ASC, o.start_time ASC LIMIT 5`,
+    [doctorId],
+  );
+}
+
+export async function getDoctorCurrentInpatients(doctorId: number) {
+  return queryRows<RowDataPacket>(
+    pool,
+    `SELECT a.id, a.admission_code AS admissionCode, a.admitted_at AS admittedAt,
+            a.expected_discharge_date AS expectedDischargeDate, a.admission_reason AS admissionReason,
+            a.patient_id AS patientId, p.patient_code AS patientCode, p.full_name AS patientName,
+            p.photo_path AS patientPhotoPath,
+            c.cabin_number AS cabinNumber, c.cabin_type AS cabinType, c.floor
+     FROM admissions a
+     INNER JOIN patients p ON p.id = a.patient_id
+     INNER JOIN cabins c ON c.id = a.cabin_id
+     WHERE a.doctor_id = ? AND a.status = 'admitted'
+     ORDER BY a.admitted_at DESC, a.id DESC LIMIT 8`,
+    [doctorId],
+  );
+}
+
+export async function getDoctorDraftConsultations(doctorId: number) {
+  return queryRows<RowDataPacket>(
+    pool,
+    `SELECT c.id, c.consultation_at AS consultationAt, c.chief_complaint AS chiefComplaint,
+            c.patient_id AS patientId, p.patient_code AS patientCode, p.full_name AS patientName,
+            p.photo_path AS patientPhotoPath
+     FROM consultations c
+     INNER JOIN patients p ON p.id = c.patient_id
+     WHERE c.doctor_id = ? AND c.status = 'draft'
+     ORDER BY c.consultation_at DESC, c.id DESC LIMIT 5`,
+    [doctorId],
+  );
+}
+
+export async function getDoctorRecentPatients(doctorId: number) {
+  return queryRows<RowDataPacket>(
+    pool,
+    `SELECT p.id, p.patient_code AS patientCode, p.full_name AS fullName, p.status,
+            p.phone, p.photo_path AS photoPath
+     FROM patients p
+     WHERE ${DOCTOR_PATIENT_SCOPE_SQL}
+     ORDER BY p.updated_at DESC, p.id DESC LIMIT 6`,
+    [doctorId, doctorId, doctorId, doctorId],
+  );
+}

@@ -15,15 +15,23 @@ interface Context {
   ipAddress?: string | null;
 }
 
-export async function listAdmissions(query: ListAdmissionsQuery) {
+export async function listAdmissions(query: ListAdmissionsQuery, actor?: { role?: 'admin' | 'staff' | 'doctor'; doctorId?: number | null }) {
+  let doctorId = query.doctorId;
+  let summaryDoctorId: number | undefined;
+  if (actor?.role === 'doctor') {
+    if (!actor.doctorId) throw AppError.forbidden('Your doctor account is not linked to a clinical profile.', 'DOCTOR_LINK_INVALID');
+    doctorId = actor.doctorId;
+    summaryDoctorId = actor.doctorId;
+  }
   const result = await admissionRepo.listAdmissions({
     search: query.search,
     status: query.status,
     patientId: query.patientId,
-    doctorId: query.doctorId,
+    doctorId,
     cabinId: query.cabinId,
     from: query.from,
     to: query.to,
+    summaryDoctorId,
     sortBy: query.sortBy,
     sortOrder: query.sortOrder,
     limit: query.limit,
@@ -32,9 +40,12 @@ export async function listAdmissions(query: ListAdmissionsQuery) {
   return { items: result.rows, total: result.total, summary: result.summary };
 }
 
-export async function getAdmission(id: number, db: DbConnection = pool) {
+export async function getAdmission(id: number, db: DbConnection = pool, actor?: { role?: 'admin' | 'staff' | 'doctor'; doctorId?: number | null }) {
   const admission = await admissionRepo.findAdmissionById(id, db);
   if (!admission) throw AppError.notFound('Admission');
+  if (actor?.role === 'doctor' && admission.doctorId !== actor.doctorId) {
+    throw AppError.forbidden('You can only view admissions assigned to you.', 'ADMISSION_ACCESS_DENIED');
+  }
   return admission;
 }
 

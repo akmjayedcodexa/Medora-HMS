@@ -13,6 +13,8 @@ import { AppointmentBodyInput, ListAppointmentsQuery } from '../validators/appoi
 
 interface Context {
   userId: number | null;
+  role?: 'admin' | 'staff' | 'doctor';
+  doctorId?: number | null;
   ipAddress?: string | null;
 }
 
@@ -31,15 +33,23 @@ function validateFutureSlot(date: string, startTime: string): void {
   }
 }
 
-export async function listAppointments(query: ListAppointmentsQuery) {
+export async function listAppointments(query: ListAppointmentsQuery, actor?: { role?: 'admin' | 'staff' | 'doctor'; doctorId?: number | null }) {
+  let doctorId = query.doctorId;
+  let summaryDoctorId: number | undefined;
+  if (actor?.role === 'doctor') {
+    if (!actor.doctorId) throw AppError.forbidden('Your doctor account is not linked to a clinical profile.', 'DOCTOR_LINK_INVALID');
+    doctorId = actor.doctorId;
+    summaryDoctorId = actor.doctorId;
+  }
   const result = await repo.listAppointments({
     search: query.search,
     status: query.status,
-    doctorId: query.doctorId,
+    doctorId,
     patientId: query.patientId,
     departmentId: query.departmentId,
     from: query.from,
     to: query.to,
+    summaryDoctorId,
     sortBy: query.sortBy,
     sortOrder: query.sortOrder,
     limit: query.limit,
@@ -48,9 +58,12 @@ export async function listAppointments(query: ListAppointmentsQuery) {
   return { items: result.rows, total: result.total, summary: result.summary };
 }
 
-export async function getAppointment(id: number, db: DbConnection = pool) {
+export async function getAppointment(id: number, db: DbConnection = pool, actor?: { role?: 'admin' | 'staff' | 'doctor'; doctorId?: number | null }) {
   const appointment = await repo.findAppointmentById(id, db);
   if (!appointment) throw AppError.notFound('Appointment');
+  if (actor?.role === 'doctor' && appointment.doctorId !== actor.doctorId) {
+    throw AppError.forbidden('You can only view appointments assigned to you.', 'APPOINTMENT_ACCESS_DENIED');
+  }
   return appointment;
 }
 
@@ -185,6 +198,9 @@ export async function changeAppointmentStatus(id: number, status: Exclude<Appoin
   return withTransaction(async (conn) => {
     const locked = await repo.findAppointmentBaseForUpdate(id, conn);
     if (!locked) throw AppError.notFound('Appointment');
+    if (ctx.role === 'doctor' && locked.doctorId !== ctx.doctorId) {
+      throw AppError.forbidden('You can only update the status of appointments assigned to you.', 'APPOINTMENT_ACCESS_DENIED');
+    }
     if (locked.status !== 'scheduled') {
       throw AppError.conflict(`This appointment is already ${locked.status.replace('_', '-')} and cannot be changed.`, 'APPOINTMENT_FINALIZED');
     }

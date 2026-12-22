@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import * as controller from '../controllers/invoiceController';
-import { authenticate } from '../middleware/auth';
+import { authenticate, requireRole } from '../middleware/auth';
 import { validateBody, validateQuery } from '../middleware/validate';
 import { asyncHandler } from '../utils/http';
 import {
@@ -12,7 +12,7 @@ import {
 } from '../validators/invoiceValidators';
 
 const router = Router();
-router.use(authenticate);
+router.use(authenticate, requireRole('admin', 'staff'));
 
 router.get('/', validateQuery(listInvoicesQuerySchema), asyncHandler(controller.list));
 router.post('/', validateBody(createInvoiceSchema), asyncHandler(controller.create));

@@ -1,4 +1,4 @@
-export type UserRole = 'admin' | 'staff';
+export type UserRole = 'admin' | 'staff' | 'doctor';
 export type UserStatus = 'pending' | 'active' | 'blocked' | 'rejected';
 
 export interface PageMeta {
@@ -23,6 +23,11 @@ export interface UserPublic {
   email: string;
   role: UserRole;
   status: UserStatus;
+  photoPath: string | null;
+  doctorId: number | null;
+  doctorName: string | null;
+  doctorCode: string | null;
+  doctorSpecialization: string | null;
   approvedBy: number | null;
   approvedAt: string | null;
   lastLoginAt: string | null;
@@ -139,6 +144,10 @@ export interface Patient {
   bloodGroup: BloodGroup;
   emergencyContactName: string | null;
   emergencyContactPhone: string | null;
+  photoPath: string | null;
+  allergies: string | null;
+  existingConditions: string | null;
+  medicalHistory: string | null;
   status: PatientStatus;
   archivedAt: string | null;
   createdBy: number | null;
@@ -203,6 +212,84 @@ export interface PatientDetail extends Patient {
   admissions: PatientAdmission[];
   operations: PatientOperation[];
   invoices: Invoice[];
+  consultations: Consultation[];
+}
+
+// ---------------------------------------------------------------------------
+// Consultation notes & clinical history
+// ---------------------------------------------------------------------------
+export type ConsultationStatus = 'draft' | 'finalized';
+
+export interface ConsultationRevision {
+  id: number;
+  version: number;
+  reason: string;
+  changedBy: number | null;
+  changedByName: string | null;
+  changedAt: string;
+  snapshot: {
+    appointmentId?: number | null;
+    admissionId?: number | null;
+    consultationAt?: string;
+    chiefComplaint?: string;
+    clinicalObservations?: string | null;
+    diagnosis?: string | null;
+    treatmentPlan?: string | null;
+    followUpDate?: string | null;
+    additionalNotes?: string | null;
+    status?: string;
+    finalizedAt?: string | null;
+  };
+}
+
+export interface Consultation {
+  id: number;
+  patientId: number;
+  patientCode: string;
+  patientName: string;
+  patientPhotoPath: string | null;
+  doctorId: number;
+  doctorName: string;
+  doctorSpecialization: string;
+  doctorPhotoPath: string | null;
+  appointmentId: number | null;
+  appointmentCode: string | null;
+  admissionId: number | null;
+  admissionCode: string | null;
+  consultationAt: string;
+  chiefComplaint: string;
+  clinicalObservations: string | null;
+  diagnosis: string | null;
+  treatmentPlan: string | null;
+  followUpDate: string | null;
+  additionalNotes: string | null;
+  status: ConsultationStatus;
+  finalizedAt: string | null;
+  createdBy: number | null;
+  createdAt: string;
+  updatedAt: string;
+  revisions?: ConsultationRevision[];
+}
+
+export interface ConsultationPayload {
+  appointmentId?: number | null;
+  admissionId?: number | null;
+  consultationAt: string;
+  chiefComplaint: string;
+  clinicalObservations?: string | null;
+  diagnosis?: string | null;
+  treatmentPlan?: string | null;
+  followUpDate?: string | null;
+  additionalNotes?: string | null;
+}
+
+export interface CreateConsultationPayload extends ConsultationPayload {
+  patientId: number;
+  status?: ConsultationStatus;
+}
+
+export interface AmendConsultationPayload extends ConsultationPayload {
+  amendmentReason: string;
 }
 
 export interface PatientSummary extends Record<string, number> {
@@ -225,6 +312,7 @@ export interface Appointment {
   patientCode: string;
   patientName: string;
   patientPhone: string;
+  patientPhotoPath?: string | null;
   doctorId: number;
   doctorName: string;
   doctorSpecialization: string;
@@ -308,6 +396,7 @@ export interface Admission {
   patientCode: string;
   patientName: string;
   patientPhone: string;
+  patientPhotoPath?: string | null;
   cabinId: number;
   cabinNumber: string;
   cabinType: CabinType;
@@ -352,6 +441,7 @@ export interface Operation {
   patientId: number;
   patientCode: string;
   patientName: string;
+  patientPhotoPath?: string | null;
   doctorId: number;
   doctorName: string;
   doctorSpecialization: string;
@@ -415,6 +505,7 @@ export interface Invoice {
   patientId: number;
   patientCode: string;
   patientName: string;
+  patientPhotoPath?: string | null;
   admissionId: number | null;
   admissionCode: string | null;
   status: 'unpaid' | 'paid';
@@ -502,6 +593,7 @@ export interface ActivityLog {
   resourceId: string | null;
   description: string;
   ipAddress: string | null;
+  userPhotoPath?: string | null;
   createdAt: string;
 }
 
@@ -520,6 +612,9 @@ export interface SearchHit {
   title: string;
   subtitle: string;
   link: string;
+  photoKind?: 'patient' | 'doctor';
+  photoPath?: string | null;
+  entityId?: number;
 }
 
 export interface GlobalSearchResults {
@@ -622,4 +717,100 @@ export interface DashboardData {
   recentAdmissions: DashboardAdmission[];
   cabins: DashboardCabin[];
   recentActivity: DashboardActivity[];
+}
+
+// ---------------------------------------------------------------------------
+// Doctor workspace dashboard
+// ---------------------------------------------------------------------------
+export interface DoctorDashboardMetrics {
+  todayAppointments: number;
+  assignedPatients: number;
+  currentInpatients: number;
+  upcomingOperations: number;
+  draftConsultations: number;
+}
+
+export interface DoctorDashboardAppointment {
+  id: number;
+  appointmentCode: string;
+  appointmentDate: string;
+  startTime: string;
+  endTime: string;
+  status: AppointmentStatus;
+  reason: string;
+  patientId: number;
+  patientCode: string;
+  patientName: string;
+  patientPhotoPath: string | null;
+}
+
+export interface DoctorDashboardOperation {
+  id: number;
+  operationCode: string;
+  operationName: string;
+  operationDate: string;
+  startTime: string;
+  endTime: string;
+  status: OperationStatus;
+  patientId: number;
+  patientCode: string;
+  patientName: string;
+  patientPhotoPath: string | null;
+}
+
+export interface DoctorDashboardInpatient {
+  id: number;
+  admissionCode: string;
+  admittedAt: string;
+  expectedDischargeDate: string | null;
+  admissionReason: string;
+  patientId: number;
+  patientCode: string;
+  patientName: string;
+  patientPhotoPath: string | null;
+  cabinNumber: string;
+  cabinType: CabinType;
+  floor: number;
+}
+
+export interface DoctorDashboardDraft {
+  id: number;
+  patientId: number;
+  patientCode: string;
+  patientName: string;
+  patientPhotoPath: string | null;
+  consultationAt: string;
+  chiefComplaint: string;
+}
+
+export interface DoctorDashboardPatient {
+  id: number;
+  patientCode: string;
+  fullName: string;
+  status: PatientStatus;
+  phone: string;
+  photoPath: string | null;
+}
+
+export interface DoctorDashboardData {
+  doctor: {
+    id: number;
+    doctorCode: string;
+    fullName: string;
+    licenseNumber: string;
+    departmentId: number;
+    departmentName: string;
+    departmentCode: string;
+    specialization: string;
+    qualifications: string;
+    photoPath: string | null;
+    availabilityStatus: DoctorAvailability;
+    joinedDate: string;
+  };
+  metrics: DoctorDashboardMetrics;
+  todayAppointments: DoctorDashboardAppointment[];
+  upcomingOperations: DoctorDashboardOperation[];
+  currentInpatients: DoctorDashboardInpatient[];
+  draftConsultations: DoctorDashboardDraft[];
+  recentPatients: DoctorDashboardPatient[];
 }

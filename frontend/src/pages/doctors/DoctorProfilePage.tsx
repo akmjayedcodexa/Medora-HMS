@@ -41,6 +41,7 @@ import type { DoctorAvailability } from '../../types';
 import { doctorName, formatDate, formatDateTime, formatTime } from '../../utils/format';
 import { getErrorMessage } from '../../utils/errors';
 import { statusLabel, statusTone, TONE_COLORS } from '../../utils/status';
+import { useAuth } from '../../contexts/AuthContext';
 
 /* ------------------------------------------------------------------ */
 /* Doctor profile design tokens — shared with the redesigned Doctors   */
@@ -135,6 +136,7 @@ export default function DoctorProfilePage() {
   const validId = Number.isInteger(doctorId) && doctorId > 0;
   const toast = useToast();
   const queryClient = useQueryClient();
+  const { isDoctor } = useAuth();
   const [editOpen, setEditOpen] = useState(false);
 
   const query = useQuery({
@@ -174,8 +176,8 @@ export default function DoctorProfilePage() {
             onRetry={validId ? () => query.refetch() : undefined}
           />
           <Box sx={{ display: 'flex', justifyContent: 'center', pb: 3 }}>
-            <Button component={RouterLink} to="/doctors" variant="outlined">
-              Return to doctors
+            <Button component={RouterLink} to={isDoctor ? '/' : '/doctors'} variant="outlined">
+              {isDoctor ? 'Return to dashboard' : 'Return to doctors'}
             </Button>
           </Box>
         </Card>
@@ -217,9 +219,11 @@ export default function DoctorProfilePage() {
           severity="warning"
           sx={{ mb: '18px', borderRadius: '12px' }}
           action={
-            <Button color="inherit" size="small" startIcon={<ArchiveRestore size={14} />} disabled={restoreMutation.isPending} onClick={() => restoreMutation.mutate()}>
-              Restore doctor
-            </Button>
+            !isDoctor ? (
+              <Button color="inherit" size="small" startIcon={<ArchiveRestore size={14} />} disabled={restoreMutation.isPending} onClick={() => restoreMutation.mutate()}>
+                Restore doctor
+              </Button>
+            ) : undefined
           }
         >
           This doctor is archived. Historical records remain available, but they cannot be scheduled or edited until restored.
@@ -320,7 +324,7 @@ export default function DoctorProfilePage() {
                 ))}
               </Select>
             )}
-            {!doctor.isArchived && (
+            {!doctor.isArchived && !isDoctor && (
               <Button
                 variant="outlined"
                 startIcon={<Pencil size={15} />}
@@ -494,7 +498,7 @@ export default function DoctorProfilePage() {
       </Box>
 
       <DoctorFormDrawer
-        open={editOpen}
+        open={editOpen && !isDoctor}
         doctor={doctor}
         onClose={() => setEditOpen(false)}
         onSaved={() => {

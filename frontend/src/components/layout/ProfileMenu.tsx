@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { Avatar, Box, ButtonBase, CircularProgress, Divider, Menu, MenuItem, Typography } from '@mui/material';
+import { Box, ButtonBase, CircularProgress, Divider, Menu, MenuItem, Typography } from '@mui/material';
 import { ChevronDown, LogOut, UserRound } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../contexts/ToastContext';
-import { initials, titleCase } from '../../utils/format';
+import { ProfileAvatar } from '../common/ProfileAvatar';
+import { accountRoleLabel, shortRoleLabel } from '../../utils/roles';
 
 /** Header account dropdown: profile shortcut and secure sign out. */
 export function ProfileMenu() {
@@ -47,13 +48,13 @@ export function ProfileMenu() {
           '&:hover, &.Mui-focusVisible': { backgroundColor: '#F8FAFC', borderColor: 'divider' },
         }}
       >
-        <Avatar sx={{ width: 29, height: 29, fontSize: 11, borderRadius: '5px', backgroundColor: '#16324F', color: '#FFFFFF' }}>{initials(user.fullName)}</Avatar>
+        <ProfileAvatar fullName={user.fullName} photoPath={user.photoPath} kind="user" entityId={user.id} size={29} />
         <Box sx={{ display: { xs: 'none', lg: 'block' }, textAlign: 'left', minWidth: 0 }}>
           <Typography sx={{ fontSize: '0.8rem', fontWeight: 600, lineHeight: 1.25, color: 'text.primary', whiteSpace: 'nowrap' }}>
             {user.fullName}
           </Typography>
-          <Typography sx={{ fontSize: '0.68rem', color: 'text.secondary', lineHeight: 1.35, textTransform: 'capitalize' }}>
-            {user.role === 'admin' ? 'Administrator' : 'Hospital staff'}
+          <Typography sx={{ fontSize: '0.68rem', color: 'text.secondary', lineHeight: 1.35 }}>
+            {shortRoleLabel(user.role)}
           </Typography>
         </Box>
         <ChevronDown size={14} style={{ color: '#64748B', flexShrink: 0 }} />
@@ -82,13 +83,13 @@ export function ProfileMenu() {
               height: 21,
               px: 0.85,
               borderRadius: '4px',
-              backgroundColor: user.role === 'admin' ? '#EEF2F7' : '#E6F6F4',
-              color: user.role === 'admin' ? '#16324F' : '#0B7C72',
+              backgroundColor: user.role === 'admin' ? '#EEF2F7' : user.role === 'doctor' ? '#EAF3FE' : '#E6F6F4',
+              color: user.role === 'admin' ? '#16324F' : user.role === 'doctor' ? '#1D5FA8' : '#0B7C72',
               fontSize: 11,
               fontWeight: 700,
             }}
           >
-            {titleCase(user.role)}
+            {shortRoleLabel(user.role)}
           </Box>
         </Box>
         <Divider sx={{ mb: 0.75 }} />

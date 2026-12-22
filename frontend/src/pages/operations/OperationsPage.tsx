@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import {
-  Avatar,
   Box,
   Button,
   Card,
@@ -42,6 +41,7 @@ import {
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { DoctorAvatar } from '../../components/common/DoctorAvatar';
+import { ProfileAvatar } from '../../components/common/ProfileAvatar';
 import { SideDrawer } from '../../components/common/SideDrawer';
 import { DetailItem } from '../../components/common/DetailItem';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
@@ -55,6 +55,7 @@ import { doctorName, durationBetween, formatDate, formatDateTime, formatDuration
 import { formatMoney } from '../../utils/money';
 import { getErrorMessage } from '../../utils/errors';
 import { statusLabel, statusTone, TONE_COLORS } from '../../utils/status';
+import { useAuth } from '../../contexts/AuthContext';
 
 type OperationTab = 'upcoming' | 'completed' | 'cancelled' | 'all';
 type SortField = 'operationDate' | 'operationName' | 'patientName' | 'doctorName' | 'cost' | 'status';
@@ -359,9 +360,10 @@ interface OperationDetailDrawerProps {
   onClose: () => void;
   onEdit: (operation: Operation) => void;
   onStatus: (operation: Operation, nextStatus: StatusAction) => void;
+  canManage?: boolean;
 }
 
-function OperationDetailDrawer({ operation, doctor, onClose, onEdit, onStatus }: OperationDetailDrawerProps) {
+function OperationDetailDrawer({ operation, doctor, onClose, onEdit, onStatus, canManage = true }: OperationDetailDrawerProps) {
   if (!operation) return null;
   const minutes = Math.max(0, durationBetween(operation.startTime, operation.endTime));
   const scheduled = operation.status === 'scheduled';
@@ -377,7 +379,7 @@ function OperationDetailDrawer({ operation, doctor, onClose, onEdit, onStatus }:
           <Button color="inherit" variant="outlined" onClick={onClose}>
             Close
           </Button>
-          {scheduled && (
+          {scheduled && canManage && (
             <>
               <Button
                 color="error"
@@ -429,9 +431,11 @@ function OperationDetailDrawer({ operation, doctor, onClose, onEdit, onStatus }:
         }}
       >
         <DetailItem label="Procedure">{operation.operationName}</DetailItem>
-        <DetailItem label="Procedure cost">
-          <Box component="span" className="mono" sx={{ fontWeight: 700 }}>{formatMoney(operation.cost)}</Box>
-        </DetailItem>
+        {canManage && (
+          <DetailItem label="Procedure cost">
+            <Box component="span" className="mono" sx={{ fontWeight: 700 }}>{formatMoney(operation.cost)}</Box>
+          </DetailItem>
+        )}
         <DetailItem label="Date">{formatDate(operation.operationDate, 'EEEE, d MMMM yyyy')}</DetailItem>
         <DetailItem label="Theatre slot">{formatTimeRange(operation.startTime, operation.endTime)}</DetailItem>
         <DetailItem label="Duration">{formatDuration(minutes)}</DetailItem>
@@ -444,9 +448,7 @@ function OperationDetailDrawer({ operation, doctor, onClose, onEdit, onStatus }:
             Patient
           </Typography>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <Avatar sx={{ width: 38, height: 38, fontFamily: FONT, fontWeight: 700, fontSize: '0.75rem', backgroundColor: '#E7F6F0', color: '#0B7A70', border: '1px solid #CFEDE4' }}>
-              {initials(operation.patientName)}
-            </Avatar>
+            <ProfileAvatar fullName={operation.patientName} photoPath={operation.patientPhotoPath} kind="patient" entityId={operation.patientId} size={38} />
             <Box sx={{ minWidth: 0 }}>
               <Typography sx={{ fontFamily: FONT, fontWeight: 700, fontSize: '0.84rem', color: NAVY, lineHeight: 1.35 }} noWrap>
                 {operation.patientName}
@@ -494,6 +496,7 @@ export default function OperationsPage() {
   useDocumentTitle('Surgical operations');
   const toast = useToast();
   const queryClient = useQueryClient();
+  const { isDoctor } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const [tab, setTab] = useState<OperationTab>('upcoming');
@@ -525,13 +528,14 @@ export default function OperationsPage() {
 
   // Deep link support: /operations?new=1&patientId=…
   useEffect(() => {
+    if (isDoctor) return;
     if (searchParams.get('new') === '1') {
       const patientParam = Number(searchParams.get('patientId'));
       setEditing(null);
       setPresetPatientId(Number.isInteger(patientParam) && patientParam > 0 ? patientParam : null);
       setFormOpen(true);
     }
-  }, [searchParams]);
+  }, [searchParams, isDoctor]);
 
   const effectiveFrom = from || (tab === 'upcoming' && !to ? todayISO() : '');
   const statusParam = tab === 'upcoming' ? 'scheduled' : tab === 'all' ? '' : tab;
@@ -665,7 +669,7 @@ export default function OperationsPage() {
             <Eye size={16} />
           </IconButton>
         </Tooltip>
-        {scheduled && (
+        {scheduled && !isDoctor && (
           <>
             <Tooltip title="Edit operation" arrow>
               <IconButton size="small" aria-label={`Edit ${operation.operationCode}`} onClick={() => openEdit(operation)} sx={iconActionSx}>
@@ -700,22 +704,7 @@ export default function OperationsPage() {
 
   const renderPatientCell = (operation: Operation) => (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: '8px', lg: '9px' }, minWidth: 0 }}>
-      <Avatar
-        sx={{
-          width: { xs: 36, lg: 38 },
-          height: { xs: 36, lg: 38 },
-          flexShrink: 0,
-          fontFamily: FONT,
-          fontWeight: 700,
-          fontSize: { xs: '0.72rem', lg: '0.77rem' },
-          backgroundColor: '#E7F6F0',
-          color: '#0B7A70',
-          border: '1px solid #CFEDE4',
-          [compactDesktop]: { width: 32, height: 32, fontSize: '0.68rem' },
-        }}
-      >
-        {initials(operation.patientName)}
-      </Avatar>
+      <ProfileAvatar fullName={operation.patientName} photoPath={operation.patientPhotoPath} kind="patient" entityId={operation.patientId} size={38} />
       <Box sx={{ minWidth: 0 }}>
         <Typography
           component={RouterLink}
@@ -809,11 +798,11 @@ export default function OperationsPage() {
           <Button variant="outlined" onClick={resetFilters}>
             Clear filters
           </Button>
-        ) : (
+        ) : !isDoctor ? (
           <Button variant="contained" startIcon={<Plus size={15} />} onClick={openCreate} sx={{ ...solidButtonSx, height: 38 }}>
             Schedule operation
           </Button>
-        )
+        ) : undefined
       }
     />
   );
@@ -862,23 +851,25 @@ export default function OperationsPage() {
             Schedule and manage surgical procedures.
           </Typography>
         </Box>
-        <Button variant="contained" disableElevation startIcon={<Plus size={17} />} onClick={openCreate} sx={solidButtonSx}>
-          Schedule operation
-        </Button>
+        {!isDoctor && (
+          <Button variant="contained" disableElevation startIcon={<Plus size={17} />} onClick={openCreate} sx={solidButtonSx}>
+            Schedule operation
+          </Button>
+        )}
       </Box>
 
       {/* KPI cards */}
       <Box
         sx={{
           display: 'grid',
-          gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(4, minmax(0, 1fr))' },
+          gridTemplateColumns: isDoctor ? { xs: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(3, minmax(0, 1fr))' } : { xs: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(4, minmax(0, 1fr))' },
           gap: { xs: '10px', sm: '14px', lg: '18px' },
           mb: { xs: '16px', sm: '20px' },
         }}
       >
         <OperationKpi label="Scheduled" value={scheduledCount} icon={<CalendarDays strokeWidth={1.8} />} />
         <OperationKpi label="Completed" value={completedCount} icon={<CheckCircle2 strokeWidth={1.8} />} />
-        <OperationKpi label="Completed procedure value" value={formatMoney(completedValue)} icon={<Coins strokeWidth={1.8} />} compactValue />
+        {!isDoctor && <OperationKpi label="Completed procedure value" value={formatMoney(completedValue)} icon={<Coins strokeWidth={1.8} />} compactValue />}
         <OperationKpi label="Cancelled" value={cancelledCount} icon={<XCircle strokeWidth={1.8} />} />
       </Box>
 
@@ -1092,7 +1083,7 @@ export default function OperationsPage() {
             <Box sx={{ display: { xs: 'none', lg: 'block' }, px: '10px' }}>
               <Table aria-label="Surgical operations loading">
                 <TableBody>
-                  <TableSkeletonRows rows={5} columns={7} />
+                  <TableSkeletonRows rows={5} columns={isDoctor ? 6 : 7} />
                 </TableBody>
               </Table>
             </Box>
@@ -1150,14 +1141,16 @@ export default function OperationsPage() {
                           Date &amp; time
                         </TableSortLabel>
                       </TableCell>
-                      <TableCell
-                        sortDirection={sortBy === 'cost' ? sortOrder : false}
-                        sx={{ ...headerCellSx, width: '9%' }}
-                      >
-                        <TableSortLabel active={sortBy === 'cost'} direction={sortBy === 'cost' ? sortOrder : 'asc'} onClick={() => handleSort('cost')} sx={sortLabelSx}>
-                          Cost
-                        </TableSortLabel>
-                      </TableCell>
+                      {!isDoctor && (
+                        <TableCell
+                          sortDirection={sortBy === 'cost' ? sortOrder : false}
+                          sx={{ ...headerCellSx, width: '9%' }}
+                        >
+                          <TableSortLabel active={sortBy === 'cost'} direction={sortBy === 'cost' ? sortOrder : 'asc'} onClick={() => handleSort('cost')} sx={sortLabelSx}>
+                            Cost
+                          </TableSortLabel>
+                        </TableCell>
+                      )}
                       <TableCell
                         sortDirection={sortBy === 'status' ? sortOrder : false}
                         sx={{ ...headerCellSx, width: '10.5%' }}
@@ -1216,11 +1209,13 @@ export default function OperationsPage() {
                             </Typography>
                           </Box>
                         </TableCell>
-                        <TableCell sx={bodyCellSx}>
-                          <Typography className="mono" sx={{ fontWeight: 700, fontSize: { xs: '0.82rem', lg: '0.81rem' }, color: NAVY, whiteSpace: 'nowrap', [compactDesktop]: { fontSize: '0.74rem' } }}>
-                            {formatMoney(operation.cost)}
-                          </Typography>
-                        </TableCell>
+                        {!isDoctor && (
+                          <TableCell sx={bodyCellSx}>
+                            <Typography className="mono" sx={{ fontWeight: 700, fontSize: { xs: '0.82rem', lg: '0.81rem' }, color: NAVY, whiteSpace: 'nowrap', [compactDesktop]: { fontSize: '0.74rem' } }}>
+                              {formatMoney(operation.cost)}
+                            </Typography>
+                          </TableCell>
+                        )}
                         <TableCell sx={bodyCellSx}>
                           <OperationStatusPill status={operation.status} />
                         </TableCell>
@@ -1281,9 +1276,11 @@ export default function OperationsPage() {
                           </Typography>
                         </Box>
                       </Box>
-                      <Typography className="mono" sx={{ fontWeight: 700, fontSize: '0.86rem', color: NAVY }}>
-                        {formatMoney(operation.cost)}
-                      </Typography>
+                      {!isDoctor && (
+                        <Typography className="mono" sx={{ fontWeight: 700, fontSize: '0.86rem', color: NAVY }}>
+                          {formatMoney(operation.cost)}
+                        </Typography>
+                      )}
                     </Box>
 
                     <Box sx={{ mt: '10px', pt: '8px', borderTop: '1px solid #EDF2F7', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '2px' }}>
@@ -1385,7 +1382,7 @@ export default function OperationsPage() {
       </Card>
 
       <OperationFormDrawer
-        open={formOpen}
+        open={formOpen && !isDoctor}
         operation={editing}
         presetPatientId={presetPatientId}
         onClose={closeForm}
@@ -1397,6 +1394,7 @@ export default function OperationsPage() {
       <OperationDetailDrawer
         operation={detail}
         doctor={detail ? doctorById.get(detail.doctorId) : undefined}
+        canManage={!isDoctor}
         onClose={() => setDetail(null)}
         onEdit={(operation) => {
           setDetail(null);

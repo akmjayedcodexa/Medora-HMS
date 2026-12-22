@@ -7,12 +7,12 @@ import { CabinStatusInput, CreateCabinInput, ListCabinsQuery, UpdateCabinInput }
 
 export async function list(req: Request, res: Response): Promise<void> {
   const query = req.query as unknown as ListCabinsQuery;
-  const result = await cabinService.listCabins(query);
+  const result = await cabinService.listCabins(query, { role: req.auth?.role, doctorId: req.auth?.doctorId ?? null });
   sendSuccess(res, result.items, buildPageMeta(result.total, query.page, query.limit, { summary: result.summary }));
 }
 
 export async function get(req: Request, res: Response): Promise<void> {
-  sendSuccess(res, await cabinService.getCabin(parseIdParam(req)));
+  sendSuccess(res, await cabinService.getCabin(parseIdParam(req), undefined, { role: req.auth?.role, doctorId: req.auth?.doctorId ?? null }));
 }
 
 export async function create(req: Request, res: Response): Promise<void> {

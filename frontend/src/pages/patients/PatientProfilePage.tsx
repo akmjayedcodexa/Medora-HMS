@@ -1,7 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
-  Avatar,
   Box,
   Button,
   Card,
@@ -25,29 +24,80 @@ import {
   BedDouble,
   CalendarDays,
   CalendarPlus,
+  ChevronRight,
   ClipboardPlus,
+  FilePenLine,
   FileText,
   Mail,
   MapPin,
   Pencil,
   Phone,
   ReceiptText,
+  Stethoscope,
   UserRound,
 } from 'lucide-react';
-import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom';
+import { Link as RouterLink, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { PageHeader } from '../../components/common/PageHeader';
 import { StatusChip } from '../../components/common/StatusChip';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
-import { DetailItem } from '../../components/common/DetailItem';
+import { DetailItem, MetaLabel } from '../../components/common/DetailItem';
 import { EmptyState, ErrorState } from '../../components/common/States';
+import { ProfileAvatar } from '../../components/common/ProfileAvatar';
 import { PatientFormDrawer } from '../../features/patients/PatientFormDrawer';
+import { ConsultationFormDrawer, type ConsultationFormMode } from '../../features/consultations/ConsultationFormDrawer';
+import { ConsultationDetailDrawer } from '../../features/consultations/ConsultationDetailDrawer';
+import { useAuth } from '../../contexts/AuthContext';
 import { useDocumentTitle } from '../../hooks';
 import { useToast } from '../../contexts/ToastContext';
 import { patientsApi } from '../../services/clinical';
-import { billableStayDays, cabinTypeLabel, calculateAge, doctorName, formatDate, formatDateTime, formatTime, genderLabel, initials, isOverdue } from '../../utils/format';
+import type { Consultation } from '../../types';
+import {
+  billableStayDays,
+  cabinTypeLabel,
+  calculateAge,
+  doctorName,
+  formatDate,
+  formatDateTime,
+  formatTime,
+  genderLabel,
+  isOverdue,
+} from '../../utils/format';
 import { centsToMoney, formatMoney, moneyToCents } from '../../utils/money';
 import { getErrorMessage } from '../../utils/errors';
+
+type TabKey = 'overview' | 'medical' | 'consultations' | 'appointments' | 'admissions' | 'operations' | 'billing';
+
+const FONT = '"Manrope Variable", Manrope, "Inter Variable", sans-serif';
+const NAVY = '#10263C';
+const MUTED = '#64748B';
+const BORDER = '#E2EAF1';
+
+function ConsultationStatusPill({ status }: { status: Consultation['status'] }) {
+  const finalized = status === 'finalized';
+  return (
+    <Box
+      component="span"
+      sx={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        height: 24,
+        px: '9px',
+        borderRadius: '6px',
+        backgroundColor: finalized ? '#DDF7E5' : '#FCEFD2',
+        color: finalized ? '#177A3D' : '#9A5B00',
+        fontFamily: FONT,
+        fontWeight: 700,
+        fontSize: '0.72rem',
+        lineHeight: 1,
+        whiteSpace: 'nowrap',
+      }}
+    >
+      {finalized ? 'Finalized' : 'Draft'}
+    </Box>
+  );
+}
 
 export default function PatientProfilePage() {
   const { id } = useParams();
@@ -56,12 +106,39 @@ export default function PatientProfilePage() {
   const navigate = useNavigate();
   const toast = useToast();
   const queryClient = useQueryClient();
-  const [tab, setTab] = useState(0);
+  const { user } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [tabKey, setTabKey] = useState<TabKey>('overview');
   const [editOpen, setEditOpen] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
+  const [consultationForm, setConsultationForm] = useState<{ mode: ConsultationFormMode; consultation: Consultation | null } | null>(null);
+  const [detailConsultationId, setDetailConsultationId] = useState<number | null>(null);
+
+  const isDoctor = user?.role === 'doctor';
+  const isAdmin = user?.role === 'admin';
+  const canViewClinical = user?.role === 'admin' || user?.role === 'doctor';
+  const canManagePatient = user?.role === 'admin' || user?.role === 'staff';
 
   const query = useQuery({ queryKey: ['patient', patientId], queryFn: () => patientsApi.get(patientId), enabled: validId });
   useDocumentTitle(query.data ? query.data.fullName : 'Patient profile');
+
+  useEffect(() => {
+    const requested = searchParams.get('tab');
+    if (requested) setTabKey(requested as TabKey);
+  }, [searchParams]);
+
+  const selectTab = (next: TabKey) => {
+    setTabKey(next);
+    setSearchParams(
+      (prev) => {
+        const params = new URLSearchParams(prev);
+        if (next === 'overview') params.delete('tab');
+        else params.set('tab', next);
+        return params;
+      },
+      { replace: true },
+    );
+  };
 
   const archiveMutation = useMutation({
     mutationFn: () => patientsApi.archive(patientId),
@@ -84,6 +161,25 @@ export default function PatientProfilePage() {
     },
     onError: (error) => toast.error(getErrorMessage(error)),
   });
+
+  const medicalHistory = useMemo(() => {
+    const patient = query.data;
+    if (!patient) return [];
+    const map = new Map<number, { name: string; specialization: string }>();
+    for (const appointment of patient.appointments) {
+      map.set(appointment.doctorId, { name: appointment.doctorName, specialization: appointment.doctorSpecialization });
+    }
+    for (const admission of patient.admissions) {
+      if (!map.has(admission.doctorId)) map.set(admission.doctorId, { name: admission.doctorName, specialization: '' });
+    }
+    for (const operation of patient.operations) {
+      map.set(operation.doctorId, { name: operation.doctorName, specialization: operation.doctorSpecialization });
+    }
+    for (const consultation of patient.consultations ?? []) {
+      map.set(consultation.doctorId, { name: consultation.doctorName, specialization: consultation.doctorSpecialization });
+    }
+    return Array.from(map.entries()).map(([doctorId, info]) => ({ doctorId, ...info }));
+  }, [query.data]);
 
   if (!validId || (query.isError && !query.isLoading)) {
     return (
@@ -118,21 +214,38 @@ export default function PatientProfilePage() {
 
   const patient = query.data;
   const archived = patient.status === 'archived';
-  const tabs = [
-    { label: 'Overview', icon: UserRound, count: null as number | null },
-    { label: 'Appointments', icon: CalendarDays, count: patient.appointments.length },
-    { label: 'Admissions', icon: ClipboardPlus, count: patient.admissions.length },
-    { label: 'Operations', icon: Activity, count: patient.operations.length },
-    { label: 'Billing history', icon: ReceiptText, count: patient.invoices.length },
+  const consultations = patient.consultations ?? [];
+
+  const tabs: { key: TabKey; label: string; icon: typeof UserRound; count: number | null }[] = [
+    { key: 'overview', label: 'Overview', icon: UserRound, count: null },
+    ...(canViewClinical
+      ? ([
+          { key: 'medical', label: 'Medical history', icon: Stethoscope, count: null },
+          { key: 'consultations', label: 'Consultation notes', icon: FileText, count: consultations.length },
+        ] as { key: TabKey; label: string; icon: typeof UserRound; count: number | null }[])
+      : []),
+    { key: 'appointments', label: 'Appointments', icon: CalendarDays, count: patient.appointments.length },
+    { key: 'admissions', label: 'Admissions', icon: ClipboardPlus, count: patient.admissions.length },
+    { key: 'operations', label: 'Surgical history', icon: Activity, count: patient.operations.length },
+    ...(!isDoctor ? [{ key: 'billing' as TabKey, label: 'Billing history', icon: ReceiptText, count: patient.invoices.length }] : []),
   ];
+  const activeTab: TabKey = tabs.some((tab) => tab.key === tabKey) ? tabKey : 'overview';
 
   const totalBilledCents = patient.invoices.reduce((sum, invoice) => sum + moneyToCents(invoice.totalAmount), 0n);
   const totalPaidCents = patient.invoices.reduce((sum, invoice) => sum + moneyToCents(invoice.amountPaid), 0n);
   const totalOutstandingCents = patient.invoices.reduce((sum, invoice) => sum + moneyToCents(invoice.balanceDue), 0n);
 
+  const openConsultationCreate = () => setConsultationForm({ mode: 'create', consultation: null });
+
   const headerActions = archived ? (
-    <Button variant="contained" startIcon={restoreMutation.isPending ? undefined : <ArchiveRestore size={15} />} disabled={restoreMutation.isPending} onClick={() => restoreMutation.mutate()}>
-      Restore patient
+    canManagePatient ? (
+      <Button variant="contained" startIcon={restoreMutation.isPending ? undefined : <ArchiveRestore size={15} />} disabled={restoreMutation.isPending} onClick={() => restoreMutation.mutate()}>
+        Restore patient
+      </Button>
+    ) : undefined
+  ) : isDoctor ? (
+    <Button variant="contained" size="small" startIcon={<FilePenLine size={15} />} onClick={openConsultationCreate}>
+      New consultation
     </Button>
   ) : (
     <>
@@ -160,6 +273,15 @@ export default function PatientProfilePage() {
     </>
   );
 
+  const careSummaryItems: { label: string; value: number; icon: typeof UserRound; tab: TabKey }[] = [
+    { label: 'Appointments', value: patient.appointments.length, icon: CalendarDays, tab: 'appointments' },
+    { label: 'Admissions', value: patient.admissions.length, icon: ClipboardPlus, tab: 'admissions' },
+    { label: 'Surgical history', value: patient.operations.length, icon: Activity, tab: 'operations' },
+    ...(isDoctor
+      ? [{ label: 'Consultations', value: consultations.length, icon: FileText, tab: 'consultations' as TabKey }]
+      : [{ label: 'Invoices', value: patient.invoices.length, icon: ReceiptText, tab: 'billing' as TabKey }]),
+  ];
+
   return (
     <Box className="page-enter">
       <PageHeader backTo={{ label: 'Back to patients', to: '/patients' }} eyebrow="Patient records" title={patient.fullName} subtitle={`Patient ID ${patient.patientCode}`} actions={headerActions} />
@@ -173,9 +295,7 @@ export default function PatientProfilePage() {
       {/* Identity band */}
       <Card sx={{ p: { xs: 2, md: 2.2 }, mb: 1.75 }}>
         <Box sx={{ display: 'flex', alignItems: { xs: 'flex-start', md: 'center' }, gap: 2.1, flexWrap: 'wrap' }}>
-          <Avatar sx={{ width: 54, height: 54, fontSize: 17, borderRadius: '8px', backgroundColor: archived ? '#64748B' : '#16324F', color: '#FFFFFF', border: '2px solid #DEE6EF' }}>
-            {initials(patient.fullName)}
-          </Avatar>
+          <ProfileAvatar fullName={patient.fullName} photoPath={patient.photoPath} kind="patient" entityId={patient.id} size={64} ring />
           <Box sx={{ flex: 1, minWidth: 220 }}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
               <Typography variant="h5" component="h2" sx={{ fontSize: '1.15rem' }}>
@@ -204,23 +324,24 @@ export default function PatientProfilePage() {
 
       <Card sx={{ overflow: 'hidden' }}>
         <Tabs
-          value={tab}
-          onChange={(_event, value: number) => setTab(value)}
+          value={activeTab}
+          onChange={(_event, value: TabKey) => selectTab(value)}
           variant="scrollable"
           scrollButtons="auto"
           aria-label="Patient record sections"
           sx={{ px: 1.5, borderBottom: '1px solid', borderColor: 'divider', minHeight: 44 }}
         >
-          {tabs.map(({ label, icon: Icon, count }) => (
+          {tabs.map(({ key, label, icon: Icon, count }) => (
             <Tab
-              key={label}
+              key={key}
+              value={key}
               icon={<Icon size={15} />}
               iconPosition="start"
               label={
                 <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.7 }}>
                   {label}
                   {count !== null && (
-                    <Box component="span" sx={{ px: 0.65, minWidth: 20, height: 19, display: 'inline-grid', placeItems: 'center', borderRadius: '4px', backgroundColor: tab === tabs.findIndex((item) => item.label === label) ? '#E6F6F4' : '#F1F5F9', color: tab === tabs.findIndex((item) => item.label === label) ? '#0B7C72' : '#64748B', fontSize: 11, fontWeight: 700 }}>
+                    <Box component="span" sx={{ px: 0.65, minWidth: 20, height: 19, display: 'inline-grid', placeItems: 'center', borderRadius: '4px', backgroundColor: activeTab === key ? '#E6F6F4' : '#F1F5F9', color: activeTab === key ? '#0B7C72' : '#64748B', fontSize: 11, fontWeight: 700 }}>
                       {count}
                     </Box>
                   )}
@@ -232,7 +353,7 @@ export default function PatientProfilePage() {
         </Tabs>
 
         <Box sx={{ p: { xs: 1.85, md: 2.4 } }}>
-          {tab === 0 && (
+          {activeTab === 'overview' && (
             <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: '1.35fr 1fr' }, gap: 3 }}>
               <Box>
                 <Typography variant="overline" sx={{ color: 'text.secondary', fontSize: '0.65rem', display: 'block', mb: 1.75 }}>
@@ -274,17 +395,12 @@ export default function PatientProfilePage() {
                   Care summary
                 </Typography>
                 <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', border: '1px solid #DEE6EF', borderRadius: '6px', overflow: 'hidden' }}>
-                  {[
-                    { label: 'Appointments', value: patient.appointments.length, icon: CalendarDays, tab: 1 },
-                    { label: 'Admissions', value: patient.admissions.length, icon: ClipboardPlus, tab: 2 },
-                    { label: 'Operations', value: patient.operations.length, icon: Activity, tab: 3 },
-                    { label: 'Invoices', value: patient.invoices.length, icon: ReceiptText, tab: 4 },
-                  ].map((item) => (
+                  {careSummaryItems.map((item) => (
                     <Box
                       key={item.label}
                       component="button"
                       type="button"
-                      onClick={() => setTab(item.tab)}
+                      onClick={() => selectTab(item.tab)}
                       sx={{
                         textAlign: 'left',
                         border: 0,
@@ -307,37 +423,203 @@ export default function PatientProfilePage() {
                     </Box>
                   ))}
                 </Box>
-                <Box sx={{ mt: 1.5, p: 1.55, borderRadius: '6px', border: '1px solid', borderColor: 'divider', backgroundColor: '#F7F9FC' }}>
-                  <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.07em', fontSize: '0.63rem' }}>
-                    Billing position
-                  </Typography>
-                  <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', mt: 0.75 }}>
-                    <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-                      Outstanding balance
+                {canViewClinical && (
+                  <Box sx={{ mt: 1.5, p: 1.55, borderRadius: '6px', border: '1px solid', borderColor: 'divider', backgroundColor: '#F7F9FC' }}>
+                    <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.07em', fontSize: '0.63rem' }}>
+                      Clinical summary
                     </Typography>
-                    <Typography className="mono" sx={{ fontFamily: '"Manrope Variable", Manrope, sans-serif', fontWeight: 800, fontSize: '1.05rem', color: totalOutstandingCents > 0n ? 'warning.dark' : 'success.dark' }}>
-                      {formatMoney(centsToMoney(totalOutstandingCents))}
+                    <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.75, lineHeight: 1.55 }}>
+                      Allergies: <strong style={{ color: '#334155' }}>{patient.allergies || 'Not recorded'}</strong>
+                    </Typography>
+                    <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.35, lineHeight: 1.55 }}>
+                      Existing conditions: <strong style={{ color: '#334155' }}>{patient.existingConditions || 'Not recorded'}</strong>
+                    </Typography>
+                    <Button size="small" endIcon={<ChevronRight size={13} />} onClick={() => selectTab('medical')} sx={{ mt: 0.8, px: 0, minHeight: 26, fontSize: '0.74rem', fontWeight: 700 }}>
+                      Open medical history
+                    </Button>
+                  </Box>
+                )}
+                {!isDoctor && (
+                  <Box sx={{ mt: 1.5, p: 1.55, borderRadius: '6px', border: '1px solid', borderColor: 'divider', backgroundColor: '#F7F9FC' }}>
+                    <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.07em', fontSize: '0.63rem' }}>
+                      Billing position
+                    </Typography>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', mt: 0.75 }}>
+                      <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                        Outstanding balance
+                      </Typography>
+                      <Typography className="mono" sx={{ fontFamily: '"Manrope Variable", Manrope, sans-serif', fontWeight: 800, fontSize: '1.05rem', color: totalOutstandingCents > 0n ? 'warning.dark' : 'success.dark' }}>
+                        {formatMoney(centsToMoney(totalOutstandingCents))}
+                      </Typography>
+                    </Box>
+                    <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', mt: 0.4 }}>
+                      {formatMoney(centsToMoney(totalPaidCents))} paid of {formatMoney(centsToMoney(totalBilledCents))} billed
                     </Typography>
                   </Box>
-                  <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', mt: 0.4 }}>
-                    {formatMoney(centsToMoney(totalPaidCents))} paid of {formatMoney(centsToMoney(totalBilledCents))} billed
-                  </Typography>
-                </Box>
+                )}
               </Box>
             </Box>
           )}
 
-          {tab === 1 &&
+          {activeTab === 'medical' && canViewClinical && (
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: '1.35fr 1fr' }, gap: 3 }}>
+              <Box>
+                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap', mb: 1.75 }}>
+                  <Typography variant="overline" sx={{ color: 'text.secondary', fontSize: '0.65rem' }}>
+                    Longitudinal medical history
+                  </Typography>
+                  {isAdmin && !archived && (
+                    <Button size="small" variant="outlined" startIcon={<Pencil size={13} />} onClick={() => setEditOpen(true)} sx={{ minHeight: 30, fontSize: '0.74rem' }}>
+                      Edit medical history
+                    </Button>
+                  )}
+                </Box>
+                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.75 }}>
+                  {[
+                    { label: 'Allergies', value: patient.allergies },
+                    { label: 'Existing medical conditions', value: patient.existingConditions },
+                    { label: 'Relevant medical history', value: patient.medicalHistory },
+                  ].map((section) => (
+                    <Box key={section.label} sx={{ p: 1.85, borderRadius: '10px', border: `1px solid ${BORDER}`, backgroundColor: '#FFFFFF' }}>
+                      <MetaLabel>{section.label}</MetaLabel>
+                      <Typography sx={{ mt: '7px', fontSize: '0.83rem', color: section.value ? '#334155' : '#8795A8', lineHeight: 1.65, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+                        {section.value || 'Not recorded. Clinical information appears here only when documented in the patient record.'}
+                      </Typography>
+                    </Box>
+                  ))}
+                </Box>
+                <Alert severity="info" sx={{ mt: 1.75, fontSize: '0.77rem' }}>
+                  Medical history is shown exactly as recorded. The system does not generate or infer diagnoses, allergies or conditions.
+                </Alert>
+              </Box>
+              <Box>
+                <Typography variant="overline" sx={{ color: 'text.secondary', fontSize: '0.65rem', display: 'block', mb: 1.75 }}>
+                  Treating doctors
+                </Typography>
+                {medicalHistory.length === 0 ? (
+                  <Box sx={{ p: 1.85, borderRadius: '10px', border: `1px dashed #D7E2EC`, backgroundColor: '#F9FBFD' }}>
+                    <Typography sx={{ fontSize: '0.8rem', color: MUTED }}>No treating doctors are recorded through appointments, admissions, operations or consultations.</Typography>
+                  </Box>
+                ) : (
+                  <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    {medicalHistory.map((doctor) => (
+                      <Box component="li" key={doctor.doctorId} sx={{ display: 'flex', alignItems: 'center', gap: '10px', p: '10px 12px', border: `1px solid ${BORDER}`, borderRadius: '10px' }}>
+                        <Box aria-hidden sx={{ width: 32, height: 32, borderRadius: '8px', backgroundColor: '#EAF3FE', color: '#1A7FD4', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
+                          <Stethoscope size={16} />
+                        </Box>
+                        <Box sx={{ minWidth: 0 }}>
+                          <Typography sx={{ fontFamily: FONT, fontWeight: 700, fontSize: '0.81rem', color: NAVY, lineHeight: 1.35 }}>{doctorName(doctor.name)}</Typography>
+                          {doctor.specialization && <Typography sx={{ fontSize: '0.71rem', color: MUTED, lineHeight: 1.4 }}>{doctor.specialization}</Typography>}
+                        </Box>
+                      </Box>
+                    ))}
+                  </Box>
+                )}
+              </Box>
+            </Box>
+          )}
+
+          {activeTab === 'consultations' && canViewClinical && (
+            <Box>
+              <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap', mb: 2 }}>
+                <Box>
+                  <Typography component="h3" sx={{ fontFamily: FONT, fontWeight: 800, fontSize: '1rem', color: NAVY, lineHeight: 1.35 }}>
+                    Consultation records
+                  </Typography>
+                  <Typography sx={{ fontSize: '0.78rem', color: MUTED, mt: '3px', lineHeight: 1.5 }}>
+                    Drafts are editable by their author. Finalized notes are locked; corrections use a traceable amendment with revision history.
+                  </Typography>
+                </Box>
+                {isDoctor && !archived && (
+                  <Button variant="contained" size="small" startIcon={<FilePenLine size={15} />} onClick={openConsultationCreate}>
+                    New consultation
+                  </Button>
+                )}
+              </Box>
+
+              {consultations.length === 0 ? (
+                <EmptyState
+                  icon={FileText}
+                  title="No consultation notes recorded"
+                  description={isDoctor ? 'Create the first consultation note for this patient. Notes start as drafts until finalized.' : 'Consultation notes authored by treating doctors will appear here.'}
+                  action={isDoctor && !archived ? <Button variant="contained" size="small" startIcon={<FilePenLine size={15} />} onClick={openConsultationCreate}>New consultation</Button> : undefined}
+                />
+              ) : (
+                <Box sx={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                  {consultations.map((consultation) => {
+                    const author = isDoctor && user?.doctorId === consultation.doctorId;
+                    return (
+                      <Box key={consultation.id} sx={{ p: { xs: '13px', sm: '15px 17px' }, borderRadius: '12px', border: `1px solid ${BORDER}`, backgroundColor: '#FFFFFF', transition: 'border-color 130ms ease, background-color 130ms ease', '&:hover': { borderColor: '#C9DCE8', backgroundColor: '#FBFDFE' } }}>
+                        <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
+                          <Box sx={{ minWidth: 0 }}>
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                              <Typography sx={{ fontFamily: FONT, fontWeight: 800, fontSize: '0.86rem', color: NAVY, lineHeight: 1.35 }}>
+                                {formatDateTime(consultation.consultationAt)}
+                              </Typography>
+                              <ConsultationStatusPill status={consultation.status} />
+                              {author && (
+                                <Box component="span" sx={{ px: '6px', py: '2px', borderRadius: '5px', backgroundColor: '#E6F6F4', color: '#0B7A70', fontFamily: FONT, fontSize: '0.625rem', fontWeight: 700 }}>
+                                  By you
+                                </Box>
+                              )}
+                            </Box>
+                            <Typography sx={{ fontSize: '0.74rem', color: MUTED, mt: '3px', lineHeight: 1.45 }}>
+                              {doctorName(consultation.doctorName)} · {consultation.doctorSpecialization}
+                              {consultation.appointmentCode ? ` · ${consultation.appointmentCode}` : ''}
+                              {consultation.admissionCode ? ` · ${consultation.admissionCode}` : ''}
+                            </Typography>
+                          </Box>
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            endIcon={<ChevronRight size={14} />}
+                            onClick={() => setDetailConsultationId(consultation.id)}
+                            aria-label={`View consultation note of ${formatDateTime(consultation.consultationAt)}`}
+                            sx={{ minHeight: 32, borderRadius: '8px', fontWeight: 700, fontSize: '0.75rem', borderColor: '#D6E1EA' }}
+                          >
+                            View details
+                          </Button>
+                        </Box>
+                        <Typography sx={{ mt: '9px', fontFamily: FONT, fontWeight: 700, fontSize: '0.815rem', color: '#1E293B', lineHeight: 1.5 }}>
+                          {consultation.chiefComplaint}
+                        </Typography>
+                        {consultation.diagnosis && (
+                          <Typography sx={{ mt: '4px', fontSize: '0.79rem', color: '#475569', lineHeight: 1.55, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+                            <strong style={{ color: '#334155' }}>Diagnosis:</strong> {consultation.diagnosis}
+                          </Typography>
+                        )}
+                        {author && !archived && (
+                          <Box sx={{ mt: '10px', pt: '9px', borderTop: '1px dashed #E6EDF4', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                            {consultation.status === 'draft' ? (
+                              <Button size="small" variant="outlined" startIcon={<Pencil size={13} />} onClick={() => setConsultationForm({ mode: 'edit', consultation })} sx={{ minHeight: 30, fontSize: '0.74rem', fontWeight: 700 }}>
+                                Edit draft
+                              </Button>
+                            ) : (
+                              <Button size="small" variant="outlined" startIcon={<FilePenLine size={13} />} onClick={() => setConsultationForm({ mode: 'amend', consultation })} sx={{ minHeight: 30, fontSize: '0.74rem', fontWeight: 700 }}>
+                                Amend note
+                              </Button>
+                            )}
+                          </Box>
+                        )}
+                      </Box>
+                    );
+                  })}
+                </Box>
+              )}
+            </Box>
+          )}
+
+          {activeTab === 'appointments' &&
             (patient.appointments.length === 0 ? (
               <EmptyState
                 icon={CalendarDays}
                 title="No appointments recorded"
                 description="Outpatient consultations for this patient will be listed here."
-                action={!archived ? <Button component={RouterLink} to={`/appointments?new=1&patientId=${patient.id}`} variant="contained" size="small" startIcon={<CalendarPlus size={14} />}>Book appointment</Button> : undefined}
+                action={canManagePatient && !archived ? <Button component={RouterLink} to={`/appointments?new=1&patientId=${patient.id}`} variant="contained" size="small" startIcon={<CalendarPlus size={14} />}>Book appointment</Button> : undefined}
               />
             ) : (
               <TableContainer sx={{ border: '1px solid', borderColor: 'divider', borderRadius: '6px' }}>
-                <Table sx={{ minWidth: 760 }}>
+                <Table sx={{ minWidth: 760 }} aria-label="Patient appointments">
                   <TableHead>
                     <TableRow>
                       <TableCell>Date & time</TableCell>
@@ -368,13 +650,13 @@ export default function PatientProfilePage() {
               </TableContainer>
             ))}
 
-          {tab === 2 &&
+          {activeTab === 'admissions' &&
             (patient.admissions.length === 0 ? (
               <EmptyState
                 icon={ClipboardPlus}
                 title="No admissions recorded"
                 description="Inpatient stays, cabin allocations and discharge notes will be listed here."
-                action={!archived && patient.status !== 'admitted' ? <Button component={RouterLink} to={`/admissions?new=1&patientId=${patient.id}`} variant="contained" size="small" startIcon={<ClipboardPlus size={14} />}>Admit patient</Button> : undefined}
+                action={canManagePatient && !archived && patient.status !== 'admitted' ? <Button component={RouterLink} to={`/admissions?new=1&patientId=${patient.id}`} variant="contained" size="small" startIcon={<ClipboardPlus size={14} />}>Admit patient</Button> : undefined}
               />
             ) : (
               <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.75 }}>
@@ -388,11 +670,11 @@ export default function PatientProfilePage() {
                           <BedDouble size={14} /> {admission.cabinNumber} · {cabinTypeLabel(admission.cabinType)} · Floor {admission.floor}
                         </Box>
                       </Box>
-                      {admission.invoiceId ? (
+                      {!isDoctor && admission.invoiceId ? (
                         <Button component={RouterLink} to={`/billing?invoice=${admission.invoiceId}`} size="small" variant="outlined" startIcon={<ReceiptText size={13} />} sx={{ minHeight: 29, fontSize: '0.74rem' }}>
                           {admission.invoiceNumber} · {admission.invoiceStatus}
                         </Button>
-                      ) : admission.status === 'discharged' ? (
+                      ) : !isDoctor && admission.status === 'discharged' ? (
                         <Typography variant="caption" sx={{ color: 'text.secondary' }}>Not yet invoiced</Typography>
                       ) : null}
                     </Box>
@@ -414,7 +696,7 @@ export default function PatientProfilePage() {
               </Box>
             ))}
 
-          {tab === 3 &&
+          {activeTab === 'operations' &&
             (patient.operations.length === 0 ? (
               <EmptyState icon={Activity} title="No operations recorded" description="Surgical procedures scheduled or completed for this patient will be listed here." />
             ) : (
@@ -435,13 +717,15 @@ export default function PatientProfilePage() {
                       </Typography>
                       {operation.notes && <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.75 }}>{operation.notes}</Typography>}
                     </Box>
-                    <Typography className="mono" sx={{ fontWeight: 700, fontSize: '0.875rem', whiteSpace: 'nowrap' }}>{formatMoney(operation.cost)}</Typography>
+                    {!isDoctor && (
+                      <Typography className="mono" sx={{ fontWeight: 700, fontSize: '0.875rem', whiteSpace: 'nowrap' }}>{formatMoney(operation.cost)}</Typography>
+                    )}
                   </Box>
                 ))}
               </Box>
             ))}
 
-          {tab === 4 && (
+          {activeTab === 'billing' && !isDoctor && (
             <Box>
               <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, 1fr)' }, gap: 1.75, mb: 2.25 }}>
                 {[
@@ -460,11 +744,11 @@ export default function PatientProfilePage() {
                   icon={FileText}
                   title="No invoices for this patient"
                   description="Issued invoices, balances and payment status will be listed here."
-                  action={!archived ? <Button component={RouterLink} to={`/billing?new=1&patientId=${patient.id}`} variant="contained" size="small" startIcon={<ReceiptText size={14} />}>Create invoice</Button> : undefined}
+                  action={canManagePatient && !archived ? <Button component={RouterLink} to={`/billing?new=1&patientId=${patient.id}`} variant="contained" size="small" startIcon={<ReceiptText size={14} />}>Create invoice</Button> : undefined}
                 />
               ) : (
                 <TableContainer sx={{ border: '1px solid', borderColor: 'divider', borderRadius: '6px' }}>
-                  <Table sx={{ minWidth: 760 }}>
+                  <Table sx={{ minWidth: 760 }} aria-label="Patient invoices">
                     <TableHead>
                       <TableRow>
                         <TableCell>Invoice</TableCell>
@@ -505,6 +789,32 @@ export default function PatientProfilePage() {
       </Card>
 
       <PatientFormDrawer open={editOpen} patient={patient} onClose={() => setEditOpen(false)} />
+      {consultationForm && (
+        <ConsultationFormDrawer
+          open={Boolean(consultationForm)}
+          onClose={() => setConsultationForm(null)}
+          mode={consultationForm.mode}
+          patientId={patient.id}
+          patientName={patient.fullName}
+          appointments={patient.appointments}
+          admissions={patient.admissions}
+          consultation={consultationForm.consultation}
+          onSaved={(saved) => setDetailConsultationId(saved.id)}
+        />
+      )}
+      <ConsultationDetailDrawer
+        open={detailConsultationId !== null}
+        consultationId={detailConsultationId}
+        onClose={() => setDetailConsultationId(null)}
+        onEdit={(consultation) => {
+          setDetailConsultationId(null);
+          setConsultationForm({ mode: 'edit', consultation });
+        }}
+        onAmend={(consultation) => {
+          setDetailConsultationId(null);
+          setConsultationForm({ mode: 'amend', consultation });
+        }}
+      />
       <ConfirmDialog
         open={archiveOpen}
         title={`Archive ${patient.fullName}?`}

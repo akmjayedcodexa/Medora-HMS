@@ -1,6 +1,6 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, type ReactNode } from 'react';
 import { Box, CircularProgress } from '@mui/material';
-import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
+import { Navigate, Outlet, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { MedoraMark } from './components/brand/MedoraBrand';
 import { useAuth } from './contexts/AuthContext';
 import { AppLayout } from './layouts/AppLayout';
@@ -10,6 +10,7 @@ import { AuthLayout } from './layouts/AuthLayout';
 const LoginPage = lazy(() => import('./pages/auth/LoginPage'));
 const RegisterPage = lazy(() => import('./pages/auth/RegisterPage'));
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
+const DoctorDashboardPage = lazy(() => import('./pages/DoctorDashboardPage'));
 const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage'));
 const AppointmentsPage = lazy(() => import('./pages/appointments/AppointmentsPage'));
 const DoctorsPage = lazy(() => import('./pages/doctors/DoctorsPage'));
@@ -58,6 +59,35 @@ function RequireAuth() {
   return <Outlet />;
 }
 
+/** Non-doctor pages (analytics, billing, departments, cabins) are hidden from Doctor accounts. */
+function RequireNonDoctor() {
+  const { isDoctor, status } = useAuth();
+  if (status === 'loading') return <FullPageLoader />;
+  if (isDoctor) return <Navigate to="/" replace />;
+  return <Outlet />;
+}
+
+function NonDoctorOnly({ children }: { children: ReactNode }) {
+  const { isDoctor, status } = useAuth();
+  if (status === 'loading') return <FullPageLoader />;
+  if (isDoctor) return <Navigate to="/" replace />;
+  return <>{children}</>;
+}
+
+/** Doctors may only open their own professional profile; administrators and staff keep full access. */
+function DoctorProfileRoute() {
+  const { id } = useParams();
+  const { user, isDoctor, status } = useAuth();
+  if (status === 'loading') return <FullPageLoader />;
+  if (isDoctor && Number(id) !== user?.doctorId) return <Navigate to="/" replace />;
+  return <DoctorProfilePage />;
+}
+
+function DashboardRouter() {
+  const { isDoctor } = useAuth();
+  return isDoctor ? <DoctorDashboardPage /> : <DashboardPage />;
+}
+
 /** Server-side RBAC is authoritative; this guard hides admin pages from staff. */
 function RequireAdmin() {
   const { isAdmin, status } = useAuth();
@@ -79,21 +109,23 @@ export default function App() {
 
         <Route element={<RequireAuth />}>
           {/* Printable invoice uses a clean full-page layout without the app chrome. */}
-          <Route path="/billing/:id/print" element={<InvoicePrintPage />} />
+          <Route path="/billing/:id/print" element={<NonDoctorOnly><InvoicePrintPage /></NonDoctorOnly>} />
           <Route element={<AppLayout />}>
-            <Route index element={<DashboardPage />} />
-            <Route path="analytics" element={<AnalyticsPage />} />
+            <Route index element={<DashboardRouter />} />
             <Route path="appointments" element={<AppointmentsPage />} />
-            <Route path="doctors" element={<DoctorsPage />} />
-            <Route path="doctors/:id" element={<DoctorProfilePage />} />
+            <Route path="doctors/:id" element={<DoctorProfileRoute />} />
             <Route path="patients" element={<PatientsPage />} />
             <Route path="patients/:id" element={<PatientProfilePage />} />
-            <Route path="cabins" element={<CabinsPage />} />
             <Route path="admissions" element={<AdmissionsPage />} />
             <Route path="operations" element={<OperationsPage />} />
-            <Route path="billing" element={<BillingPage />} />
-            <Route path="departments" element={<DepartmentsPage />} />
             <Route path="profile" element={<ProfilePage />} />
+            <Route element={<RequireNonDoctor />}>
+              <Route path="analytics" element={<AnalyticsPage />} />
+              <Route path="doctors" element={<DoctorsPage />} />
+              <Route path="cabins" element={<CabinsPage />} />
+              <Route path="billing" element={<BillingPage />} />
+              <Route path="departments" element={<DepartmentsPage />} />
+            </Route>
             <Route element={<RequireAdmin />}>
               <Route path="admin/users" element={<UsersPage />} />
               <Route path="admin/audit-log" element={<AuditLogsPage />} />

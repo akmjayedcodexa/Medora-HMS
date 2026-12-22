@@ -26,6 +26,7 @@ import admissionRoutes from './routes/admissionRoutes';
 import operationRoutes from './routes/operationRoutes';
 import invoiceRoutes from './routes/invoiceRoutes';
 import activityLogRoutes from './routes/activityLogRoutes';
+import consultationRoutes from './routes/consultationRoutes';
 
 export function createApp(): Express {
   const app = express();
@@ -118,6 +119,7 @@ export function createApp(): Express {
   app.use('/api/operations', operationRoutes);
   app.use('/api/invoices', invoiceRoutes);
   app.use('/api/activity-logs', activityLogRoutes);
+  app.use('/api/consultations', consultationRoutes);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

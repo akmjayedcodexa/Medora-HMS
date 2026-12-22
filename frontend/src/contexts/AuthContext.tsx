@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { authApi } from '../services/auth';
 import { restoreSession, setAccessToken, setAccountStatusHandler, setForbiddenHandler, setSessionExpiredHandler } from '../services/api';
 import type { UserPublic } from '../types';
+import { clearProtectedPhotoCache } from '../utils/protectedPhotos';
 
 type AuthStatus = 'loading' | 'authenticated' | 'unauthenticated';
 
@@ -11,6 +12,7 @@ interface AuthContextValue {
   status: AuthStatus;
   isAuthenticated: boolean;
   isAdmin: boolean;
+  isDoctor: boolean;
   login: (email: string, password: string) => Promise<UserPublic>;
   logout: () => Promise<void>;
   clearSession: () => void;
@@ -26,6 +28,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const clearLocalSession = useCallback(() => {
     setAccessToken(null);
+    clearProtectedPhotoCache();
     setUser(null);
     setStatus('unauthenticated');
     queryClient.clear();
@@ -94,6 +97,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       status,
       isAuthenticated: status === 'authenticated' && Boolean(user),
       isAdmin: user?.role === 'admin',
+      isDoctor: user?.role === 'doctor',
       login,
       logout,
       clearSession: clearLocalSession,

@@ -6,6 +6,8 @@ import { z } from 'zod';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { SideDrawer } from '../../components/common/SideDrawer';
 import { useToast } from '../../contexts/ToastContext';
+import { useAuth } from '../../contexts/AuthContext';
+import { ProfilePhotoPicker } from '../../components/common/ProfilePhotoPicker';
 import { patientsApi, type PatientPayload } from '../../services/clinical';
 import type { Patient } from '../../types';
 import { parseApiError } from '../../utils/errors';
@@ -26,6 +28,9 @@ const schema = z
     bloodGroup: z.enum(bloodGroups),
     emergencyContactName: z.string().trim().max(120, 'Name is too long.').optional(),
     emergencyContactPhone: z.union([z.literal(''), z.string().trim().regex(phoneRegex, 'Enter a valid phone number.')]).optional(),
+    allergies: z.string().trim().max(500, 'Allergies must be 500 characters or fewer.').optional(),
+    existingConditions: z.string().trim().max(1000, 'Existing conditions must be 1000 characters or fewer.').optional(),
+    medicalHistory: z.string().trim().max(2000, 'Medical history must be 2000 characters or fewer.').optional(),
   })
   .superRefine((values, ctx) => {
     const hasName = Boolean(values.emergencyContactName?.trim());
@@ -57,26 +62,37 @@ const emptyValues: FormValues = {
   bloodGroup: 'unknown',
   emergencyContactName: '',
   emergencyContactPhone: '',
+  allergies: '',
+  existingConditions: '',
+  medicalHistory: '',
 };
 
 export function PatientFormDrawer({ open, onClose, patient, onSaved }: Props) {
   const isEdit = Boolean(patient);
   const toast = useToast();
   const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const canEditClinical = user?.role === 'admin';
   const [formError, setFormError] = useState<string | null>(null);
+  const [selectedPhoto, setSelectedPhoto] = useState<File | null>(null);
+  const [removePhoto, setRemovePhoto] = useState(false);
 
   const {
     register,
     handleSubmit,
     control,
     reset,
+    watch,
     setError,
     formState: { errors },
   } = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues: emptyValues, mode: 'onTouched' });
+  const watchedName = watch('fullName');
 
   useEffect(() => {
     if (!open) return;
     setFormError(null);
+    setSelectedPhoto(null);
+    setRemovePhoto(false);
     reset(
       patient
         ? {
@@ -89,6 +105,9 @@ export function PatientFormDrawer({ open, onClose, patient, onSaved }: Props) {
             bloodGroup: patient.bloodGroup as FormValues['bloodGroup'],
             emergencyContactName: patient.emergencyContactName ?? '',
             emergencyContactPhone: patient.emergencyContactPhone ?? '',
+            allergies: patient.allergies ?? '',
+            existingConditions: patient.existingConditions ?? '',
+            medicalHistory: patient.medicalHistory ?? '',
           }
         : emptyValues,
     );
@@ -106,8 +125,12 @@ export function PatientFormDrawer({ open, onClose, patient, onSaved }: Props) {
         bloodGroup: values.bloodGroup,
         emergencyContactName: values.emergencyContactName?.trim() || null,
         emergencyContactPhone: values.emergencyContactPhone?.trim() || null,
+        allergies: values.allergies?.trim() || null,
+        existingConditions: values.existingConditions?.trim() || null,
+        medicalHistory: values.medicalHistory?.trim() || null,
       };
-      return isEdit && patient ? patientsApi.update(patient.id, payload) : patientsApi.create(payload);
+      const photoOptions = { photo: selectedPhoto, removePhoto: removePhoto && !selectedPhoto };
+      return isEdit && patient ? patientsApi.update(patient.id, payload, photoOptions) : patientsApi.create(payload, photoOptions);
     },
     onSuccess: async (saved) => {
       await queryClient.invalidateQueries();
@@ -120,7 +143,7 @@ export function PatientFormDrawer({ open, onClose, patient, onSaved }: Props) {
       setFormError(parsed.message);
       for (const detail of parsed.details) {
         const field = detail.field as keyof FormValues | undefined;
-        if (field && ['fullName', 'dateOfBirth', 'gender', 'phone', 'email', 'address', 'bloodGroup', 'emergencyContactName', 'emergencyContactPhone'].includes(field)) {
+        if (field && ['fullName', 'dateOfBirth', 'gender', 'phone', 'email', 'address', 'bloodGroup', 'emergencyContactName', 'emergencyContactPhone', 'allergies', 'existingConditions', 'medicalHistory'].includes(field)) {
           setError(field, { type: 'server', message: detail.message });
         }
       }
@@ -152,6 +175,18 @@ export function PatientFormDrawer({ open, onClose, patient, onSaved }: Props) {
             {formError}
           </Alert>
         )}
+
+        <ProfilePhotoPicker
+          fullName={watchedName || 'New patient'}
+          kind="patient"
+          entityId={patient?.id}
+          currentPhotoPath={patient?.photoPath}
+          photo={selectedPhoto}
+          removePhoto={removePhoto}
+          onPhotoChange={setSelectedPhoto}
+          onRemoveChange={setRemovePhoto}
+          disabled={mutation.isPending}
+        />
 
         <Box>
           <Typography variant="overline" sx={{ color: 'text.secondary', fontSize: '0.64rem', display: 'block', mb: 1.1 }}>
@@ -215,6 +250,22 @@ export function PatientFormDrawer({ open, onClose, patient, onSaved }: Props) {
             <TextField label="Contact phone" placeholder="+86 138 0000 0000" error={Boolean(errors.emergencyContactPhone)} helperText={errors.emergencyContactPhone?.message} {...register('emergencyContactPhone')} />
           </Box>
         </Box>
+
+        {canEditClinical && (
+          <Box sx={{ pt: 2, borderTop: '1px solid', borderColor: 'divider' }}>
+            <Typography variant="overline" sx={{ color: 'text.secondary', fontSize: '0.64rem', display: 'block', mb: 0.5 }}>
+              Medical history
+            </Typography>
+            <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', mb: 1.5 }}>
+              Optional clinical summary recorded by an administrator. Do not guess or auto-populate clinical information.
+            </Typography>
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+              <TextField label="Allergies" placeholder="Known allergies, or leave blank if none recorded" error={Boolean(errors.allergies)} helperText={errors.allergies?.message} {...register('allergies')} />
+              <TextField label="Existing medical conditions" multiline minRows={2} placeholder="Confirmed chronic or active conditions" error={Boolean(errors.existingConditions)} helperText={errors.existingConditions?.message} {...register('existingConditions')} />
+              <TextField label="Relevant medical history" multiline minRows={3} placeholder="Previous procedures, significant history or clinical context" error={Boolean(errors.medicalHistory)} helperText={errors.medicalHistory?.message} {...register('medicalHistory')} />
+            </Box>
+          </Box>
+        )}
       </Box>
     </SideDrawer>
   );

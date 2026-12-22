@@ -7,6 +7,8 @@
 SET NAMES utf8mb4;
 SET FOREIGN_KEY_CHECKS = 0;
 
+DROP TABLE IF EXISTS consultation_revisions;
+DROP TABLE IF EXISTS consultations;
 DROP TABLE IF EXISTS notifications;
 DROP TABLE IF EXISTS revoked_tokens;
 DROP TABLE IF EXISTS activity_logs;
@@ -32,8 +34,10 @@ CREATE TABLE users (
   full_name     VARCHAR(120)    NOT NULL,
   email         VARCHAR(160)    NOT NULL,
   password_hash VARCHAR(255)    NOT NULL,
-  role          ENUM('admin', 'staff') NOT NULL DEFAULT 'staff',
+  role          ENUM('admin', 'staff', 'doctor') NOT NULL DEFAULT 'staff',
   status        ENUM('pending', 'active', 'blocked', 'rejected') NOT NULL DEFAULT 'pending',
+  photo_path    VARCHAR(255)    NULL,
+  doctor_id     BIGINT UNSIGNED NULL,
   token_version INT UNSIGNED    NOT NULL DEFAULT 0,
   approved_by   BIGINT UNSIGNED NULL,
   approved_at   DATETIME        NULL,
@@ -42,6 +46,7 @@ CREATE TABLE users (
   updated_at    TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   UNIQUE KEY uq_users_email (email),
+  UNIQUE KEY uq_users_doctor_id (doctor_id),
   KEY idx_users_status (status),
   KEY idx_users_role_status (role, status),
   CONSTRAINT fk_users_approver
@@ -98,8 +103,14 @@ CREATE TABLE doctors (
   CONSTRAINT chk_doctors_archive CHECK (is_archived IN (0, 1))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- A Doctor user account is linked to exactly one clinical doctor record.
+ALTER TABLE users
+  ADD CONSTRAINT fk_users_doctor
+    FOREIGN KEY (doctor_id) REFERENCES doctors (id)
+    ON DELETE SET NULL ON UPDATE CASCADE;
+
 -- ---------------------------------------------------------------------
--- 4. patients — demographic and current-status records
+-- 4. patients — demographic, clinical-summary and current-status records
 -- ---------------------------------------------------------------------
 CREATE TABLE patients (
   id                      BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -113,6 +124,10 @@ CREATE TABLE patients (
   blood_group             ENUM('A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-', 'unknown') NOT NULL DEFAULT 'unknown',
   emergency_contact_name  VARCHAR(120)    NULL,
   emergency_contact_phone VARCHAR(30)     NULL,
+  photo_path              VARCHAR(255)    NULL,
+  allergies               VARCHAR(500)    NULL,
+  existing_conditions     VARCHAR(1000)   NULL,
+  medical_history         VARCHAR(2000)   NULL,
   status                  ENUM('active', 'admitted', 'discharged', 'archived') NOT NULL DEFAULT 'active',
   archived_at             DATETIME        NULL,
   created_by              BIGINT UNSIGNED NULL,
@@ -405,4 +420,70 @@ CREATE TABLE notifications (
     FOREIGN KEY (user_id) REFERENCES users (id)
     ON DELETE CASCADE ON UPDATE CASCADE,
   CONSTRAINT chk_notifications_read CHECK (is_read IN (0, 1))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------
+-- 15. consultations — clinical consultation notes (draft & finalized)
+-- ---------------------------------------------------------------------
+CREATE TABLE consultations (
+  id                    BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  patient_id            BIGINT UNSIGNED NOT NULL,
+  doctor_id             BIGINT UNSIGNED NOT NULL,
+  appointment_id        BIGINT UNSIGNED NULL,
+  admission_id          BIGINT UNSIGNED NULL,
+  consultation_at       DATETIME        NOT NULL,
+  chief_complaint       VARCHAR(255)    NOT NULL,
+  clinical_observations TEXT            NULL,
+  diagnosis             TEXT            NULL,
+  treatment_plan        TEXT            NULL,
+  follow_up_date        DATE            NULL,
+  additional_notes      TEXT            NULL,
+  status                ENUM('draft', 'finalized') NOT NULL DEFAULT 'draft',
+  finalized_at          DATETIME        NULL,
+  created_by            BIGINT UNSIGNED NULL,
+  created_at            TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at            TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_consultations_patient (patient_id, consultation_at),
+  KEY idx_consultations_doctor (doctor_id, consultation_at),
+  KEY idx_consultations_appointment (appointment_id),
+  KEY idx_consultations_admission (admission_id),
+  KEY idx_consultations_status (status),
+  CONSTRAINT fk_consultations_patient
+    FOREIGN KEY (patient_id) REFERENCES patients (id)
+    ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT fk_consultations_doctor
+    FOREIGN KEY (doctor_id) REFERENCES doctors (id)
+    ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT fk_consultations_appointment
+    FOREIGN KEY (appointment_id) REFERENCES appointments (id)
+    ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT fk_consultations_admission
+    FOREIGN KEY (admission_id) REFERENCES admissions (id)
+    ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT fk_consultations_creator
+    FOREIGN KEY (created_by) REFERENCES users (id)
+    ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------
+-- 16. consultation_revisions — immutable amendment history for finalized notes
+-- ---------------------------------------------------------------------
+CREATE TABLE consultation_revisions (
+  id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  consultation_id BIGINT UNSIGNED NOT NULL,
+  version         INT UNSIGNED    NOT NULL,
+  snapshot        JSON            NOT NULL,
+  reason          VARCHAR(500)    NOT NULL,
+  changed_by      BIGINT UNSIGNED NULL,
+  changed_at      TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_consultation_revisions_version (consultation_id, version),
+  KEY idx_consultation_revisions_changed_by (changed_by),
+  CONSTRAINT fk_consultation_revisions_consultation
+    FOREIGN KEY (consultation_id) REFERENCES consultations (id)
+    ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT fk_consultation_revisions_user
+    FOREIGN KEY (changed_by) REFERENCES users (id)
+    ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

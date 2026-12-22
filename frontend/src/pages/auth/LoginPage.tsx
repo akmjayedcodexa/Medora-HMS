@@ -48,7 +48,7 @@ export default function LoginPage() {
     try {
       const user = await login(values.email.trim(), values.password);
       toast.success(`Signed in as ${user.fullName}.`);
-      navigate(redirectTo, { replace: true });
+      navigate(user.role === 'doctor' ? '/' : redirectTo, { replace: true });
     } catch (error) {
       setServerError(parseApiError(error).message);
     }

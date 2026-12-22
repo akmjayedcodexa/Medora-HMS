@@ -7,12 +7,12 @@ import { ListOperationsQuery, OperationBodyInput, OperationStatusInput } from '.
 
 export async function list(req: Request, res: Response): Promise<void> {
   const query = req.query as unknown as ListOperationsQuery;
-  const result = await operationService.listOperations(query);
+  const result = await operationService.listOperations(query, { role: req.auth?.role, doctorId: req.auth?.doctorId ?? null });
   sendSuccess(res, result.items, buildPageMeta(result.total, query.page, query.limit, { summary: result.summary }));
 }
 
 export async function get(req: Request, res: Response): Promise<void> {
-  sendSuccess(res, await operationService.getOperation(parseIdParam(req)));
+  sendSuccess(res, await operationService.getOperation(parseIdParam(req), undefined, { role: req.auth?.role, doctorId: req.auth?.doctorId ?? null }));
 }
 
 export async function create(req: Request, res: Response): Promise<void> {

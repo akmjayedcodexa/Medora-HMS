@@ -6,6 +6,7 @@ import {
   insertUser,
   toPublicUser,
   touchLastLogin,
+  updateLinkedDoctorIdentity,
   updateUserPassword,
   updateUserProfileRow,
   UserRow,
@@ -37,7 +38,14 @@ export interface AuthSession {
   refreshExpiresAt: Date;
 }
 
+function accountDisplayName(user: UserRow): string {
+  return user.doctorId && user.doctorName ? user.doctorName : user.fullName;
+}
+
 function assertActiveAccount(user: UserRow): void {
+  if (user.role === 'doctor' && (!user.doctorId || !user.doctorName || Number(user.doctorArchived) === 1)) {
+    throw new AppError(403, 'DOCTOR_PROFILE_UNAVAILABLE', 'Your linked clinical doctor record is archived or unavailable. Contact a system administrator.');
+  }
   if (user.status === 'pending') {
     throw new AppError(403, 'ACCOUNT_PENDING', 'Your account is awaiting administrator approval.');
   }
@@ -120,7 +128,7 @@ export async function login(input: LoginInput, meta: RequestMeta = {}): Promise<
         action: 'auth.login',
         resourceType: 'auth',
         resourceId: user.id,
-        description: `${user.fullName} signed in successfully`,
+        description: `${accountDisplayName(user)} signed in successfully`,
         ipAddress: meta.ipAddress ?? null,
       },
       conn,
@@ -200,7 +208,7 @@ export async function logout(accessToken: string | undefined, refreshToken: stri
         action: 'auth.logout',
         resourceType: 'auth',
         resourceId: user.id,
-        description: `${user.fullName} signed out`,
+        description: `${accountDisplayName(user)} signed out`,
         ipAddress: meta.ipAddress ?? null,
       },
       conn,
@@ -223,13 +231,16 @@ export async function updateOwnProfile(userId: number, input: UpdateProfileInput
   }
   await withTransaction(async (conn) => {
     await updateUserProfileRow(userId, { fullName: input.fullName, email: input.email }, conn);
+    if (user.doctorId) {
+      await updateLinkedDoctorIdentity(user.doctorId, { fullName: input.fullName, email: input.email }, conn);
+    }
     await audit(
       {
         userId,
         action: 'profile.updated',
         resourceType: 'user',
         resourceId: userId,
-        description: `${user.fullName} updated their profile details`,
+        description: `${accountDisplayName(user)} updated their profile details`,
         ipAddress: meta.ipAddress ?? null,
       },
       conn,
@@ -255,7 +266,7 @@ export async function changeOwnPassword(userId: number, input: ChangePasswordInp
         action: 'profile.password_changed',
         resourceType: 'user',
         resourceId: userId,
-        description: `${user.fullName} changed their password; all sessions were invalidated`,
+        description: `${accountDisplayName(user)} changed their password; all sessions were invalidated`,
         ipAddress: meta.ipAddress ?? null,
       },
       conn,

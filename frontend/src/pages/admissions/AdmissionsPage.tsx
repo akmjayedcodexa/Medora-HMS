@@ -1,7 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import {
   Alert,
-  Avatar,
   Box,
   Button,
   Card,
@@ -47,6 +46,7 @@ import {
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { SideDrawer } from '../../components/common/SideDrawer';
+import { ProfileAvatar } from '../../components/common/ProfileAvatar';
 import { StatusChip } from '../../components/common/StatusChip';
 import { DetailItem } from '../../components/common/DetailItem';
 import { EmptyState, ErrorState, TableSkeletonRows } from '../../components/common/States';
@@ -69,6 +69,7 @@ import {
 import { centsToMoney, formatMoney, moneyToCents } from '../../utils/money';
 import { getErrorMessage } from '../../utils/errors';
 import { statusLabel, statusTone, TONE_COLORS } from '../../utils/status';
+import { useAuth } from '../../contexts/AuthContext';
 
 type SortField = 'admittedAt' | 'patientName' | 'cabinNumber' | 'status';
 type StatusTab = 'admitted' | 'discharged';
@@ -428,7 +429,7 @@ function DischargeDialog({
   );
 }
 
-function AdmissionDetailDrawer({ admission, onClose, onDischarge }: { admission: Admission | null; onClose: () => void; onDischarge: (admission: Admission) => void }) {
+function AdmissionDetailDrawer({ admission, onClose, onDischarge, canManage = true }: { admission: Admission | null; onClose: () => void; onDischarge: (admission: Admission) => void; canManage?: boolean }) {
   if (!admission) return null;
   return (
     <SideDrawer
@@ -442,7 +443,7 @@ function AdmissionDetailDrawer({ admission, onClose, onDischarge }: { admission:
           <Button color="inherit" variant="outlined" onClick={onClose}>
             Close
           </Button>
-          {admission.status === 'admitted' && (
+          {canManage && admission.status === 'admitted' && (
             <Button variant="contained" startIcon={<LogOut size={15} />} onClick={() => onDischarge(admission)}>
               Discharge patient
             </Button>
@@ -455,7 +456,7 @@ function AdmissionDetailDrawer({ admission, onClose, onDischarge }: { admission:
         <Typography variant="caption" sx={{ color: 'text.secondary' }}>
           {admission.status === 'admitted' ? `Admitted ${formatDateTime(admission.admittedAt)}` : `Discharged ${formatDateTime(admission.dischargedAt)}`}
         </Typography>
-        {admission.invoiceId && (
+        {canManage && admission.invoiceId && (
           <Button component={RouterLink} to={`/billing?invoice=${admission.invoiceId}`} size="small" variant="outlined" startIcon={<ReceiptText size={13} />} sx={{ ml: 'auto', minHeight: 28, fontSize: '0.74rem' }}>
             {admission.invoiceNumber} · {admission.invoiceStatus}
           </Button>
@@ -465,7 +466,7 @@ function AdmissionDetailDrawer({ admission, onClose, onDischarge }: { admission:
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2.2 }}>
         <Box sx={{ gridColumn: { sm: 'span 2' }, p: 1.85, border: '1px solid', borderColor: 'divider', borderRadius: '10px', backgroundColor: '#F8FBFC' }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.1, mb: 1.1 }}>
-            <Avatar sx={{ width: 34, height: 34, fontSize: 11.5, backgroundColor: '#E7F6F0', color: '#0B7A70', fontWeight: 700 }}>{initials(admission.patientName)}</Avatar>
+            <ProfileAvatar fullName={admission.patientName} photoPath={admission.patientPhotoPath} kind="patient" entityId={admission.patientId} size={34} />
             <Box>
               <Typography variant="body2" sx={{ fontWeight: 700 }}>{admission.patientName}</Typography>
               <Typography variant="caption" className="mono" sx={{ color: 'text.secondary' }}>{admission.patientCode} · {admission.patientPhone}</Typography>
@@ -499,6 +500,7 @@ export default function AdmissionsPage() {
   useDocumentTitle('Admissions');
   const toast = useToast();
   const queryClient = useQueryClient();
+  const { isDoctor } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const paramSearch = searchParams.get('search') ?? '';
@@ -537,6 +539,7 @@ export default function AdmissionsPage() {
   }, [paramStatus]);
 
   useEffect(() => {
+    if (isDoctor) return;
     if (searchParams.get('new') === '1') {
       const patientParam = Number(searchParams.get('patientId'));
       const cabinParam = Number(searchParams.get('cabinId'));
@@ -544,7 +547,7 @@ export default function AdmissionsPage() {
       setPresetCabinId(Number.isInteger(cabinParam) && cabinParam > 0 ? cabinParam : null);
       setAdmitOpen(true);
     }
-  }, [searchParams]);
+  }, [searchParams, isDoctor]);
 
   const clearEntryParams = () => {
     if (['new', 'patientId', 'cabinId'].some((key) => searchParams.has(key))) {
@@ -708,7 +711,7 @@ export default function AdmissionsPage() {
           <Eye size={16} />
         </IconButton>
       </Tooltip>
-      {admission.status === 'admitted' && (
+      {!isDoctor && admission.status === 'admitted' && (
         <Button size="small" variant="outlined" onClick={() => setDischargeTarget(admission)} sx={rowDischargeBtnSx}>
           Discharge
         </Button>
@@ -744,7 +747,7 @@ export default function AdmissionsPage() {
           <Button variant="outlined" onClick={clearFilters}>
             Clear filters
           </Button>
-        ) : status === 'admitted' ? (
+        ) : status === 'admitted' && !isDoctor ? (
           <Button variant="contained" startIcon={<Plus size={15} />} onClick={openAdmit} sx={{ ...solidButtonSx, height: 38 }}>
             Admit patient
           </Button>
@@ -764,22 +767,7 @@ export default function AdmissionsPage() {
 
   const renderPatientCell = (admission: Admission) => (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-      <Avatar
-        sx={{
-          width: 40,
-          height: 40,
-          flexShrink: 0,
-          fontFamily: FONT,
-          fontWeight: 700,
-          fontSize: '0.77rem',
-          letterSpacing: '-0.01em',
-          backgroundColor: '#E7F6F0',
-          color: '#0B7A70',
-          border: '1px solid #CFEDE4',
-        }}
-      >
-        {initials(admission.patientName)}
-      </Avatar>
+      <ProfileAvatar fullName={admission.patientName} photoPath={admission.patientPhotoPath} kind="patient" entityId={admission.patientId} size={40} />
       <Box sx={{ minWidth: 0 }}>
         <Typography
           component={RouterLink}
@@ -840,9 +828,11 @@ export default function AdmissionsPage() {
             Manage inpatient stays and discharges.
           </Typography>
         </Box>
-        <Button variant="contained" disableElevation startIcon={<Plus size={17} />} onClick={openAdmit} sx={solidButtonSx}>
-          Admit patient
-        </Button>
+        {!isDoctor && (
+          <Button variant="contained" disableElevation startIcon={<Plus size={17} />} onClick={openAdmit} sx={solidButtonSx}>
+            Admit patient
+          </Button>
+        )}
       </Box>
 
       {/* KPI cards */}
@@ -1186,7 +1176,7 @@ export default function AdmissionsPage() {
                       </Box>
                     </Box>
                     <Box sx={{ mt: '12px', pl: '51px', display: 'flex', alignItems: 'center', gap: '7px' }}>
-                      {admission.status === 'admitted' && (
+                      {!isDoctor && admission.status === 'admitted' && (
                         <Button size="small" variant="outlined" onClick={() => setDischargeTarget(admission)} sx={{ ...rowDischargeBtnSx, flex: 1 }}>
                           Discharge
                         </Button>
@@ -1340,7 +1330,7 @@ export default function AdmissionsPage() {
             >
               <UserRound size={15} /> Open patient profile
             </MenuItem>
-            {actionMenu.admission.invoiceId && (
+            {!isDoctor && actionMenu.admission.invoiceId && (
               <MenuItem
                 component={RouterLink}
                 to={`/billing?invoice=${actionMenu.admission.invoiceId}`}
@@ -1350,7 +1340,7 @@ export default function AdmissionsPage() {
                 <ReceiptText size={15} /> Open invoice {actionMenu.admission.invoiceNumber}
               </MenuItem>
             )}
-            {actionMenu.admission.status === 'admitted' && [
+            {!isDoctor && actionMenu.admission.status === 'admitted' && [
               <Divider key="divider" sx={{ my: '4px' }} />,
               <MenuItem
                 key="discharge"
@@ -1370,7 +1360,7 @@ export default function AdmissionsPage() {
       </Menu>
 
       <AdmitPatientDrawer
-        open={admitOpen}
+        open={admitOpen && !isDoctor}
         presetPatientId={presetPatientId}
         presetCabinId={presetCabinId}
         onClose={closeAdmit}
@@ -1383,6 +1373,7 @@ export default function AdmissionsPage() {
 
       <AdmissionDetailDrawer
         admission={detail}
+        canManage={!isDoctor}
         onClose={() => setDetail(null)}
         onDischarge={(admission) => {
           setDetail(null);

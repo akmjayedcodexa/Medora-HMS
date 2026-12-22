@@ -1,48 +1,67 @@
 import { Request, Response } from 'express';
+import { AppError } from '../utils/AppError';
 import * as patientService from '../services/patientService';
 import { clientIp } from '../services/auditService';
 import { parseIdParam } from '../middleware/validate';
 import { buildPageMeta, sendCreated, sendNoContent, sendSuccess } from '../utils/http';
 import { ListPatientsQuery, PatientBodyInput } from '../validators/patientValidators';
+import { deleteManagedProfilePhoto, saveProfilePhoto, type UploadedPhotoFile } from '../utils/profilePhoto';
+import { sendStoredProfilePhoto } from '../utils/photoResponse';
+
+function actor(req: Request): patientService.PatientContext {
+  return {
+    userId: req.auth?.id ?? null,
+    role: req.auth?.role,
+    doctorId: req.auth?.doctorId ?? null,
+    ipAddress: clientIp(req),
+  };
+}
 
 export async function list(req: Request, res: Response): Promise<void> {
   const query = req.query as unknown as ListPatientsQuery;
-  const result = await patientService.listPatients(query);
+  const result = await patientService.listPatients(query, actor(req));
   sendSuccess(res, result.items, buildPageMeta(result.total, query.page, query.limit, { summary: result.summary }));
 }
 
 export async function get(req: Request, res: Response): Promise<void> {
-  sendSuccess(res, await patientService.getPatientDetail(parseIdParam(req)));
+  sendSuccess(res, await patientService.getPatientDetail(parseIdParam(req), undefined, actor(req)));
+}
+
+export async function photo(req: Request, res: Response): Promise<void> {
+  const photoPath = await patientService.getPatientPhotoReference(parseIdParam(req), actor(req));
+  if (!photoPath) throw AppError.notFound('Profile photo');
+  sendStoredProfilePhoto(res, 'patient', photoPath);
 }
 
 export async function create(req: Request, res: Response): Promise<void> {
-  const patient = await patientService.createPatient(req.body as PatientBodyInput, {
-    userId: req.auth?.id ?? null,
-    ipAddress: clientIp(req),
-  });
-  sendCreated(res, patient);
+  const photoPath = req.file ? await saveProfilePhoto('patient', req.file as UploadedPhotoFile) : null;
+  try {
+    const patient = await patientService.createPatient(req.body as PatientBodyInput, actor(req), photoPath);
+    sendCreated(res, patient);
+  } catch (error) {
+    if (photoPath) await deleteManagedProfilePhoto('patient', photoPath).catch(() => undefined);
+    throw error;
+  }
 }
 
 export async function update(req: Request, res: Response): Promise<void> {
-  const patient = await patientService.updatePatient(parseIdParam(req), req.body as PatientBodyInput, {
-    userId: req.auth?.id ?? null,
-    ipAddress: clientIp(req),
-  });
-  sendSuccess(res, patient);
+  const id = parseIdParam(req);
+  const newPhotoPath = req.file ? await saveProfilePhoto('patient', req.file as UploadedPhotoFile) : null;
+  try {
+    const patient = await patientService.updatePatient(id, req.body as PatientBodyInput & { removePhoto?: boolean }, actor(req), newPhotoPath);
+    sendSuccess(res, patient);
+  } catch (error) {
+    if (newPhotoPath) await deleteManagedProfilePhoto('patient', newPhotoPath).catch(() => undefined);
+    throw error;
+  }
 }
 
 export async function archive(req: Request, res: Response): Promise<void> {
-  await patientService.archivePatient(parseIdParam(req), {
-    userId: req.auth?.id ?? null,
-    ipAddress: clientIp(req),
-  });
+  await patientService.archivePatient(parseIdParam(req), actor(req));
   sendNoContent(res);
 }
 
 export async function restore(req: Request, res: Response): Promise<void> {
-  const patient = await patientService.restorePatient(parseIdParam(req), {
-    userId: req.auth?.id ?? null,
-    ipAddress: clientIp(req),
-  });
+  const patient = await patientService.restorePatient(parseIdParam(req), actor(req));
   sendSuccess(res, patient);
 }

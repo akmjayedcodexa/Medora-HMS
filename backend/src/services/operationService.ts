@@ -13,6 +13,8 @@ import { ListOperationsQuery, OperationBodyInput } from '../validators/operation
 
 interface Context {
   userId: number | null;
+  role?: 'admin' | 'staff' | 'doctor';
+  doctorId?: number | null;
   ipAddress?: string | null;
 }
 
@@ -31,14 +33,22 @@ function validateFutureSlot(date: string, startTime: string): void {
   }
 }
 
-export async function listOperations(query: ListOperationsQuery) {
+export async function listOperations(query: ListOperationsQuery, actor?: { role?: 'admin' | 'staff' | 'doctor'; doctorId?: number | null }) {
+  let doctorId = query.doctorId;
+  let summaryDoctorId: number | undefined;
+  if (actor?.role === 'doctor') {
+    if (!actor.doctorId) throw AppError.forbidden('Your doctor account is not linked to a clinical profile.', 'DOCTOR_LINK_INVALID');
+    doctorId = actor.doctorId;
+    summaryDoctorId = actor.doctorId;
+  }
   const result = await repo.listOperations({
     search: query.search,
     status: query.status,
-    doctorId: query.doctorId,
+    doctorId,
     patientId: query.patientId,
     from: query.from,
     to: query.to,
+    summaryDoctorId,
     sortBy: query.sortBy,
     sortOrder: query.sortOrder,
     limit: query.limit,
@@ -47,9 +57,12 @@ export async function listOperations(query: ListOperationsQuery) {
   return { items: result.rows, total: result.total, summary: result.summary };
 }
 
-export async function getOperation(id: number, db: DbConnection = pool) {
+export async function getOperation(id: number, db: DbConnection = pool, actor?: { role?: 'admin' | 'staff' | 'doctor'; doctorId?: number | null }) {
   const operation = await repo.findOperationById(id, db);
   if (!operation) throw AppError.notFound('Operation');
+  if (actor?.role === 'doctor' && operation.doctorId !== actor.doctorId) {
+    throw AppError.forbidden('You can only view operations assigned to you.', 'OPERATION_ACCESS_DENIED');
+  }
   return operation;
 }
 

@@ -9,6 +9,8 @@ const REPO_ROOT = path.resolve(__dirname, '../../..');
 const TEST_DB = env.db.testName;
 
 const TABLES = [
+  'consultation_revisions',
+  'consultations',
   'notifications',
   'revoked_tokens',
   'activity_logs',

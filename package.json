@@ -2,7 +2,7 @@
   "name": "medora-hms",
   "version": "1.0.0",
   "private": true,
-  "description": "Medora HMS — a full-stack hospital administration and operations management system",
+  "description": "Medora HMS \u2014 a full-stack hospital administration and operations management system",
   "scripts": {
     "install:all": "npm --prefix backend install && npm --prefix frontend install",
     "dev:backend": "npm --prefix backend run dev",
@@ -14,6 +14,7 @@
     "db:reset": "npm --prefix backend run db:reset --",
     "db:migrate": "npm --prefix backend run db:migrate",
     "test:backend": "npm --prefix backend test",
-    "create-admin": "npm --prefix backend run create-admin --"
+    "create-admin": "npm --prefix backend run create-admin --",
+    "create-doctor-account": "npm --prefix backend run create-doctor-account --"
   }
 }

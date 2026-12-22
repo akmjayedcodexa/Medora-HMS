@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import {
   Alert,
-  Avatar,
   Box,
   Button,
   Card,
@@ -55,6 +54,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { SideDrawer } from '../../components/common/SideDrawer';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
 import { EmptyState, ErrorState, TableSkeletonRows } from '../../components/common/States';
+import { ProfileAvatar } from '../../components/common/ProfileAvatar';
 import { InvoiceFormDrawer } from '../../features/billing/InvoiceFormDrawer';
 import { InvoiceDetailDrawer } from '../../features/billing/InvoiceDetailDrawer';
 import { useDebouncedValue, useDocumentTitle } from '../../hooks';
@@ -815,22 +815,7 @@ export default function BillingPage() {
 
   const renderPatientCell = (invoice: Invoice, avatarSize = 38) => (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: '8px', lg: '9px' }, minWidth: 0 }}>
-      <Avatar
-        sx={{
-          width: { xs: avatarSize - 2, lg: avatarSize },
-          height: { xs: avatarSize - 2, lg: avatarSize },
-          flexShrink: 0,
-          fontFamily: FONT,
-          fontWeight: 700,
-          fontSize: { xs: '0.71rem', lg: '0.755rem' },
-          backgroundColor: '#E7F6F0',
-          color: '#0B7A70',
-          border: '1px solid #CFEDE4',
-          [compactDesktop]: { width: 32, height: 32, fontSize: '0.665rem' },
-        }}
-      >
-        {initials(invoice.patientName)}
-      </Avatar>
+      <ProfileAvatar fullName={invoice.patientName} photoPath={invoice.patientPhotoPath} kind="patient" entityId={invoice.patientId} size={avatarSize} />
       <Typography
         title={invoice.patientName}
         sx={{

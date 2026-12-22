@@ -46,4 +46,6 @@ Thumbs.db
 
 # Runtime doctor photo uploads (demo-*.png portraits are tracked)
 backend/uploads/doctors/doctor-*
+backend/uploads/patients/
+backend/uploads/users/
 backend/uploads-test/

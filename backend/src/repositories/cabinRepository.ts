@@ -40,10 +40,15 @@ export interface CabinSummary {
   floors: number[];
 }
 
-export async function getCabinSummary(db: DbConnection = pool): Promise<CabinSummary> {
+export async function getCabinSummary(db: DbConnection = pool, assignedDoctorId?: number): Promise<CabinSummary> {
+  const scopeSql = assignedDoctorId
+    ? "WHERE EXISTS (SELECT 1 FROM admissions a WHERE a.cabin_id = cabins.id AND a.doctor_id = ? AND a.status = 'admitted')"
+    : '';
+  const scopeParams = assignedDoctorId ? [assignedDoctorId] : [];
   const rows = await queryRows<RowDataPacket & { cabinType: CabinType; status: CabinStatus; total: number }>(
     db,
-    'SELECT cabin_type AS cabinType, status, COUNT(*) AS total FROM cabins GROUP BY cabin_type, status',
+    `SELECT cabin_type AS cabinType, status, COUNT(*) AS total FROM cabins ${scopeSql} GROUP BY cabin_type, status`,
+    scopeParams,
   );
   const typeOrder: CabinType[] = ['general', 'vip', 'icu'];
   const byType = typeOrder.map((cabinType) => ({ cabinType, total: 0, available: 0, occupied: 0, maintenance: 0 }));
@@ -58,7 +63,11 @@ export async function getCabinSummary(db: DbConnection = pool): Promise<CabinSum
     totals[row.status] += count;
     totals.total += count;
   }
-  const floorRows = await queryRows<RowDataPacket & { floor: number }>(db, 'SELECT DISTINCT floor FROM cabins ORDER BY floor ASC');
+  const floorRows = await queryRows<RowDataPacket & { floor: number }>(
+    db,
+    `SELECT DISTINCT floor FROM cabins ${scopeSql} ORDER BY floor ASC`,
+    scopeParams,
+  );
   return {
     ...totals,
     occupancyRate: totals.total === 0 ? 0 : Math.round((totals.occupied / totals.total) * 1000) / 10,
@@ -72,6 +81,7 @@ export interface ListCabinsFilters {
   status?: CabinStatus;
   cabinType?: CabinType;
   floor?: number;
+  assignedDoctorId?: number;
   sortBy?: string;
   sortOrder?: 'asc' | 'desc';
   limit: number;
@@ -110,6 +120,10 @@ export async function listCabins(
     where.push('c.floor = ?');
     params.push(filters.floor);
   }
+  if (filters.assignedDoctorId) {
+    where.push("EXISTS (SELECT 1 FROM admissions a WHERE a.cabin_id = c.id AND a.doctor_id = ? AND a.status = 'admitted')");
+    params.push(filters.assignedDoctorId);
+  }
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
   const sortColumn = SORT_COLUMNS[filters.sortBy ?? 'cabinNumber'] ?? 'c.cabin_number';
   const direction = filters.sortOrder === 'asc' ? 'ASC' : 'DESC';
@@ -125,7 +139,7 @@ export async function listCabins(
     `SELECT COUNT(*) AS total FROM cabins c ${whereSql}`,
     params,
   );
-  const summary = await getCabinSummary(db);
+  const summary = await getCabinSummary(db, filters.assignedDoctorId);
   return { rows, total: Number(countRows[0]?.total ?? 0), summary };
 }
 
@@ -215,4 +229,14 @@ export async function countUninvoicedDischargedAdmissions(id: number, db: DbConn
     [id],
   );
   return Number(rows[0]?.total ?? 0);
+}
+
+/** True when the cabin currently houses an admitted patient under the doctor's care. */
+export async function doctorHasCabinAccess(doctorId: number, cabinId: number, db: DbConnection = pool): Promise<boolean> {
+  const rows = await queryRows<RowDataPacket & { allowed: number }>(
+    db,
+    "SELECT 1 AS allowed FROM admissions WHERE cabin_id = ? AND doctor_id = ? AND status = 'admitted' LIMIT 1",
+    [cabinId, doctorId],
+  );
+  return rows.length > 0;
 }

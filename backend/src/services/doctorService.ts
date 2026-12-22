@@ -6,6 +6,8 @@ import { AppError } from '../utils/AppError';
 import { generateBusinessCode } from '../utils/codes';
 import { todayISO } from '../utils/schedule';
 import { audit } from './auditService';
+import { syncLinkedAccountName } from '../repositories/userRepository';
+import type { UserRole } from '../types/auth';
 import { deleteManagedDoctorPhoto } from '../utils/doctorPhoto';
 import { notifyOthers } from './notificationService';
 import {
@@ -17,6 +19,8 @@ import {
 
 interface Context {
   userId: number | null;
+  role?: UserRole;
+  doctorId?: number | null;
   ipAddress?: string | null;
 }
 
@@ -27,12 +31,18 @@ export function mapDoctor(row: DoctorRow): DoctorDto {
   return { ...rest, isArchived: Boolean(isArchived) };
 }
 
-export async function listDoctors(query: ListDoctorsQuery) {
+export async function listDoctors(query: ListDoctorsQuery, actor?: { role?: UserRole; doctorId?: number | null }) {
+  let onlyDoctorId: number | undefined;
+  if (actor?.role === 'doctor') {
+    if (!actor.doctorId) throw AppError.forbidden('Your doctor account is not linked to a clinical profile.', 'DOCTOR_LINK_INVALID');
+    onlyDoctorId = actor.doctorId;
+  }
   const result = await doctorRepo.listDoctors({
     search: query.search,
     departmentId: query.departmentId,
     availability: query.availability,
-    includeArchived: query.includeArchived,
+    includeArchived: actor?.role === 'doctor' ? false : query.includeArchived,
+    onlyDoctorId,
     sortBy: query.sortBy,
     sortOrder: query.sortOrder,
     limit: query.limit,
@@ -41,7 +51,10 @@ export async function listDoctors(query: ListDoctorsQuery) {
   return { items: result.rows.map(mapDoctor), total: result.total, summary: result.summary };
 }
 
-export async function getDoctor(id: number, db: DbConnection = pool) {
+export async function getDoctor(id: number, db: DbConnection = pool, actor?: { role?: UserRole; doctorId?: number | null }) {
+  if (actor?.role === 'doctor' && actor.doctorId !== id) {
+    throw AppError.forbidden('You can only view your own professional profile.', 'DOCTOR_ACCESS_DENIED');
+  }
   const row = await doctorRepo.findDoctorById(id, db);
   if (!row) throw AppError.notFound('Doctor');
   const [stats, schedule] = await Promise.all([doctorRepo.getDoctorStats(id, db), doctorRepo.getDoctorSchedule(id, db)]);
@@ -148,6 +161,8 @@ export async function updateDoctor(id: number, input: UpdateDoctorInput, ctx: Co
       },
       conn,
     );
+    // Keep a linked Doctor user account's stored identity aligned with its clinical record.
+    await syncLinkedAccountName(id, input.fullName, conn);
     await audit(
       {
         userId: ctx.userId,
@@ -159,6 +174,19 @@ export async function updateDoctor(id: number, input: UpdateDoctorInput, ctx: Co
       },
       conn,
     );
+    if (nextPhotoPath !== existing.photoPath) {
+      await audit(
+        {
+          userId: ctx.userId,
+          action: nextPhotoPath ? 'doctor.photo_updated' : 'doctor.photo_removed',
+          resourceType: 'doctor',
+          resourceId: id,
+          description: `Profile photo ${nextPhotoPath ? 'updated' : 'removed'} for Dr. ${input.fullName} (${existing.doctorCode})`,
+          ipAddress: ctx.ipAddress ?? null,
+        },
+        conn,
+      );
+    }
     const doctor = await getDoctor(id, conn);
     return { doctor, previousPhotoPath: existing.photoPath, nextPhotoPath };
   });
@@ -171,6 +199,9 @@ export async function updateDoctor(id: number, input: UpdateDoctorInput, ctx: Co
 }
 
 export async function changeDoctorAvailability(id: number, input: DoctorAvailabilityInput, ctx: Context) {
+  if (ctx.role === 'doctor' && ctx.doctorId !== id) {
+    throw AppError.forbidden('You can only change your own availability.', 'DOCTOR_ACCESS_DENIED');
+  }
   return withTransaction(async (conn) => {
     const existing = await doctorRepo.findDoctorById(id, conn);
     if (!existing) throw AppError.notFound('Doctor');

@@ -13,6 +13,7 @@ export interface InvoiceListRow extends RowDataPacket {
   patientId: number;
   patientCode: string;
   patientName: string;
+  patientPhotoPath: string | null;
   admissionId: number | null;
   admissionCode: string | null;
   status: InvoiceStatus;
@@ -106,7 +107,7 @@ const TOTAL_JOIN = `
 
 const INVOICE_LIST_SELECT = `
   SELECT inv.id, inv.invoice_number AS invoiceNumber,
-         inv.patient_id AS patientId, p.patient_code AS patientCode, p.full_name AS patientName,
+         inv.patient_id AS patientId, p.patient_code AS patientCode, p.full_name AS patientName, p.photo_path AS patientPhotoPath,
          inv.admission_id AS admissionId, a.admission_code AS admissionCode,
          inv.status, inv.issued_date AS issuedDate, inv.due_date AS dueDate, inv.paid_at AS paidAt,
          CAST(COALESCE(t.total, 0) AS DECIMAL(12,2)) AS totalAmount,
@@ -223,7 +224,7 @@ export async function findInvoiceDetailById(id: number, db: DbConnection = pool)
   const rows = await queryRows<InvoiceDetailRow>(
     db,
     `SELECT inv.id, inv.invoice_number AS invoiceNumber,
-            inv.patient_id AS patientId, p.patient_code AS patientCode, p.full_name AS patientName,
+            inv.patient_id AS patientId, p.patient_code AS patientCode, p.full_name AS patientName, p.photo_path AS patientPhotoPath,
             p.phone AS patientPhone, p.email AS patientEmail, p.address AS patientAddress,
             inv.admission_id AS admissionId, a.admission_code AS admissionCode,
             a.admitted_at AS admittedAt, a.discharged_at AS dischargedAt, c.cabin_number AS cabinNumber,

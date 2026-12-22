@@ -1,7 +1,6 @@
 import { useEffect, useState, type ReactNode, type SyntheticEvent } from 'react';
 import {
   Alert,
-  Avatar,
   Box,
   Button,
   Card,
@@ -46,6 +45,7 @@ import {
   RotateCcw,
   Search,
   ShieldCheck,
+  Stethoscope,
   UserRound,
   Users,
   X,
@@ -59,12 +59,16 @@ import { ConfirmDialog } from '../../components/common/ConfirmDialog';
 import { DetailItem, MetaLabel } from '../../components/common/DetailItem';
 import { SideDrawer } from '../../components/common/SideDrawer';
 import { EmptyState, ErrorState, TableSkeletonRows } from '../../components/common/States';
+import { ProfileAvatar } from '../../components/common/ProfileAvatar';
+import { ProfilePhotoPicker } from '../../components/common/ProfilePhotoPicker';
+import { Link as RouterLink } from 'react-router-dom';
 import { useDebouncedValue, useDocumentTitle } from '../../hooks';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../contexts/ToastContext';
 import { usersApi } from '../../services/auth';
+import { doctorsApi } from '../../services/clinical';
 import type { UserPublic, UserRole, UserStatus } from '../../types';
-import { formatDateTime, initials, parseDateValue, titleCase } from '../../utils/format';
+import { doctorName, formatDateTime, parseDateValue, titleCase } from '../../utils/format';
 import { getErrorMessage, parseApiError } from '../../utils/errors';
 
 type AccountAction = 'approve' | 'reject' | 'block' | 'unblock';
@@ -78,6 +82,7 @@ const FONT = '"Manrope Variable", Manrope, "Inter Variable", sans-serif';
 const NAVY = '#10263C';
 const TEAL = '#0E9388';
 const TEAL_DARK = '#0B7A70';
+const BLUE = '#1A7FD4';
 const MUTED = '#64748B';
 const BORDER = '#E2EAF1';
 const CARD_SHADOW = '0 1px 2px rgba(16, 38, 60, 0.03), 0 10px 26px rgba(16, 38, 60, 0.045)';
@@ -290,6 +295,26 @@ const ROLE_META: Record<
       'The final active administrator cannot be demoted or blocked',
     ],
   },
+  doctor: {
+    label: 'Doctor',
+    summary: 'Clinical workspace scoped to assigned patients, schedules and consultation notes.',
+    scope: 'Assigned patients, appointments, admissions, operations and consultation notes',
+    capabilities: [
+      'Access the dedicated doctor dashboard and assigned schedule',
+      'Update permitted statuses of assigned appointments',
+      'View authorized patient profiles and medical history',
+      'Create, finalize and amend their own consultation notes',
+      'View assigned admissions, operations and related cabin information',
+      'Manage their own profile photo, availability and password',
+    ],
+    restrictions: [
+      'No access to billing, hospital-wide analytics or financial reports',
+      'Cannot view patients outside authorized care relationships',
+      'Cannot administer staff accounts, roles or departments',
+      'Cannot modify consultation notes authored by another doctor',
+      'No access to the system-wide audit log',
+    ],
+  },
   staff: {
     label: 'Hospital staff',
     summary: 'Clinical, scheduling and billing access without account administration.',
@@ -313,8 +338,6 @@ const STATUS_BADGE: Record<UserStatus, { label: string; backgroundColor: string;
   blocked: { label: 'Blocked', backgroundColor: '#FDE5E5', color: '#B42318' },
   rejected: { label: 'Rejected', backgroundColor: '#EEF2F6', color: '#475569' },
 };
-
-const AVATAR_COLORS = { backgroundColor: '#EAF2F9', color: '#16324F' } as const;
 
 /** Human-friendly "last active" label derived from the account's last sign-in timestamp. */
 function formatLastActive(value: string | null | undefined): string {
@@ -558,7 +581,7 @@ const strongPassword = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,72}
 const createSchema = z.object({
   fullName: z.string().trim().min(2, 'Enter the full name.').max(120, 'Name is too long.'),
   email: z.string().trim().min(1, 'Email is required.').email('Enter a valid email address.'),
-  role: z.enum(['staff', 'admin']),
+  role: z.enum(['staff', 'admin', 'doctor']),
   password: z.union([z.literal(''), z.string().regex(strongPassword, '8–72 characters with upper, lower, number and special character.')]).optional(),
 });
 type CreateValues = z.infer<typeof createSchema>;
@@ -567,23 +590,48 @@ function AddAccountDialog({ open, onClose, onTemporaryPassword }: { open: boolea
   const toast = useToast();
   const queryClient = useQueryClient();
   const [formError, setFormError] = useState<string | null>(null);
+  const [selectedPhoto, setSelectedPhoto] = useState<File | null>(null);
+  const [doctorId, setDoctorId] = useState<number | ''>('');
   const {
     register,
     handleSubmit,
     reset,
+    watch,
+    setValue,
     setError,
     formState: { errors },
   } = useForm<CreateValues>({ resolver: zodResolver(createSchema), defaultValues: { fullName: '', email: '', role: 'staff', password: '' }, mode: 'onTouched' });
+  const roleValue = watch('role');
+  const watchedName = watch('fullName');
+
+  const doctorsQuery = useQuery({
+    queryKey: ['doctors', 'account-linking'],
+    queryFn: () => doctorsApi.list({ limit: 100, page: 1, sortBy: 'fullName', sortOrder: 'asc' }),
+    enabled: open && roleValue === 'doctor',
+    staleTime: 30_000,
+  });
+  const linkableDoctors = doctorsQuery.data?.data ?? [];
 
   useEffect(() => {
     if (open) {
       setFormError(null);
+      setSelectedPhoto(null);
+      setDoctorId('');
       reset({ fullName: '', email: '', role: 'staff', password: '' });
     }
   }, [open, reset]);
 
   const mutation = useMutation({
-    mutationFn: (values: CreateValues) => usersApi.create({ fullName: values.fullName.trim(), email: values.email.trim(), role: values.role, password: values.password || undefined }),
+    mutationFn: (values: CreateValues) => {
+      const payload: Parameters<typeof usersApi.create>[0] = {
+        fullName: values.fullName.trim(),
+        email: values.email.trim(),
+        role: values.role,
+        password: values.password || undefined,
+      };
+      if (values.role === 'doctor') payload.doctorId = Number(doctorId);
+      return usersApi.create(payload, { photo: selectedPhoto });
+    },
     onSuccess: async (result) => {
       await queryClient.invalidateQueries();
       toast.success(`${result.user.fullName} was added as ${titleCase(result.user.role)}.`);
@@ -602,22 +650,96 @@ function AddAccountDialog({ open, onClose, onTemporaryPassword }: { open: boolea
   return (
     <Dialog open={open} onClose={mutation.isPending ? undefined : onClose} maxWidth="sm" fullWidth PaperProps={{ className: 'modal-paper' }} aria-labelledby="add-account-title">
       <DialogTitle id="add-account-title">Add an account</DialogTitle>
-      <Box component="form" noValidate onSubmit={handleSubmit((values) => { setFormError(null); mutation.mutate(values); })}>
+      <Box
+        component="form"
+        noValidate
+        onSubmit={handleSubmit((values) => {
+          if (values.role === 'doctor' && doctorId === '') {
+            setFormError('Select the clinical doctor record to link to this Doctor account.');
+            return;
+          }
+          setFormError(null);
+          mutation.mutate(values);
+        })}
+      >
         <DialogContent sx={{ pt: 1.25 }}>
           {formError && (
             <Alert severity="error" sx={{ mb: 2 }} onClose={() => setFormError(null)}>
               {formError}
             </Alert>
           )}
+          <Box sx={{ mb: 2 }}>
+            <ProfilePhotoPicker
+              fullName={watchedName || 'New staff account'}
+              kind="user"
+              photo={selectedPhoto}
+              removePhoto={false}
+              onPhotoChange={setSelectedPhoto}
+              onRemoveChange={() => undefined}
+              disabled={mutation.isPending}
+              size={60}
+            />
+          </Box>
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2, mt: 0.5 }}>
             <Box sx={{ gridColumn: { sm: 'span 2' } }}>
-              <TextField label="Full name" required placeholder="e.g. Avery Stone" error={Boolean(errors.fullName)} helperText={errors.fullName?.message} {...register('fullName')} />
+              <TextField
+                label="Full name"
+                required
+                placeholder="e.g. Avery Stone"
+                error={Boolean(errors.fullName)}
+                helperText={errors.fullName?.message ?? (roleValue === 'doctor' ? 'Taken from the linked doctor record.' : undefined)}
+                disabled={roleValue === 'doctor'}
+                {...register('fullName')}
+              />
             </Box>
             <TextField label="Work email" type="email" required placeholder="name@medora.health" error={Boolean(errors.email)} helperText={errors.email?.message} {...register('email')} />
-            <TextField select label="Role" required defaultValue="staff" error={Boolean(errors.role)} helperText={errors.role?.message ?? 'Administrators can approve accounts and view audit logs.'} {...register('role')}>
+            <TextField
+              select
+              label="Role"
+              required
+              defaultValue="staff"
+              error={Boolean(errors.role)}
+              helperText={errors.role?.message ?? (roleValue === 'doctor' ? 'Linked to one clinical doctor record.' : 'Administrators can approve accounts and view audit logs.')}
+              {...register('role')}
+            >
               <MenuItem value="staff">Hospital staff</MenuItem>
+              <MenuItem value="doctor">Doctor</MenuItem>
               <MenuItem value="admin">System administrator</MenuItem>
             </TextField>
+            {roleValue === 'doctor' && (
+              <Box sx={{ gridColumn: { sm: 'span 2' } }}>
+                <TextField
+                  select
+                  label="Linked doctor"
+                  required
+                  value={doctorId}
+                  onChange={(event) => {
+                    const nextId = event.target.value === '' ? '' : Number(event.target.value);
+                    setDoctorId(nextId);
+                    setFormError(null);
+                    const selected = linkableDoctors.find((doctor) => doctor.id === nextId);
+                    if (selected) setValue('fullName', selected.fullName, { shouldValidate: true });
+                  }}
+                  error={Boolean(formError && /doctor/i.test(formError))}
+                  helperText={
+                    roleValue === 'doctor' && watchedName === ''
+                      ? 'The doctor’s name becomes the account name automatically.'
+                      : 'Each clinical doctor record can be linked to at most one user account.'
+                  }
+                  SelectProps={{ displayEmpty: true }}
+                  inputProps={{ 'aria-label': 'Linked doctor' }}
+                >
+                  <MenuItem value="" disabled>
+                    {doctorsQuery.isLoading ? 'Loading doctors…' : 'Select a doctor record'}
+                  </MenuItem>
+                  {linkableDoctors.map((doctor) => (
+                    <MenuItem key={doctor.id} value={doctor.id}>
+                      {doctorName(doctor.fullName)} · {doctor.specialization} ({doctor.doctorCode})
+                    </MenuItem>
+                  ))}
+                </TextField>
+              </Box>
+            )}
             <Box sx={{ gridColumn: { sm: 'span 2' } }}>
               <TextField
                 label="Initial password"
@@ -631,7 +753,9 @@ function AddAccountDialog({ open, onClose, onTemporaryPassword }: { open: boolea
             </Box>
           </Box>
           <Alert severity="info" sx={{ mt: 2 }}>
-            Accounts created here are active immediately. For security, share the temporary password through a separate channel and ask the user to change it after signing in.
+            {roleValue === 'doctor'
+              ? 'Doctor accounts are active immediately and can only access their assigned patients, schedule and own consultation notes. Share the temporary password through a separate channel.'
+              : 'Accounts created here are active immediately. For security, share the temporary password through a separate channel and ask the user to change it after signing in.'}
           </Alert>
         </DialogContent>
         <DialogActions>
@@ -648,7 +772,7 @@ function AddAccountDialog({ open, onClose, onTemporaryPassword }: { open: boolea
 const editSchema = z.object({
   fullName: z.string().trim().min(2, 'Enter the full name.').max(120, 'Name is too long.'),
   email: z.string().trim().min(1, 'Email is required.').email('Enter a valid email address.'),
-  role: z.enum(['staff', 'admin']),
+  role: z.enum(['staff', 'admin', 'doctor']),
 });
 type EditValues = z.infer<typeof editSchema>;
 
@@ -657,7 +781,11 @@ function EditAccountDialog({ user, onClose, onSaved }: { user: UserPublic | null
   const queryClient = useQueryClient();
   const { user: currentUser, updateUser } = useAuth();
   const [formError, setFormError] = useState<string | null>(null);
+  const [selectedPhoto, setSelectedPhoto] = useState<File | null>(null);
+  const [removePhoto, setRemovePhoto] = useState(false);
   const isSelf = Boolean(user && currentUser && user.id === currentUser.id);
+  const linkedDoctor = Boolean(user?.doctorId);
+  const roleLocked = isSelf || linkedDoctor;
   const {
     register,
     handleSubmit,
@@ -669,12 +797,19 @@ function EditAccountDialog({ user, onClose, onSaved }: { user: UserPublic | null
   useEffect(() => {
     if (user) {
       setFormError(null);
+      setSelectedPhoto(null);
+      setRemovePhoto(false);
       reset({ fullName: user.fullName, email: user.email, role: user.role });
     }
   }, [user, reset]);
 
   const mutation = useMutation({
-    mutationFn: (values: EditValues) => usersApi.update(user!.id, { fullName: values.fullName.trim(), email: values.email.trim(), role: values.role }),
+    mutationFn: (values: EditValues) =>
+      usersApi.update(
+        user!.id,
+        { fullName: values.fullName.trim(), email: values.email.trim(), role: values.role },
+        { photo: selectedPhoto, removePhoto: removePhoto && !selectedPhoto },
+      ),
     onSuccess: async (updated) => {
       // Keep the signed-in header/sidebar identity in sync when an admin edits their own account.
       if (updated.id === currentUser?.id) updateUser(updated);
@@ -692,6 +827,12 @@ function EditAccountDialog({ user, onClose, onSaved }: { user: UserPublic | null
     },
   });
 
+  const roleHelper = linkedDoctor
+    ? 'Linked Doctor accounts keep the Doctor role. Manage professional details from the doctor profile.'
+    : isSelf
+      ? 'You cannot change your own administrator role.'
+      : 'Changing a role takes effect immediately on the next request.';
+
   return (
     <Dialog open={Boolean(user)} onClose={mutation.isPending ? undefined : onClose} maxWidth="xs" fullWidth PaperProps={{ className: 'modal-paper' }} aria-labelledby="edit-account-title">
       <DialogTitle id="edit-account-title">Edit account</DialogTitle>
@@ -702,20 +843,34 @@ function EditAccountDialog({ user, onClose, onSaved }: { user: UserPublic | null
               {formError}
             </Alert>
           )}
+          <Box sx={{ mb: 2 }}>
+            <ProfilePhotoPicker
+              fullName={user?.fullName ?? ''}
+              kind="user"
+              entityId={user?.id}
+              currentPhotoPath={user?.photoPath}
+              photo={selectedPhoto}
+              removePhoto={removePhoto}
+              onPhotoChange={setSelectedPhoto}
+              onRemoveChange={setRemovePhoto}
+              disabled={mutation.isPending}
+              size={60}
+            />
+          </Box>
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, mt: 0.5 }}>
-            <TextField label="Full name" required error={Boolean(errors.fullName)} helperText={errors.fullName?.message} {...register('fullName')} />
-            <TextField label="Work email" type="email" required error={Boolean(errors.email)} helperText={errors.email?.message} {...register('email')} />
             <TextField
-              select
-              label="Role"
+              label="Full name"
               required
-              disabled={isSelf}
-              error={Boolean(errors.role)}
-              helperText={errors.role?.message ?? (isSelf ? 'You cannot change your own administrator role.' : 'Changing a role takes effect immediately on the next request.')}
-              {...register('role')}
-            >
-              <MenuItem value="staff">Hospital staff</MenuItem>
-              <MenuItem value="admin">System administrator</MenuItem>
+              disabled={linkedDoctor}
+              error={Boolean(errors.fullName)}
+              helperText={errors.fullName?.message ?? (linkedDoctor ? 'Managed from the linked clinical doctor profile.' : undefined)}
+              {...register('fullName')}
+            />
+            <TextField label="Work email" type="email" required error={Boolean(errors.email)} helperText={errors.email?.message} {...register('email')} />
+            <TextField select label="Role" required disabled={roleLocked} error={Boolean(errors.role)} helperText={errors.role?.message ?? roleHelper} {...register('role')}>
+              {linkedDoctor && <MenuItem value="doctor">Doctor</MenuItem>}
+              {!linkedDoctor && <MenuItem value="staff">Hospital staff</MenuItem>}
+              {!linkedDoctor && <MenuItem value="admin">System administrator</MenuItem>}
             </TextField>
           </Box>
         </DialogContent>
@@ -774,11 +929,11 @@ function RolesPanel({
   loading,
   onViewRole,
 }: {
-  roleTotals: { admin: number; staff: number } | null;
+  roleTotals: { admin: number; staff: number; doctor: number } | null;
   loading: boolean;
   onViewRole: (role: UserRole) => void;
 }) {
-  const roles: UserRole[] = ['admin', 'staff'];
+  const roles: UserRole[] = ['admin', 'doctor', 'staff'];
   return (
     <Box sx={{ px: { xs: '16px', sm: '22px', lg: '24px' }, py: { xs: '16px', sm: '18px', lg: '20px' } }}>
       <Box sx={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap', mb: '14px' }}>
@@ -805,16 +960,17 @@ function RolesPanel({
             whiteSpace: 'nowrap',
           }}
         >
-          2 roles
+          {roles.length} roles
         </Box>
       </Box>
 
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(2, minmax(0, 1fr))' }, gap: '14px' }}>
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(3, minmax(0, 1fr))' }, gap: '14px' }}>
         {roles.map((role) => {
           const meta = ROLE_META[role];
           const isAdmin = role === 'admin';
+          const isDoctor = role === 'doctor';
           const count = roleTotals ? roleTotals[role] : null;
-          const RoleIcon = isAdmin ? ShieldCheck : UserRound;
+          const RoleIcon = isAdmin ? ShieldCheck : isDoctor ? Stethoscope : UserRound;
           return (
             <Box
               key={role}
@@ -840,8 +996,8 @@ function RolesPanel({
                     display: 'grid',
                     placeItems: 'center',
                     flexShrink: 0,
-                    backgroundColor: isAdmin ? '#EEF3F8' : '#E6F7F1',
-                    color: isAdmin ? NAVY : TEAL,
+                    backgroundColor: isAdmin ? '#EEF3F8' : isDoctor ? '#EAF3FE' : '#E6F7F1',
+                    color: isAdmin ? NAVY : isDoctor ? BLUE : TEAL,
                     '& svg': { width: 21, height: 21 },
                   }}
                 >
@@ -860,8 +1016,8 @@ function RolesPanel({
                       px: '8px',
                       py: '3px',
                       borderRadius: '6px',
-                      backgroundColor: isAdmin ? '#EEF3F8' : '#E6F7F1',
-                      color: isAdmin ? NAVY : TEAL_DARK,
+                      backgroundColor: isAdmin ? '#EEF3F8' : isDoctor ? '#EAF3FE' : '#E6F7F1',
+                      color: isAdmin ? NAVY : isDoctor ? '#1D5FA8' : TEAL_DARK,
                       fontFamily: FONT,
                       fontWeight: 700,
                       fontSize: '0.69rem',
@@ -997,11 +1153,12 @@ export default function UsersPage() {
   const rolesQuery = useQuery({
     queryKey: ['users', 'role-totals'],
     queryFn: async () => {
-      const [admins, staff] = await Promise.all([
+      const [admins, staff, doctors] = await Promise.all([
         usersApi.list({ role: 'admin', page: 1, limit: 1 }),
         usersApi.list({ role: 'staff', page: 1, limit: 1 }),
+        usersApi.list({ role: 'doctor', page: 1, limit: 1 }),
       ]);
-      return { admin: admins.meta.total, staff: staff.meta.total };
+      return { admin: admins.meta.total, staff: staff.meta.total, doctor: doctors.meta.total };
     },
     staleTime: 15_000,
   });
@@ -1114,20 +1271,7 @@ export default function UsersPage() {
     const isSelf = currentUser?.id === user.id;
     return (
       <Box sx={{ display: 'flex', alignItems: 'center', gap: '11px', minWidth: 0 }}>
-        <Avatar
-          sx={{
-            width: size,
-            height: size,
-            flexShrink: 0,
-            fontFamily: FONT,
-            fontWeight: 800,
-            fontSize: size >= 38 ? '0.755rem' : '0.70rem',
-            letterSpacing: '0.01em',
-            ...AVATAR_COLORS,
-          }}
-        >
-          {initials(user.fullName)}
-        </Avatar>
+        <ProfileAvatar fullName={user.fullName} photoPath={user.photoPath} kind="user" entityId={user.id} size={size} />
         <Box sx={{ minWidth: 0, flex: 1 }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
             <Typography
@@ -1191,20 +1335,31 @@ export default function UsersPage() {
   };
 
   const renderRoleCell = (user: UserPublic) => (
-    <Typography
-      component="span"
-      sx={{
-        fontFamily: FONT,
-        fontWeight: 500,
-        fontSize: { lg: '0.81rem' },
-        color: '#1E293B',
-        lineHeight: 1.45,
-        whiteSpace: 'nowrap',
-        [compactDesktop]: { fontSize: '0.755rem' },
-      }}
-    >
-      {ROLE_META[user.role].label}
-    </Typography>
+    <Box component="span" sx={{ display: 'inline-flex', flexDirection: 'column', minWidth: 0 }}>
+      <Typography
+        component="span"
+        sx={{
+          fontFamily: FONT,
+          fontWeight: 500,
+          fontSize: { lg: '0.81rem' },
+          color: '#1E293B',
+          lineHeight: 1.45,
+          whiteSpace: 'nowrap',
+          [compactDesktop]: { fontSize: '0.755rem' },
+        }}
+      >
+        {ROLE_META[user.role].label}
+      </Typography>
+      {user.role === 'doctor' && user.doctorCode && (
+        <Typography
+          component="span"
+          title={user.doctorName ? `Linked to ${user.doctorName} (${user.doctorCode})` : undefined}
+          sx={{ fontSize: '0.68rem', color: MUTED, lineHeight: 1.4, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', mt: '1px' }}
+        >
+          {user.doctorCode}
+        </Typography>
+      )}
+    </Box>
   );
 
   const renderLastActive = (user: UserPublic, labelStyle = false) => {
@@ -1440,6 +1595,7 @@ export default function UsersPage() {
                 >
                   <MenuItem value="" sx={{ fontSize: '0.81rem' }}>All roles</MenuItem>
                   <MenuItem value="admin" sx={{ fontSize: '0.81rem' }}>Administrator</MenuItem>
+                  <MenuItem value="doctor" sx={{ fontSize: '0.81rem' }}>Doctor</MenuItem>
                   <MenuItem value="staff" sx={{ fontSize: '0.81rem' }}>Hospital staff</MenuItem>
                 </Select>
               </FormControl>
@@ -1829,9 +1985,7 @@ export default function UsersPage() {
                     mb: '16px',
                   }}
                 >
-                  <Avatar sx={{ width: 44, height: 44, flexShrink: 0, fontFamily: FONT, fontWeight: 800, fontSize: '0.82rem', ...AVATAR_COLORS }}>
-                    {initials(detailUser.fullName)}
-                  </Avatar>
+                  <ProfileAvatar fullName={detailUser.fullName} photoPath={detailUser.photoPath} kind="user" entityId={detailUser.id} size={44} />
                   <Box sx={{ flex: 1, minWidth: 0 }}>
                     <Typography sx={{ fontFamily: FONT, fontWeight: 700, fontSize: '0.84rem', color: NAVY, lineHeight: 1.35 }}>{roleMeta.label}</Typography>
                     <Typography sx={{ fontSize: '0.73rem', color: MUTED, mt: '2px', lineHeight: 1.45 }}>{roleMeta.summary}</Typography>
@@ -1868,6 +2022,18 @@ export default function UsersPage() {
                           ? 'Not approved'
                           : 'Not recorded'}
                   </DetailItem>
+                  {detailUser.doctorId && (
+                    <DetailItem label="Linked doctor">
+                      <Box
+                        component={RouterLink}
+                        to={`/doctors/${detailUser.doctorId}`}
+                        sx={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontWeight: 600, color: TEAL_DARK, textDecoration: 'none', '&:hover': { textDecoration: 'underline' } }}
+                      >
+                        <Stethoscope size={14} /> {detailUser.doctorName ?? 'Clinical record'}
+                        {detailUser.doctorCode ? ` · ${detailUser.doctorCode}` : ''}
+                      </Box>
+                    </DetailItem>
+                  )}
                   <DetailItem label="Access scope">{roleMeta.scope}</DetailItem>
                 </Box>
 

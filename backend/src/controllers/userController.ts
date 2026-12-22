@@ -1,9 +1,12 @@
 import { Request, Response } from 'express';
+import { AppError } from '../utils/AppError';
 import * as userService from '../services/userService';
 import { clientIp } from '../services/auditService';
 import { parseIdParam } from '../middleware/validate';
-import { buildPageMeta, sendCreated, sendSuccess } from '../utils/http';
+import { buildPageMeta, sendCreated, sendNoContent, sendSuccess } from '../utils/http';
 import { CreateUserInput, ListUsersQuery, UpdateUserInput } from '../validators/userValidators';
+import { sendStoredProfilePhoto } from '../utils/photoResponse';
+import type { UploadedPhotoFile } from '../utils/profilePhoto';
 
 function actor(req: Request): { userId: number; ipAddress: string | null } {
   return { userId: req.auth!.id, ipAddress: clientIp(req) };
@@ -19,12 +22,22 @@ export async function get(req: Request, res: Response): Promise<void> {
   sendSuccess(res, await userService.getUser(parseIdParam(req)));
 }
 
+export async function photo(req: Request, res: Response): Promise<void> {
+  const reference = await userService.getUserPhotoReference(parseIdParam(req), { id: req.auth!.id, role: req.auth!.role });
+  if (!reference.photoPath) throw AppError.notFound('Profile photo');
+  sendStoredProfilePhoto(res, reference.kind, reference.photoPath);
+}
+
 export async function create(req: Request, res: Response): Promise<void> {
-  sendCreated(res, await userService.createUser(req.body as CreateUserInput, actor(req)));
+  const created = await userService.createUser(req.body as CreateUserInput, actor(req), req.file as UploadedPhotoFile | undefined);
+  sendCreated(res, created);
 }
 
 export async function update(req: Request, res: Response): Promise<void> {
-  sendSuccess(res, await userService.updateUser(parseIdParam(req), req.body as UpdateUserInput, actor(req)));
+  const updated = await userService.updateUser(parseIdParam(req), req.body as UpdateUserInput, actor(req), {
+    file: req.file as UploadedPhotoFile | undefined,
+  });
+  sendSuccess(res, updated);
 }
 
 export async function approve(req: Request, res: Response): Promise<void> {

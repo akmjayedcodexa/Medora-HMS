@@ -1,15 +1,21 @@
 import { DbConnection, pool, withTransaction } from '../config/db';
 import * as repo from '../repositories/patientRepository';
 import { PatientRow } from '../repositories/patientRepository';
+import * as consultationRepo from '../repositories/consultationRepository';
 import { AppError } from '../utils/AppError';
 import { generateBusinessCode } from '../utils/codes';
 import { todayISO } from '../utils/schedule';
 import { audit } from './auditService';
 import { notifyOthers } from './notificationService';
+import { canDoctorAccessPatient, recordPatientAccessDenied } from './careAccessService';
 import { ListPatientsQuery, PatientBodyInput } from '../validators/patientValidators';
+import type { UserRole } from '../types/auth';
+import { deleteManagedProfilePhoto } from '../utils/profilePhoto';
 
-interface Context {
+export interface PatientContext {
   userId: number | null;
+  role?: UserRole;
+  doctorId?: number | null;
   ipAddress?: string | null;
 }
 
@@ -48,14 +54,25 @@ function bodyToRowData(input: PatientBodyInput) {
     bloodGroup: input.bloodGroup,
     emergencyContactName: input.emergencyContactName ?? null,
     emergencyContactPhone: input.emergencyContactPhone ?? null,
+    allergies: input.allergies ?? null,
+    existingConditions: input.existingConditions ?? null,
+    medicalHistory: input.medicalHistory ?? null,
   };
 }
 
-export async function listPatients(query: ListPatientsQuery) {
+export async function listPatients(query: ListPatientsQuery, actor?: PatientContext) {
+  let authorizedDoctorId: number | undefined;
+  if (actor?.role === 'doctor') {
+    if (!actor.doctorId) {
+      throw AppError.forbidden('Your doctor account is not linked to a clinical profile.', 'DOCTOR_LINK_INVALID');
+    }
+    authorizedDoctorId = actor.doctorId;
+  }
   const result = await repo.listPatients({
     search: query.search,
     status: query.status,
     gender: query.gender,
+    authorizedDoctorId,
     sortBy: query.sortBy,
     sortOrder: query.sortOrder,
     limit: query.limit,
@@ -64,19 +81,47 @@ export async function listPatients(query: ListPatientsQuery) {
   return { items: result.rows, total: result.total, summary: result.summary };
 }
 
-export async function getPatientDetail(id: number, db: DbConnection = pool) {
-  const patient = await repo.findPatientById(id, db);
-  if (!patient) throw AppError.notFound('Patient');
-  const history = await repo.getPatientClinicalHistory(id, db);
-  return { ...patient, ...history };
+async function assertDoctorPatientAccess(doctorId: number, patientId: number, actor: PatientContext, db: DbConnection = pool): Promise<void> {
+  const allowed = await canDoctorAccessPatient(doctorId, patientId, db);
+  if (!allowed) {
+    await recordPatientAccessDenied(actor, patientId);
+    throw AppError.forbidden('You do not have access to this patient record because there is no authorized care relationship.', 'PATIENT_ACCESS_DENIED');
+  }
 }
 
-export async function createPatient(input: PatientBodyInput, ctx: Context) {
+export async function getPatientDetail(id: number, db: DbConnection = pool, actor?: PatientContext) {
+  const patient = await repo.findPatientById(id, db);
+  if (!patient) throw AppError.notFound('Patient');
+  const isDoctor = actor?.role === 'doctor';
+  if (isDoctor) {
+    if (!actor?.doctorId) {
+      throw AppError.forbidden('Your doctor account is not linked to a clinical profile.', 'DOCTOR_LINK_INVALID');
+    }
+    await assertDoctorPatientAccess(actor.doctorId, id, actor, db);
+  }
+  const includeClinical = !actor || actor.role === 'admin' || actor.role === 'doctor';
+  const includeBilling = !isDoctor;
+  const history = await repo.getPatientClinicalHistory(id, db, { includeBilling });
+  const consultations = includeClinical ? await consultationRepo.listConsultationsByPatient(id, db) : [];
+  const maskedPatient =
+    actor?.role === 'staff'
+      ? { ...patient, allergies: null, existingConditions: null, medicalHistory: null }
+      : patient;
+  return { ...maskedPatient, ...history, consultations };
+}
+
+export async function createPatient(input: PatientBodyInput, ctx: PatientContext, photoPath: string | null = null) {
+  if (ctx.role === 'doctor') {
+    throw AppError.forbidden('Doctors cannot create patient records.', 'INSUFFICIENT_ROLE');
+  }
   validateDateOfBirth(input.dateOfBirth);
+  const base = bodyToRowData(input);
+  // Non-clinical staff cannot set clinical history fields during registration.
+  const data = ctx.role === 'staff' ? { ...base, allergies: null, existingConditions: null, medicalHistory: null } : base;
   return withTransaction(async (conn) => {
     const patientCode = generateBusinessCode('PT', 4);
     const id = await repo.insertPatient(
-      { ...bodyToRowData(input), patientCode, createdBy: ctx.userId },
+      { ...data, photoPath, patientCode, createdBy: ctx.userId },
       conn,
     );
     await audit(
@@ -90,6 +135,19 @@ export async function createPatient(input: PatientBodyInput, ctx: Context) {
       },
       conn,
     );
+    if (photoPath) {
+      await audit(
+        {
+          userId: ctx.userId,
+          action: 'patient.photo_updated',
+          resourceType: 'patient',
+          resourceId: id,
+          description: `Profile photo updated for patient ${patientCode}`,
+          ipAddress: ctx.ipAddress ?? null,
+        },
+        conn,
+      );
+    }
     await notifyOthers(
       {
         type: 'patient_registered',
@@ -100,19 +158,33 @@ export async function createPatient(input: PatientBodyInput, ctx: Context) {
       },
       conn,
     );
-    return getPatientDetail(id, conn);
+    return getPatientDetail(id, conn, ctx);
   });
 }
 
-export async function updatePatient(id: number, input: PatientBodyInput, ctx: Context) {
+export async function updatePatient(id: number, input: PatientBodyInput & { removePhoto?: boolean }, ctx: PatientContext, newPhotoPath: string | null = null) {
+  if (ctx.role === 'doctor') {
+    throw AppError.forbidden('Doctors cannot edit patient records.', 'INSUFFICIENT_ROLE');
+  }
   validateDateOfBirth(input.dateOfBirth);
-  return withTransaction(async (conn) => {
+  const base = bodyToRowData(input);
+  const result = await withTransaction(async (conn) => {
     const existing = await repo.findPatientForUpdate(id, conn);
     if (!existing) throw AppError.notFound('Patient');
     if (existing.status === 'archived') {
       throw AppError.conflict('Archived patients cannot be edited. Restore the patient record first.', 'PATIENT_ARCHIVED');
     }
-    await repo.updatePatientRow(id, bodyToRowData(input), conn);
+    // Preserve clinical-summary fields when non-clinical staff edit demographics/contact details.
+    const clinical =
+      ctx.role === 'staff'
+        ? { allergies: existing.allergies, existingConditions: existing.existingConditions, medicalHistory: existing.medicalHistory }
+        : { allergies: base.allergies, existingConditions: base.existingConditions, medicalHistory: base.medicalHistory };
+    const nextPhotoPath = newPhotoPath ?? (input.removePhoto ? null : existing.photoPath);
+    await repo.updatePatientRow(
+      id,
+      { ...base, ...clinical, photoPath: nextPhotoPath },
+      conn,
+    );
     await audit(
       {
         userId: ctx.userId,
@@ -124,11 +196,31 @@ export async function updatePatient(id: number, input: PatientBodyInput, ctx: Co
       },
       conn,
     );
-    return getPatientDetail(id, conn);
+    const photoChanged = nextPhotoPath !== existing.photoPath;
+    if (photoChanged) {
+      await audit(
+        {
+          userId: ctx.userId,
+          action: nextPhotoPath ? 'patient.photo_updated' : 'patient.photo_removed',
+          resourceType: 'patient',
+          resourceId: id,
+          description: `Profile photo ${nextPhotoPath ? 'updated' : 'removed'} for patient ${existing.patientCode}`,
+          ipAddress: ctx.ipAddress ?? null,
+        },
+        conn,
+      );
+    }
+    const detail = await getPatientDetail(id, conn, ctx);
+    return { detail, previousPhotoPath: existing.photoPath, nextPhotoPath };
   });
+  if (result.previousPhotoPath && result.previousPhotoPath !== result.nextPhotoPath) {
+    await deleteManagedProfilePhoto('patient', result.previousPhotoPath);
+  }
+  return result.detail;
 }
 
-export async function archivePatient(id: number, ctx: Context): Promise<void> {
+export async function archivePatient(id: number, ctx: PatientContext): Promise<void> {
+  if (ctx.role === 'doctor') throw AppError.forbidden('Doctors cannot archive patient records.', 'INSUFFICIENT_ROLE');
   await withTransaction(async (conn) => {
     // Lock the patient row so archive cannot race with a new booking, admission or invoice.
     const existing = await repo.findPatientForUpdate(id, conn);
@@ -163,7 +255,8 @@ export async function archivePatient(id: number, ctx: Context): Promise<void> {
   });
 }
 
-export async function restorePatient(id: number, ctx: Context) {
+export async function restorePatient(id: number, ctx: PatientContext) {
+  if (ctx.role === 'doctor') throw AppError.forbidden('Doctors cannot restore patient records.', 'INSUFFICIENT_ROLE');
   return withTransaction(async (conn) => {
     const existing = await repo.findPatientForUpdate(id, conn);
     if (!existing) throw AppError.notFound('Patient');
@@ -182,8 +275,18 @@ export async function restorePatient(id: number, ctx: Context) {
       },
       conn,
     );
-    return getPatientDetail(id, conn);
+    return getPatientDetail(id, conn, ctx);
   });
+}
+
+export async function getPatientPhotoReference(id: number, actor: PatientContext): Promise<string | null> {
+  const patient = await repo.findPatientById(id);
+  if (!patient) throw AppError.notFound('Patient');
+  if (actor.role === 'doctor') {
+    if (!actor.doctorId) throw AppError.forbidden('Your doctor account is not linked to a clinical profile.', 'DOCTOR_LINK_INVALID');
+    await assertDoctorPatientAccess(actor.doctorId, id, actor);
+  }
+  return patient.photoPath;
 }
 
 /** Used by appointment, admission, operation and invoice services. */

@@ -11,6 +11,7 @@ export interface AppointmentRow extends RowDataPacket {
   patientCode: string;
   patientName: string;
   patientPhone: string;
+  patientPhotoPath: string | null;
   doctorId: number;
   doctorName: string;
   doctorSpecialization: string;
@@ -47,7 +48,7 @@ export interface AppointmentBaseRow extends RowDataPacket {
 
 const APPOINTMENT_SELECT = `
   SELECT a.id, a.appointment_code AS appointmentCode,
-         a.patient_id AS patientId, p.patient_code AS patientCode, p.full_name AS patientName, p.phone AS patientPhone,
+         a.patient_id AS patientId, p.patient_code AS patientCode, p.full_name AS patientName, p.phone AS patientPhone, p.photo_path AS patientPhotoPath,
          a.doctor_id AS doctorId, d.full_name AS doctorName, d.specialization AS doctorSpecialization,
          a.department_id AS departmentId, dep.name AS departmentName,
          a.appointment_date AS appointmentDate, a.start_time AS startTime, a.end_time AS endTime,
@@ -68,6 +69,7 @@ export interface ListAppointmentsFilters {
   departmentId?: number;
   from?: string;
   to?: string;
+  summaryDoctorId?: number;
   sortBy?: string;
   sortOrder?: 'asc' | 'desc';
   limit: number;
@@ -141,15 +143,26 @@ export async function listAppointments(
      ${whereSql}`,
     params,
   );
-  const summaryRows = await queryRows<RowDataPacket & { scheduled: number; completed: number; cancelled: number; noShow: number }>(
-    db,
-    `SELECT
-       SUM(status = 'scheduled') AS scheduled,
-       SUM(status = 'completed') AS completed,
-       SUM(status = 'cancelled') AS cancelled,
-       SUM(status = 'no_show') AS noShow
-     FROM appointments`,
-  );
+  const summaryRows = filters.summaryDoctorId
+    ? await queryRows<RowDataPacket & { scheduled: number; completed: number; cancelled: number; noShow: number }>(
+        db,
+        `SELECT
+           COALESCE(SUM(status = 'scheduled'), 0) AS scheduled,
+           COALESCE(SUM(status = 'completed'), 0) AS completed,
+           COALESCE(SUM(status = 'cancelled'), 0) AS cancelled,
+           COALESCE(SUM(status = 'no_show'), 0) AS noShow
+         FROM appointments WHERE doctor_id = ?`,
+        [filters.summaryDoctorId],
+      )
+    : await queryRows<RowDataPacket & { scheduled: number; completed: number; cancelled: number; noShow: number }>(
+        db,
+        `SELECT
+           SUM(status = 'scheduled') AS scheduled,
+           SUM(status = 'completed') AS completed,
+           SUM(status = 'cancelled') AS cancelled,
+           SUM(status = 'no_show') AS noShow
+         FROM appointments`,
+      );
   const s = summaryRows[0];
   return {
     rows,

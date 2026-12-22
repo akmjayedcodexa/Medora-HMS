@@ -3,17 +3,21 @@ import * as controller from '../controllers/userController';
 import { authenticate, requireRole } from '../middleware/auth';
 import { validateBody, validateQuery } from '../middleware/validate';
 import { asyncHandler } from '../utils/http';
-import { createUserSchema, listUsersQuerySchema, updateUserSchema } from '../validators/userValidators';
+import { userPhotoUpload } from '../middleware/upload';
+import { createUserSchema, listUsersQuerySchema, updateUserSchemaWithPhoto } from '../validators/userValidators';
 
 const router = Router();
 
-// All user administration endpoints are restricted to system administrators.
+// Profile photos: administrators may view any staff photo; signed-in users may view their own.
+router.get('/:id/photo', authenticate, asyncHandler(controller.photo));
+
+// All other user administration endpoints are restricted to system administrators.
 router.use(authenticate, requireRole('admin'));
 
 router.get('/', validateQuery(listUsersQuerySchema), asyncHandler(controller.list));
-router.post('/', validateBody(createUserSchema), asyncHandler(controller.create));
+router.post('/', userPhotoUpload, validateBody(createUserSchema), asyncHandler(controller.create));
 router.get('/:id', asyncHandler(controller.get));
-router.put('/:id', validateBody(updateUserSchema), asyncHandler(controller.update));
+router.put('/:id', userPhotoUpload, validateBody(updateUserSchemaWithPhoto), asyncHandler(controller.update));
 router.post('/:id/approve', asyncHandler(controller.approve));
 router.post('/:id/reject', asyncHandler(controller.reject));
 router.post('/:id/block', asyncHandler(controller.block));

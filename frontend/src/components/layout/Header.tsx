@@ -6,13 +6,24 @@ import { Link as RouterLink, useLocation } from 'react-router-dom';
 import { GlobalSearch } from './GlobalSearch';
 import { NotificationCenter } from './NotificationCenter';
 import { ProfileMenu } from './ProfileMenu';
+import { useAuth } from '../../contexts/AuthContext';
 
 interface Crumb {
   label: string;
   to?: string;
 }
 
-function breadcrumbsFor(pathname: string): Crumb[] {
+function breadcrumbsFor(pathname: string, isDoctor = false): Crumb[] {
+  if (isDoctor) {
+    if (pathname === '/') return [{ label: 'Doctor workspace' }, { label: 'Dashboard' }];
+    if (pathname === '/appointments') return [{ label: 'Doctor workspace' }, { label: 'My appointments' }];
+    if (pathname === '/patients') return [{ label: 'Doctor workspace' }, { label: 'My patients' }];
+    if (pathname.startsWith('/patients/')) return [{ label: 'Doctor workspace' }, { label: 'My patients', to: '/patients' }, { label: 'Patient profile' }];
+    if (pathname === '/admissions') return [{ label: 'Doctor workspace' }, { label: 'Assigned admissions' }];
+    if (pathname === '/operations') return [{ label: 'Doctor workspace' }, { label: 'Assigned operations' }];
+    if (pathname === '/profile') return [{ label: 'Account' }, { label: 'My profile' }];
+    if (pathname.startsWith('/doctors/')) return [{ label: 'Doctor workspace' }, { label: 'My professional profile' }];
+  }
   if (pathname === '/') return [{ label: 'Operations' }, { label: 'Dashboard' }];
   if (pathname === '/analytics') return [{ label: 'Operations' }, { label: 'Analytics' }];
   if (pathname === '/appointments') return [{ label: 'Operations' }, { label: 'Appointments' }];
@@ -41,7 +52,8 @@ export function Header({ onOpenMobileNav }: HeaderProps) {
   const theme = useTheme();
   const isCompactBreadcrumb = useMediaQuery(theme.breakpoints.down('md'));
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
-  const crumbs = breadcrumbsFor(location.pathname);
+  const { user } = useAuth();
+  const crumbs = breadcrumbsFor(location.pathname, user?.role === 'doctor');
   const visibleCrumbs = isCompactBreadcrumb ? crumbs.slice(-1) : crumbs;
   const today = format(new Date(), 'EEE, d MMM yyyy');
 

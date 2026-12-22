@@ -13,12 +13,12 @@ import {
 
 export async function list(req: Request, res: Response): Promise<void> {
   const query = req.query as unknown as ListDoctorsQuery;
-  const result = await doctorService.listDoctors(query);
+  const result = await doctorService.listDoctors(query, { role: req.auth?.role, doctorId: req.auth?.doctorId ?? null });
   sendSuccess(res, result.items, buildPageMeta(result.total, query.page, query.limit, { summary: result.summary }));
 }
 
 export async function get(req: Request, res: Response): Promise<void> {
-  sendSuccess(res, await doctorService.getDoctor(parseIdParam(req)));
+  sendSuccess(res, await doctorService.getDoctor(parseIdParam(req), undefined, { role: req.auth?.role, doctorId: req.auth?.doctorId ?? null }));
 }
 
 export async function create(req: Request, res: Response): Promise<void> {
@@ -50,6 +50,8 @@ export async function update(req: Request, res: Response): Promise<void> {
 export async function changeAvailability(req: Request, res: Response): Promise<void> {
   const doctor = await doctorService.changeDoctorAvailability(parseIdParam(req), req.body as DoctorAvailabilityInput, {
     userId: req.auth?.id ?? null,
+    role: req.auth?.role,
+    doctorId: req.auth?.doctorId ?? null,
     ipAddress: clientIp(req),
   });
   sendSuccess(res, doctor);

@@ -35,11 +35,48 @@ export const profileApi = {
     const { data } = await api.put('/profile', payload);
     return data.data as UserPublic;
   },
+  async uploadPhoto(photo: File) {
+    const form = new FormData();
+    form.append('photo', photo, photo.name);
+    const { data } = await api.put('/profile/photo', form);
+    return data.data as UserPublic;
+  },
+  async removePhoto() {
+    const { data } = await api.delete('/profile/photo');
+    return data.data as UserPublic;
+  },
   async changePassword(payload: { currentPassword: string; newPassword: string; confirmPassword: string }) {
     const { data } = await api.patch('/profile/password', payload);
     return data.data as { message: string };
   },
 };
+
+export interface UserCreatePayload {
+  fullName: string;
+  email: string;
+  role: 'admin' | 'staff' | 'doctor';
+  password?: string;
+  doctorId?: number;
+}
+export interface UserUpdatePayload {
+  fullName: string;
+  email: string;
+  role: 'admin' | 'staff' | 'doctor';
+}
+export interface UserPhotoOptions {
+  photo?: File | null;
+  removePhoto?: boolean;
+}
+function userFormData(payload: Record<string, unknown>, options: UserPhotoOptions = {}): FormData {
+  const form = new FormData();
+  for (const [key, value] of Object.entries(payload)) {
+    if (value === undefined || value === null) continue;
+    form.append(key, String(value));
+  }
+  if (options.photo) form.append('photo', options.photo, options.photo.name);
+  if (options.removePhoto) form.append('removePhoto', 'true');
+  return form;
+}
 
 export const usersApi = {
   async list(params: Record<string, unknown>) {
@@ -48,12 +85,14 @@ export const usersApi = {
       meta: PageMeta & { counts: Record<string, number> };
     };
   },
-  async create(payload: { fullName: string; email: string; role: 'admin' | 'staff'; password?: string }) {
-    const { data } = await api.post('/users', payload);
+  async create(payload: UserCreatePayload, options: UserPhotoOptions = {}) {
+    const body = options.photo ? userFormData({ ...payload }, options) : payload;
+    const { data } = await api.post('/users', body);
     return data.data as { user: UserPublic; temporaryPassword?: string };
   },
-  async update(id: number, payload: { fullName: string; email: string; role: 'admin' | 'staff' }) {
-    const { data } = await api.put(`/users/${id}`, payload);
+  async update(id: number, payload: UserUpdatePayload, options: UserPhotoOptions = {}) {
+    const body = options.photo || options.removePhoto ? userFormData({ ...payload }, options) : payload;
+    const { data } = await api.put(`/users/${id}`, body);
     return data.data as UserPublic;
   },
   async approve(id: number) {

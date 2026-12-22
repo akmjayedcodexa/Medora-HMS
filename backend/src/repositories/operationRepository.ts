@@ -10,6 +10,7 @@ export interface OperationRow extends RowDataPacket {
   patientId: number;
   patientCode: string;
   patientName: string;
+  patientPhotoPath: string | null;
   doctorId: number;
   doctorName: string;
   doctorSpecialization: string;
@@ -45,7 +46,7 @@ export interface OperationBaseRow extends RowDataPacket {
 
 const OPERATION_SELECT = `
   SELECT o.id, o.operation_code AS operationCode,
-         o.patient_id AS patientId, p.patient_code AS patientCode, p.full_name AS patientName,
+         o.patient_id AS patientId, p.patient_code AS patientCode, p.full_name AS patientName, p.photo_path AS patientPhotoPath,
          o.doctor_id AS doctorId, d.full_name AS doctorName, d.specialization AS doctorSpecialization,
          o.operation_name AS operationName, o.operation_date AS operationDate, o.start_time AS startTime,
          o.end_time AS endTime, o.cost, o.status, o.notes, o.created_by AS createdBy, u.full_name AS createdByName,
@@ -63,6 +64,7 @@ export interface ListOperationsFilters {
   patientId?: number;
   from?: string;
   to?: string;
+  summaryDoctorId?: number;
   sortBy?: string;
   sortOrder?: 'asc' | 'desc';
   limit: number;
@@ -130,15 +132,26 @@ export async function listOperations(
      ${whereSql}`,
     params,
   );
-  const summaryRows = await queryRows<RowDataPacket & { scheduled: number; completed: number; cancelled: number; completedValue: string }>(
-    db,
-    `SELECT
-       COALESCE(SUM(status = 'scheduled' AND operation_date >= CURDATE()), 0) AS scheduled,
-       COALESCE(SUM(status = 'completed'), 0) AS completed,
-       COALESCE(SUM(status = 'cancelled'), 0) AS cancelled,
-       CAST(COALESCE(SUM(CASE WHEN status = 'completed' THEN cost ELSE 0 END), 0) AS DECIMAL(12,2)) AS completedValue
-     FROM operations`,
-  );
+  const summaryRows = filters.summaryDoctorId
+    ? await queryRows<RowDataPacket & { scheduled: number; completed: number; cancelled: number; completedValue: string }>(
+        db,
+        `SELECT
+           COALESCE(SUM(status = 'scheduled' AND operation_date >= CURDATE()), 0) AS scheduled,
+           COALESCE(SUM(status = 'completed'), 0) AS completed,
+           COALESCE(SUM(status = 'cancelled'), 0) AS cancelled,
+           CAST(COALESCE(SUM(CASE WHEN status = 'completed' THEN cost ELSE 0 END), 0) AS DECIMAL(12,2)) AS completedValue
+         FROM operations WHERE doctor_id = ?`,
+        [filters.summaryDoctorId],
+      )
+    : await queryRows<RowDataPacket & { scheduled: number; completed: number; cancelled: number; completedValue: string }>(
+        db,
+        `SELECT
+           COALESCE(SUM(status = 'scheduled' AND operation_date >= CURDATE()), 0) AS scheduled,
+           COALESCE(SUM(status = 'completed'), 0) AS completed,
+           COALESCE(SUM(status = 'cancelled'), 0) AS cancelled,
+           CAST(COALESCE(SUM(CASE WHEN status = 'completed' THEN cost ELSE 0 END), 0) AS DECIMAL(12,2)) AS completedValue
+         FROM operations`,
+      );
   const s = summaryRows[0];
   return {
     rows,

@@ -1,5 +1,8 @@
 import { Request, Response } from 'express';
 import * as authService from '../services/authService';
+import * as userService from '../services/userService';
+import { AppError } from '../utils/AppError';
+import type { UploadedPhotoFile } from '../utils/profilePhoto';
 import { sendCreated, sendNoContent, sendSuccess } from '../utils/http';
 import { clearRefreshCookie, REFRESH_COOKIE_NAME, setRefreshCookie } from '../utils/cookies';
 import { clientIp } from '../services/auditService';
@@ -60,4 +63,21 @@ export async function changePassword(req: Request, res: Response): Promise<void>
   await authService.changeOwnPassword(req.auth!.id, req.body as ChangePasswordInput, { ipAddress: clientIp(req) });
   clearRefreshCookie(res);
   sendSuccess(res, { message: 'Password updated. All sessions have been signed out; please sign in again.' });
+}
+
+// ----- Profile photo endpoints (/api/profile/photo) -----
+
+export async function uploadOwnPhoto(req: Request, res: Response): Promise<void> {
+  if (!req.file) {
+    throw AppError.unprocessable('Choose a JPEG, PNG or WebP image to upload.', [
+      { field: 'photo', message: 'Attach a single image using the "photo" field (max 5 MB).' },
+    ]);
+  }
+  const user = await userService.updateOwnPhoto(req.auth!.id, req.file as UploadedPhotoFile, { ipAddress: clientIp(req) });
+  sendSuccess(res, user);
+}
+
+export async function removeOwnPhoto(req: Request, res: Response): Promise<void> {
+  const user = await userService.removeOwnPhoto(req.auth!.id, { ipAddress: clientIp(req) });
+  sendSuccess(res, user);
 }

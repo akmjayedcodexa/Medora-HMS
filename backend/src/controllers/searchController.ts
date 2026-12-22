@@ -9,7 +9,7 @@ const searchQuerySchema = z.object({
 
 export async function search(req: Request, res: Response): Promise<void> {
   const { q } = searchQuerySchema.parse(req.query);
-  const results = await globalSearch(q);
+  const results = await globalSearch(q, { role: req.auth?.role, doctorId: req.auth?.doctorId ?? null });
   const total = results.patients.length + results.doctors.length + results.invoices.length + results.cabins.length;
   sendSuccess(res, results, { query: q, total });
 }

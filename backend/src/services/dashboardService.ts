@@ -2,6 +2,7 @@ import * as repo from '../repositories/dashboardRepository';
 import { AppError } from '../utils/AppError';
 import { addDaysISO, calendarDaysBetween, todayISO } from '../utils/schedule';
 import { DashboardQuery } from '../validators/dashboardValidators';
+import * as doctorRepo from '../repositories/doctorRepository';
 
 export interface ResolvedRange {
   from: string;
@@ -130,5 +131,41 @@ export async function getDashboard(query: DashboardQuery) {
     recentAdmissions,
     cabins,
     recentActivity,
+  };
+}
+
+/** Dedicated, database-driven workspace for a Doctor user (scoped to the linked doctor). */
+export async function getDoctorDashboard(doctorId: number) {
+  const doctor = await doctorRepo.findDoctorById(doctorId);
+  if (!doctor) throw AppError.forbidden('Your account is not linked to a valid clinical doctor record.', 'DOCTOR_LINK_INVALID');
+  const [metricsRow, todayAppointments, upcomingOperations, currentInpatients, draftConsultations, recentPatients] = await Promise.all([
+    repo.getDoctorDashboardMetrics(doctorId),
+    repo.getDoctorTodayAppointments(doctorId),
+    repo.getDoctorUpcomingOperations(doctorId),
+    repo.getDoctorCurrentInpatients(doctorId),
+    repo.getDoctorDraftConsultations(doctorId),
+    repo.getDoctorRecentPatients(doctorId),
+  ]);
+  return {
+    doctor: {
+      id: doctor.id,
+      doctorCode: doctor.doctorCode,
+      fullName: doctor.fullName,
+      licenseNumber: doctor.licenseNumber,
+      departmentId: doctor.departmentId,
+      departmentName: doctor.departmentName,
+      departmentCode: doctor.departmentCode,
+      specialization: doctor.specialization,
+      qualifications: doctor.qualifications,
+      photoPath: doctor.photoPath,
+      availabilityStatus: doctor.availabilityStatus,
+      joinedDate: doctor.joinedDate,
+    },
+    metrics: metricsRow,
+    todayAppointments,
+    upcomingOperations,
+    currentInpatients,
+    draftConsultations,
+    recentPatients,
   };
 }

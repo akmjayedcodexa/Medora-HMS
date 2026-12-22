@@ -41,6 +41,9 @@ export const authenticate: RequestHandler = async (req: Request, _res: Response,
     if (user.status === 'rejected') {
       throw AppError.forbidden('Your registration was not approved. Contact a system administrator.', 'ACCOUNT_REJECTED');
     }
+    if (user.role === 'doctor' && (!user.doctorId || !user.doctorName || Number(user.doctorArchived) === 1)) {
+      throw AppError.forbidden('Your linked clinical doctor record is archived or unavailable. Contact a system administrator.', 'DOCTOR_PROFILE_UNAVAILABLE');
+    }
     if (user.tokenVersion !== claims.tv) {
       throw AppError.unauthorized('Your session is no longer valid. Please sign in again.', 'SESSION_INVALIDATED');
     }
@@ -52,6 +55,7 @@ export const authenticate: RequestHandler = async (req: Request, _res: Response,
       // Always trust the database role, not a potentially stale token claim.
       role: user.role,
       status: user.status,
+      doctorId: user.doctorId ?? null,
       tokenVersion: user.tokenVersion,
       jti: claims.jti,
       tokenExpiresAt: claims.exp ?? Math.floor(Date.now() / 1000),

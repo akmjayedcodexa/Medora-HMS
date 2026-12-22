@@ -10,12 +10,18 @@ interface Context {
   ipAddress?: string | null;
 }
 
-export async function listCabins(query: ListCabinsQuery) {
+export async function listCabins(query: ListCabinsQuery, actor?: { role?: 'admin' | 'staff' | 'doctor'; doctorId?: number | null }) {
+  let assignedDoctorId: number | undefined;
+  if (actor?.role === 'doctor') {
+    if (!actor.doctorId) throw AppError.forbidden('Your doctor account is not linked to a clinical profile.', 'DOCTOR_LINK_INVALID');
+    assignedDoctorId = actor.doctorId;
+  }
   const result = await repo.listCabins({
     search: query.search,
     status: query.status,
     cabinType: query.cabinType,
     floor: query.floor,
+    assignedDoctorId,
     sortBy: query.sortBy,
     sortOrder: query.sortOrder,
     limit: query.limit,
@@ -24,9 +30,14 @@ export async function listCabins(query: ListCabinsQuery) {
   return { items: result.rows, total: result.total, summary: result.summary };
 }
 
-export async function getCabin(id: number, db: DbConnection = pool) {
+export async function getCabin(id: number, db: DbConnection = pool, actor?: { role?: 'admin' | 'staff' | 'doctor'; doctorId?: number | null }) {
   const cabin = await repo.findCabinById(id, db);
   if (!cabin) throw AppError.notFound('Cabin');
+  if (actor?.role === 'doctor') {
+    if (!actor.doctorId) throw AppError.forbidden('Your doctor account is not linked to a clinical profile.', 'DOCTOR_LINK_INVALID');
+    const allowed = await repo.doctorHasCabinAccess(actor.doctorId, id, db);
+    if (!allowed) throw AppError.forbidden('You can only view cabin information for your assigned inpatients.', 'CABIN_ACCESS_DENIED');
+  }
   return cabin;
 }
 

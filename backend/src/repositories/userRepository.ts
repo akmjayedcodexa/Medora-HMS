@@ -1,6 +1,6 @@
 import { RowDataPacket } from 'mysql2/promise';
 import { DbConnection, executeStatement, pool, queryRows } from '../config/db';
-import { UserRole, UserStatus } from '../types/auth';
+import { UserRole, UserPublic, UserStatus } from '../types/auth';
 import { escapeLike } from '../utils/http';
 
 export interface UserRow extends RowDataPacket {
@@ -10,6 +10,13 @@ export interface UserRow extends RowDataPacket {
   passwordHash: string;
   role: UserRole;
   status: UserStatus;
+  photoPath: string | null;
+  doctorId: number | null;
+  doctorName: string | null;
+  doctorCode: string | null;
+  doctorSpecialization: string | null;
+  doctorPhotoPath: string | null;
+  doctorArchived: number | null;
   tokenVersion: number;
   approvedBy: number | null;
   approvedAt: string | null;
@@ -20,41 +27,69 @@ export interface UserRow extends RowDataPacket {
 
 const USER_COLUMNS = `
   u.id, u.full_name AS fullName, u.email, u.password_hash AS passwordHash,
-  u.role, u.status, u.token_version AS tokenVersion, u.approved_by AS approvedBy,
+  u.role, u.status, u.photo_path AS photoPath,
+  u.doctor_id AS doctorId, doc.full_name AS doctorName, doc.doctor_code AS doctorCode,
+  doc.specialization AS doctorSpecialization, doc.photo_path AS doctorPhotoPath, doc.is_archived AS doctorArchived,
+  u.token_version AS tokenVersion, u.approved_by AS approvedBy,
   u.approved_at AS approvedAt, u.last_login_at AS lastLoginAt,
   u.created_at AS createdAt, u.updated_at AS updatedAt
 `;
 
+const USER_FROM = `users u LEFT JOIN doctors doc ON doc.id = u.doctor_id`;
+
 export async function findUserByEmail(email: string, db: DbConnection = pool): Promise<UserRow | null> {
-  const rows = await queryRows<UserRow>(db, `SELECT ${USER_COLUMNS} FROM users u WHERE u.email = ? LIMIT 1`, [email]);
+  const rows = await queryRows<UserRow>(db, `SELECT ${USER_COLUMNS} FROM ${USER_FROM} WHERE u.email = ? LIMIT 1`, [email]);
   return rows[0] ?? null;
 }
 
 export async function findUserById(id: number, db: DbConnection = pool): Promise<UserRow | null> {
-  const rows = await queryRows<UserRow>(db, `SELECT ${USER_COLUMNS} FROM users u WHERE u.id = ? LIMIT 1`, [id]);
+  const rows = await queryRows<UserRow>(db, `SELECT ${USER_COLUMNS} FROM ${USER_FROM} WHERE u.id = ? LIMIT 1`, [id]);
   return rows[0] ?? null;
 }
 
 /** Lock a user row inside an administrative transaction. */
 export async function findUserByIdForUpdate(id: number, db: DbConnection): Promise<UserRow | null> {
-  const rows = await queryRows<UserRow>(db, `SELECT ${USER_COLUMNS} FROM users u WHERE u.id = ? LIMIT 1 FOR UPDATE`, [id]);
+  const rows = await queryRows<UserRow>(db, `SELECT ${USER_COLUMNS} FROM ${USER_FROM} WHERE u.id = ? LIMIT 1 FOR UPDATE`, [id]);
+  return rows[0] ?? null;
+}
+
+export async function findUserByDoctorId(doctorId: number, excludeId?: number, db: DbConnection = pool): Promise<UserRow | null> {
+  const params: unknown[] = [doctorId];
+  let sql = `SELECT ${USER_COLUMNS} FROM ${USER_FROM} WHERE u.doctor_id = ?`;
+  if (excludeId) {
+    sql += ' AND u.id <> ?';
+    params.push(excludeId);
+  }
+  sql += ' LIMIT 1';
+  const rows = await queryRows<UserRow>(db, sql, params);
   return rows[0] ?? null;
 }
 
 export async function insertUser(
-  data: { fullName: string; email: string; passwordHash: string; role: UserRole; status: UserStatus; approvedBy?: number | null },
+  data: {
+    fullName: string;
+    email: string;
+    passwordHash: string;
+    role: UserRole;
+    status: UserStatus;
+    approvedBy?: number | null;
+    doctorId?: number | null;
+    photoPath?: string | null;
+  },
   db: DbConnection = pool,
 ): Promise<number> {
   const result = await executeStatement(
     db,
-    `INSERT INTO users (full_name, email, password_hash, role, status, approved_by, approved_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO users (full_name, email, password_hash, role, status, photo_path, doctor_id, approved_by, approved_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       data.fullName,
       data.email,
       data.passwordHash,
       data.role,
       data.status,
+      data.photoPath ?? null,
+      data.doctorId ?? null,
       data.approvedBy ?? null,
       data.status === 'active' && data.approvedBy ? new Date() : null,
     ],
@@ -74,6 +109,10 @@ export async function updateUserPassword(id: number, passwordHash: string, db: D
   await executeStatement(db, 'UPDATE users SET password_hash = ? WHERE id = ?', [passwordHash, id]);
 }
 
+export async function updateUserPhoto(id: number, photoPath: string | null, db: DbConnection = pool): Promise<void> {
+  await executeStatement(db, 'UPDATE users SET photo_path = ? WHERE id = ?', [photoPath, id]);
+}
+
 export async function updateUserAdminFields(
   id: number,
   data: { fullName: string; email: string; role: UserRole },
@@ -85,6 +124,20 @@ export async function updateUserAdminFields(
     data.role,
     id,
   ]);
+}
+
+/** Keep a linked clinical doctor record aligned when its account identity changes. */
+export async function updateLinkedDoctorIdentity(
+  doctorId: number,
+  data: { fullName: string; email: string },
+  db: DbConnection = pool,
+): Promise<void> {
+  await executeStatement(db, 'UPDATE doctors SET full_name = ?, email = ? WHERE id = ?', [data.fullName, data.email, doctorId]);
+}
+
+/** Keep the account row's stored name aligned when the linked clinical doctor is renamed. */
+export async function syncLinkedAccountName(doctorId: number, fullName: string, db: DbConnection = pool): Promise<void> {
+  await executeStatement(db, 'UPDATE users SET full_name = ? WHERE doctor_id = ?', [fullName, doctorId]);
 }
 
 export async function updateUserStatus(
@@ -154,7 +207,7 @@ export interface ListUsersFilters {
 }
 
 const USER_SORT_COLUMNS: Record<string, string> = {
-  fullName: 'u.full_name',
+  fullName: 'COALESCE(doc.full_name, u.full_name)',
   email: 'u.email',
   role: 'u.role',
   status: 'u.status',
@@ -169,9 +222,9 @@ export async function listUsers(
   const where: string[] = [];
   const params: unknown[] = [];
   if (filters.search) {
-    where.push('(u.full_name LIKE ? OR u.email LIKE ?)');
+    where.push('(u.full_name LIKE ? OR u.email LIKE ? OR doc.full_name LIKE ?)');
     const like = `%${escapeLike(filters.search)}%`;
-    params.push(like, like);
+    params.push(like, like, like);
   }
   if (filters.status) {
     where.push('u.status = ?');
@@ -187,14 +240,14 @@ export async function listUsers(
 
   const rows = await queryRows<UserRow>(
     db,
-    `SELECT ${USER_COLUMNS} FROM users u ${whereSql}
+    `SELECT ${USER_COLUMNS} FROM ${USER_FROM} ${whereSql}
      ORDER BY ${sortColumn} ${direction}, u.id DESC
      LIMIT ? OFFSET ?`,
     [...params, filters.limit, filters.offset],
   );
   const countRows = await queryRows<RowDataPacket & { total: number }>(
     db,
-    `SELECT COUNT(*) AS total FROM users u ${whereSql}`,
+    `SELECT COUNT(*) AS total FROM ${USER_FROM} ${whereSql}`,
     params,
   );
   const statusRows = await queryRows<RowDataPacket & { status: string; total: number }>(
@@ -206,24 +259,21 @@ export async function listUsers(
   return { rows, total: Number(countRows[0]?.total ?? 0), counts };
 }
 
-/** Remove password hashes from user rows before returning them from the API. */
-export function toPublicUser(row: UserRow): {
-  id: number;
-  fullName: string;
-  email: string;
-  role: UserRole;
-  status: UserStatus;
-  approvedBy: number | null;
-  approvedAt: string | null;
-  lastLoginAt: string | null;
-  createdAt: string;
-} {
+/** Remove password hashes and internal fields before returning users from the API. */
+export function toPublicUser(row: UserRow): UserPublic {
+  const linkedDoctor = Boolean(row.doctorId);
   return {
     id: row.id,
-    fullName: row.fullName,
+    // For linked Doctor accounts the clinical doctor record is the identity source of truth.
+    fullName: linkedDoctor && row.doctorName ? row.doctorName : row.fullName,
     email: row.email,
     role: row.role,
     status: row.status,
+    photoPath: linkedDoctor ? row.doctorPhotoPath ?? null : row.photoPath ?? null,
+    doctorId: row.doctorId ?? null,
+    doctorName: linkedDoctor ? row.doctorName ?? null : null,
+    doctorCode: linkedDoctor ? row.doctorCode ?? null : null,
+    doctorSpecialization: linkedDoctor ? row.doctorSpecialization ?? null : null,
     approvedBy: row.approvedBy,
     approvedAt: row.approvedAt,
     lastLoginAt: row.lastLoginAt,

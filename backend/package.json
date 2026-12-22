@@ -2,7 +2,7 @@
   "name": "medora-hms-backend",
   "version": "1.0.0",
   "private": true,
-  "description": "Medora HMS REST API — Express, TypeScript and MySQL",
+  "description": "Medora HMS REST API \u2014 Express, TypeScript and MySQL",
   "main": "dist/server.js",
   "scripts": {
     "dev": "tsx watch src/server.ts",
@@ -17,7 +17,8 @@
     "test": "jest --runInBand",
     "test:unit": "jest --runInBand --selectProjects unit",
     "test:functional": "jest --runInBand --selectProjects functional",
-    "test:coverage": "jest --runInBand --coverage"
+    "test:coverage": "jest --runInBand --coverage",
+    "create-doctor-account": "tsx src/scripts/createDoctorAccount.ts"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

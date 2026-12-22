@@ -39,10 +39,12 @@ import {
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
+import { ProfileAvatar } from '../../components/common/ProfileAvatar';
 import { EmptyState, ErrorState, TableSkeletonRows } from '../../components/common/States';
 import { PatientFormDrawer } from '../../features/patients/PatientFormDrawer';
 import { useDebouncedValue, useDocumentTitle } from '../../hooks';
 import { useToast } from '../../contexts/ToastContext';
+import { useAuth } from '../../contexts/AuthContext';
 import { patientsApi } from '../../services/clinical';
 import type { Patient } from '../../types';
 import { calculateAge, genderLabel, initials } from '../../utils/format';
@@ -287,6 +289,7 @@ function PatientStatusPill({ status }: { status: string }) {
 
 export default function PatientsPage() {
   useDocumentTitle('Patients');
+  const { isDoctor } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -390,14 +393,14 @@ export default function PatientsPage() {
           <Eye size={16} />
         </IconButton>
       </Tooltip>
-      {patient.status !== 'archived' && (
+      {!isDoctor && patient.status !== 'archived' && (
         <Tooltip title="Edit patient" arrow>
           <IconButton size="small" onClick={() => openEdit(patient)} aria-label={`Edit ${patient.fullName}`} sx={iconActionSx}>
             <Pencil size={15.5} />
           </IconButton>
         </Tooltip>
       )}
-      {patient.status === 'archived' ? (
+      {!isDoctor && (patient.status === 'archived' ? (
         <Tooltip title="Restore patient" arrow>
           <span>
             <IconButton
@@ -417,7 +420,7 @@ export default function PatientsPage() {
             <Archive size={15.5} />
           </IconButton>
         </Tooltip>
-      )}
+      ))}
     </>
   );
 
@@ -433,11 +436,11 @@ export default function PatientsPage() {
           <Button variant="outlined" onClick={resetFilters}>
             Clear filters
           </Button>
-        ) : (
+        ) : !isDoctor ? (
           <Button variant="contained" startIcon={<Plus size={15} />} onClick={openCreate} sx={{ ...solidButtonSx, height: 38 }}>
             Register patient
           </Button>
-        )
+        ) : undefined
       }
     />
   );
@@ -461,15 +464,17 @@ export default function PatientsPage() {
               color: NAVY,
             }}
           >
-            Patients
+            {isDoctor ? 'My patients' : 'Patients'}
           </Typography>
           <Typography sx={{ color: MUTED, fontSize: { xs: '0.86rem', sm: '0.94rem' }, mt: '8px', lineHeight: 1.5 }}>
-            Manage patient records and admissions.
+            {isDoctor ? 'Patients in your authorized care scope.' : 'Manage patient records and admissions.'}
           </Typography>
         </Box>
-        <Button variant="contained" disableElevation startIcon={<Plus size={17} />} onClick={openCreate} sx={solidButtonSx}>
-          Register patient
-        </Button>
+        {!isDoctor && (
+          <Button variant="contained" disableElevation startIcon={<Plus size={17} />} onClick={openCreate} sx={solidButtonSx}>
+            Register patient
+          </Button>
+        )}
       </Box>
 
       {/* KPI cards */}
@@ -683,22 +688,7 @@ export default function PatientsPage() {
                         >
                           <TableCell sx={{ ...bodyCellSx, pl: '16px' }}>
                             <Box sx={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
-                              <Avatar
-                                sx={{
-                                  width: 42,
-                                  height: 42,
-                                  flexShrink: 0,
-                                  fontFamily: FONT,
-                                  fontWeight: 700,
-                                  fontSize: '0.79rem',
-                                  letterSpacing: '-0.01em',
-                                  backgroundColor: archived ? '#F1F5F9' : '#E8EEF5',
-                                  color: archived ? '#64748B' : '#27405B',
-                                  border: '1px solid #DCE5EE',
-                                }}
-                              >
-                                {initials(patient.fullName)}
-                              </Avatar>
+                              <ProfileAvatar fullName={patient.fullName} photoPath={patient.photoPath} kind="patient" entityId={patient.id} size={42} />
                               <Box sx={{ minWidth: 0 }}>
                                 <Typography
                                   component={RouterLink}
@@ -764,21 +754,7 @@ export default function PatientsPage() {
                       }}
                     >
                       <Box sx={{ display: 'flex', alignItems: 'center', gap: '11px' }}>
-                        <Avatar
-                          sx={{
-                            width: 42,
-                            height: 42,
-                            flexShrink: 0,
-                            fontFamily: FONT,
-                            fontWeight: 700,
-                            fontSize: '0.79rem',
-                            backgroundColor: archived ? '#F1F5F9' : '#E8EEF5',
-                            color: archived ? '#64748B' : '#27405B',
-                            border: '1px solid #DCE5EE',
-                          }}
-                        >
-                          {initials(patient.fullName)}
-                        </Avatar>
+                        <ProfileAvatar fullName={patient.fullName} photoPath={patient.photoPath} kind="patient" entityId={patient.id} size={42} />
                         <Box sx={{ minWidth: 0, flex: 1 }}>
                           <Typography
                             component={RouterLink}

@@ -11,6 +11,7 @@ export interface AdmissionRow extends RowDataPacket {
   patientCode: string;
   patientName: string;
   patientPhone: string;
+  patientPhotoPath: string | null;
   cabinId: number;
   cabinNumber: string;
   cabinType: 'general' | 'vip' | 'icu';
@@ -55,7 +56,7 @@ export interface AdmissionBaseRow extends RowDataPacket {
 
 const ADMISSION_SELECT = `
   SELECT a.id, a.admission_code AS admissionCode,
-         a.patient_id AS patientId, p.patient_code AS patientCode, p.full_name AS patientName, p.phone AS patientPhone,
+         a.patient_id AS patientId, p.patient_code AS patientCode, p.full_name AS patientName, p.phone AS patientPhone, p.photo_path AS patientPhotoPath,
          a.cabin_id AS cabinId, c.cabin_number AS cabinNumber, c.cabin_type AS cabinType, c.floor, c.daily_rate AS dailyRate,
          a.doctor_id AS doctorId, d.full_name AS doctorName, d.specialization AS doctorSpecialization,
          a.admitted_at AS admittedAt, a.expected_discharge_date AS expectedDischargeDate, a.discharged_at AS dischargedAt,
@@ -78,6 +79,7 @@ export interface ListAdmissionsFilters {
   cabinId?: number;
   from?: string;
   to?: string;
+  summaryDoctorId?: number;
   sortBy?: string;
   sortOrder?: 'asc' | 'desc';
   limit: number;
@@ -151,10 +153,17 @@ export async function listAdmissions(
      ${whereSql}`,
     params,
   );
-  const summaryRows = await queryRows<RowDataPacket & { admitted: number; discharged: number }>(
-    db,
-    `SELECT COALESCE(SUM(status = 'admitted'), 0) AS admitted, COALESCE(SUM(status = 'discharged'), 0) AS discharged FROM admissions`,
-  );
+  const summaryRows = filters.summaryDoctorId
+    ? await queryRows<RowDataPacket & { admitted: number; discharged: number }>(
+        db,
+        `SELECT COALESCE(SUM(status = 'admitted'), 0) AS admitted, COALESCE(SUM(status = 'discharged'), 0) AS discharged
+         FROM admissions WHERE doctor_id = ?`,
+        [filters.summaryDoctorId],
+      )
+    : await queryRows<RowDataPacket & { admitted: number; discharged: number }>(
+        db,
+        `SELECT COALESCE(SUM(status = 'admitted'), 0) AS admitted, COALESCE(SUM(status = 'discharged'), 0) AS discharged FROM admissions`,
+      );
   return {
     rows,
     total: Number(countRows[0]?.total ?? 0),
