@@ -99,7 +99,7 @@ export function PatientAutocomplete({
       onChange={(_event, next) => onChange(next)}
       onInputChange={(_event, next, reason) => {
         if (reason === 'input') setSearch(next);
-        if (reason === 'clear') setSearch('');
+        else if (reason === 'clear' || reason === 'reset') setSearch('');
       }}
       options={options}
       loading={listQuery.isFetching || presetQuery.isFetching}

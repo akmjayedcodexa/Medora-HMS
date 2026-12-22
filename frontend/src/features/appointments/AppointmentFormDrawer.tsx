@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { Alert, Box, Button, CircularProgress, MenuItem, TextField, Typography } from '@mui/material';
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -13,15 +13,31 @@ import { doctorName, durationBetween, formatDuration, todayISO, toTimeInput } fr
 import { statusLabel } from '../../utils/status';
 import { parseApiError } from '../../utils/errors';
 
-const schema = z.object({
-  patientId: z.number().int().positive('Select a patient.'),
-  doctorId: z.number({ invalid_type_error: 'Select a doctor.' }).int().positive('Select an available doctor.'),
-  appointmentDate: z.string().min(1, 'Appointment date is required.'),
-  startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Choose a start time.'),
-  durationMinutes: z.coerce.number().int().refine((value) => [15, 30, 45, 60, 90, 120].includes(value), 'Choose a valid duration.'),
-  reason: z.string().trim().min(3, 'Enter a reason for the visit.').max(255, 'Reason is too long.'),
-  notes: z.string().trim().max(500, 'Notes must be 500 characters or fewer.').optional(),
-});
+const CLINIC_OPEN_MIN = 8 * 60;
+const CLINIC_CLOSE_MIN = 20 * 60;
+
+const schema = z
+  .object({
+    patientId: z.number().int().positive('Select a patient.'),
+    doctorId: z.number({ invalid_type_error: 'Select a doctor.' }).int().positive('Select an available doctor.'),
+    appointmentDate: z.string().min(1, 'Appointment date is required.'),
+    startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Choose a start time.'),
+    durationMinutes: z.coerce.number().int().refine((value) => [15, 30, 45, 60, 90, 120].includes(value), 'Choose a valid duration.'),
+    reason: z.string().trim().min(3, 'Enter a reason for the visit.').max(255, 'Reason is too long.'),
+    notes: z.string().trim().max(500, 'Notes must be 500 characters or fewer.').optional(),
+  })
+  .superRefine((values, ctx) => {
+    const [hours, minutes] = values.startTime.split(':').map(Number);
+    const start = hours * 60 + minutes;
+    const end = start + values.durationMinutes;
+    if (start < CLINIC_OPEN_MIN || end > CLINIC_CLOSE_MIN) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['startTime'], message: 'Choose a slot within clinic hours (08:00 – 20:00).' });
+    }
+    const slot = new Date(`${values.appointmentDate}T${values.startTime}:00`);
+    if (!Number.isNaN(slot.getTime()) && slot.getTime() <= Date.now()) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['startTime'], message: 'Choose a future date and time.' });
+    }
+  });
 
 type FormValues = z.infer<typeof schema>;
 
@@ -47,7 +63,7 @@ export function AppointmentFormDrawer({ open, onClose, appointment, presetPatien
   const departmentsQuery = useQuery({ queryKey: ['departments'], queryFn: () => departmentsApi.list(), enabled: open, staleTime: 60_000 });
   const doctorsQuery = useQuery({
     queryKey: ['doctors', 'selectable'],
-    queryFn: () => doctorsApi.list({ limit: 100, page: 1, sortBy: 'fullName', sortOrder: 'asc' }),
+    queryFn: () => doctorsApi.list({ limit: 100, page: 1, sortBy: 'fullName', sortOrder: 'asc', includeArchived: true }),
     enabled: open,
     staleTime: 30_000,
   });
@@ -76,7 +92,9 @@ export function AppointmentFormDrawer({ open, onClose, appointment, presetPatien
     mode: 'onTouched',
   });
 
-  useEffect(() => {
+  // Layout effect runs before the child PatientAutocomplete's passive preset effect,
+  // so a deep-linked patient is not wiped when the preset is already cached.
+  useLayoutEffect(() => {
     if (!open) return;
     setFormError(null);
     setDepartmentFilter(appointment ? String(appointment.departmentId) : '');
@@ -122,6 +140,11 @@ export function AppointmentFormDrawer({ open, onClose, appointment, presetPatien
 
   const startTime = watch('startTime');
   const duration = Number(watch('durationMinutes'));
+  const selectedDoctorId = Number(watch('doctorId'));
+  const selectedDoctor = (doctorsQuery.data?.data ?? []).find((doctor) => doctor.id === selectedDoctorId);
+  const selectedDoctorUnavailable = Boolean(
+    selectedDoctor && (selectedDoctor.isArchived || selectedDoctor.availabilityStatus !== 'available'),
+  );
   const estimatedEnd = useMemo(() => {
     if (!/^\d{2}:\d{2}$/.test(startTime) || !duration) return null;
     const [h, m] = startTime.split(':').map(Number);
@@ -235,12 +258,15 @@ export function AppointmentFormDrawer({ open, onClose, appointment, presetPatien
                   <MenuItem value="" disabled>
                     {doctorsQuery.isLoading ? 'Loading doctors…' : 'Select an available doctor'}
                   </MenuItem>
-                  {doctors.map((doctor) => (
-                    <MenuItem key={doctor.id} value={doctor.id}>
-                      {doctorName(doctor.fullName)} · {doctor.departmentName}
-                      {doctor.availabilityStatus !== 'available' ? ` (${statusLabel(doctor.availabilityStatus)})` : ''}
-                    </MenuItem>
-                  ))}
+                  {doctors.map((doctor) => {
+                    const selectable = !doctor.isArchived && doctor.availabilityStatus === 'available';
+                    return (
+                      <MenuItem key={doctor.id} value={doctor.id}>
+                        {doctorName(doctor.fullName)} · {doctor.departmentName}
+                        {selectable ? '' : ` — currently ${doctor.isArchived ? 'archived' : statusLabel(doctor.availabilityStatus).toLowerCase()}`}
+                      </MenuItem>
+                    );
+                  })}
                 </TextField>
               )}
             />
@@ -253,6 +279,11 @@ export function AppointmentFormDrawer({ open, onClose, appointment, presetPatien
               ))}
             </TextField>
           </Box>
+          {selectedDoctorUnavailable && selectedDoctor && (
+            <Alert severity="warning" sx={{ mt: 1.75 }}>
+              {doctorName(selectedDoctor.fullName)} is currently {selectedDoctor.isArchived ? 'archived' : statusLabel(selectedDoctor.availabilityStatus).toLowerCase()} and cannot be scheduled. Choose an available doctor to save changes.
+            </Alert>
+          )}
         </Box>
 
         <Box sx={{ pt: 2.25, borderTop: '1px solid', borderColor: 'divider' }}>

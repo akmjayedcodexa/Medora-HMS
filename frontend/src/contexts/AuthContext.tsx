@@ -1,7 +1,7 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { authApi } from '../services/auth';
-import { restoreSession, setAccessToken, setSessionExpiredHandler } from '../services/api';
+import { restoreSession, setAccessToken, setAccountStatusHandler, setForbiddenHandler, setSessionExpiredHandler } from '../services/api';
 import type { UserPublic } from '../types';
 
 type AuthStatus = 'loading' | 'authenticated' | 'unauthenticated';
@@ -54,7 +54,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // When a refresh attempt fails mid-session, drop local auth and route guards redirect to /login.
   useEffect(() => {
     setSessionExpiredHandler(clearLocalSession);
-    return () => setSessionExpiredHandler(null);
+    setAccountStatusHandler(clearLocalSession);
+    setForbiddenHandler(() => {
+      // The user's role may have changed on the server; refresh it so admin-only
+      // navigation disappears immediately, or sign out if the account is gone.
+      authApi
+        .me()
+        .then((user) => setUser(user))
+        .catch(() => clearLocalSession());
+    });
+    return () => {
+      setSessionExpiredHandler(null);
+      setAccountStatusHandler(null);
+      setForbiddenHandler(null);
+    };
   }, [clearLocalSession]);
 
   const login = useCallback(async (email: string, password: string) => {

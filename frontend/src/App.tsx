@@ -10,6 +10,7 @@ import { AuthLayout } from './layouts/AuthLayout';
 const LoginPage = lazy(() => import('./pages/auth/LoginPage'));
 const RegisterPage = lazy(() => import('./pages/auth/RegisterPage'));
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
+const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage'));
 const AppointmentsPage = lazy(() => import('./pages/appointments/AppointmentsPage'));
 const DoctorsPage = lazy(() => import('./pages/doctors/DoctorsPage'));
 const DoctorProfilePage = lazy(() => import('./pages/doctors/DoctorProfilePage'));
@@ -81,6 +82,7 @@ export default function App() {
           <Route path="/billing/:id/print" element={<InvoicePrintPage />} />
           <Route element={<AppLayout />}>
             <Route index element={<DashboardPage />} />
+            <Route path="analytics" element={<AnalyticsPage />} />
             <Route path="appointments" element={<AppointmentsPage />} />
             <Route path="doctors" element={<DoctorsPage />} />
             <Route path="doctors/:id" element={<DoctorProfilePage />} />

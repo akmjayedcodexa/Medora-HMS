@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useState } from 'react';
 import { Alert, Box, Button, CircularProgress, MenuItem, TextField, Typography } from '@mui/material';
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -66,7 +66,9 @@ export function AdmitPatientDrawer({ open, onClose, presetPatientId, presetCabin
     mode: 'onTouched',
   });
 
-  useEffect(() => {
+  // Layout effect runs before the child PatientAutocomplete's passive preset effect,
+  // so a deep-linked patient is not wiped when the preset query is already cached.
+  useLayoutEffect(() => {
     if (!open) return;
     setFormError(null);
     setSelectedPatient(null);

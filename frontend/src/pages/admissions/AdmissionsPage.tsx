@@ -88,7 +88,7 @@ function DischargeDialog({
           <DetailItem label="Admission">{admission.admissionCode}</DetailItem>
           <DetailItem label="Cabin">{admission.cabinNumber} · {cabinTypeLabel(admission.cabinType)}</DetailItem>
           <DetailItem label="Admitted">{formatDateTime(admission.admittedAt)}</DetailItem>
-          <DetailItem label="Attending doctor">Dr. {admission.doctorName}</DetailItem>
+          <DetailItem label="Attending doctor">{doctorName(admission.doctorName)}</DetailItem>
           <DetailItem label="Billable stay so far">{days} day{days === 1 ? '' : 's'} (inclusive)</DetailItem>
           <DetailItem label="Est. cabin charges">{formatMoney(estimated)}</DetailItem>
         </Box>
@@ -167,7 +167,7 @@ function AdmissionDetailDrawer({ admission, onClose, onDischarge }: { admission:
         </Box>
         <DetailItem label="Cabin">{admission.cabinNumber} · {cabinTypeLabel(admission.cabinType)} · Floor {admission.floor}</DetailItem>
         <DetailItem label="Daily cabin rate">{formatMoney(admission.dailyRate)} / day</DetailItem>
-        <DetailItem label="Attending doctor">Dr. {admission.doctorName}</DetailItem>
+        <DetailItem label="Attending doctor">{doctorName(admission.doctorName)}</DetailItem>
         <DetailItem label="Specialization">{admission.doctorSpecialization}</DetailItem>
         <DetailItem label="Admitted at">{formatDateTime(admission.admittedAt)}</DetailItem>
         <DetailItem label="Expected discharge">{admission.expectedDischargeDate ? formatDate(admission.expectedDischargeDate) : 'Not set'}</DetailItem>
@@ -191,12 +191,26 @@ export default function AdmissionsPage() {
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const [searchInput, setSearchInput] = useState(() => searchParams.get('search') ?? '');
+  const paramSearch = searchParams.get('search') ?? '';
+  const rawParamStatus = searchParams.get('status');
+  const paramStatus = rawParamStatus === 'admitted' || rawParamStatus === 'discharged' ? rawParamStatus : '';
+  const [searchInput, setSearchInput] = useState(paramSearch);
   const search = useDebouncedValue(searchInput, 300);
-  const [status, setStatus] = useState(() => {
-    const initial = searchParams.get('status');
-    return initial === 'admitted' || initial === 'discharged' ? initial : '';
-  });
+  const [status, setStatus] = useState(paramStatus);
+
+  // Keep filters in sync when navigating to /admissions?search=… or ?status=… while mounted.
+  useEffect(() => {
+    setSearchInput(paramSearch);
+    setStatus(paramStatus);
+    setPage(0);
+  }, [paramSearch, paramStatus]);
+
+  const clearFilters = () => {
+    setSearchInput('');
+    setStatus('');
+    setPage(0);
+    setSearchParams({}, { replace: true });
+  };
   const [page, setPage] = useState(0);
   const [limit, setLimit] = useState(10);
   const [sortBy, setSortBy] = useState<SortField>('admittedAt');
@@ -352,12 +366,7 @@ export default function AdmissionsPage() {
                 <IconButton
                   size="small"
                   aria-label="Reset filters"
-                  onClick={() => {
-                    setSearchInput('');
-                    setStatus('');
-                    setPage(0);
-                    setSearchParams({}, { replace: true });
-                  }}
+                  onClick={clearFilters}
                 >
                   <RotateCcw size={15} />
                 </IconButton>
@@ -412,7 +421,7 @@ export default function AdmissionsPage() {
                           description={hasFilters ? 'Try another status or clear the search to see all stays.' : 'Admit a patient into an available cabin to create the first inpatient stay.'}
                           action={
                             hasFilters ? (
-                              <Button variant="outlined" onClick={() => { setSearchInput(''); setStatus(''); setPage(0); }}>Clear filters</Button>
+                              <Button variant="outlined" onClick={clearFilters}>Clear filters</Button>
                             ) : (
                               <Button variant="contained" startIcon={<ClipboardPlus size={15} />} onClick={openAdmit}>Admit patient</Button>
                             )

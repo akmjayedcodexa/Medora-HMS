@@ -146,10 +146,13 @@ export default function AuditLogsPage() {
           type="date"
           value={from}
           onChange={(event) => {
-            setFrom(event.target.value);
+            const next = event.target.value;
+            setFrom(next);
+            if (next && to && next > to) setTo('');
             setPage(0);
           }}
           InputLabelProps={{ shrink: true }}
+          inputProps={{ max: to || undefined }}
           sx={{ width: { xs: 'calc(50% - 8px)', sm: 142 } }}
         />
         <TextField
@@ -157,7 +160,9 @@ export default function AuditLogsPage() {
           type="date"
           value={to}
           onChange={(event) => {
-            setTo(event.target.value);
+            const next = event.target.value;
+            setTo(next);
+            if (next && from && next < from) setFrom('');
             setPage(0);
           }}
           InputLabelProps={{ shrink: true }}

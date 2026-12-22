@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Box,
@@ -107,7 +107,8 @@ export function InvoiceFormDrawer({ open, onClose, invoiceId, presetPatientId, o
 
   const { fields, append, remove } = useFieldArray({ control, name: 'items' });
 
-  useEffect(() => {
+  // Layout effect runs before the child PatientAutocomplete's passive preset effect.
+  useLayoutEffect(() => {
     if (!open) return;
     setFormError(null);
     if (editData) {
@@ -154,7 +155,7 @@ export function InvoiceFormDrawer({ open, onClose, invoiceId, presetPatientId, o
 
   const admissionsQuery = useQuery({
     queryKey: ['admissions', 'billable', selectedPatient?.id],
-    queryFn: () => admissionsApi.list({ patientId: selectedPatient?.id, status: 'discharged', page: 1, limit: 50, sortBy: 'dischargedAt', sortOrder: 'desc' }),
+    queryFn: () => admissionsApi.list({ patientId: selectedPatient?.id, status: 'discharged', page: 1, limit: 100, sortBy: 'dischargedAt', sortOrder: 'desc' }),
     enabled: open && !isEdit && Boolean(selectedPatient?.id),
     staleTime: 10_000,
   });

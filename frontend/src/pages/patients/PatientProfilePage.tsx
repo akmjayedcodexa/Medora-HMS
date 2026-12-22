@@ -45,7 +45,7 @@ import { PatientFormDrawer } from '../../features/patients/PatientFormDrawer';
 import { useDocumentTitle } from '../../hooks';
 import { useToast } from '../../contexts/ToastContext';
 import { patientsApi } from '../../services/clinical';
-import { billableStayDays, cabinTypeLabel, calculateAge, formatDate, formatDateTime, formatTime, genderLabel, initials, isOverdue } from '../../utils/format';
+import { billableStayDays, cabinTypeLabel, calculateAge, doctorName, formatDate, formatDateTime, formatTime, genderLabel, initials, isOverdue } from '../../utils/format';
 import { centsToMoney, formatMoney, moneyToCents } from '../../utils/money';
 import { getErrorMessage } from '../../utils/errors';
 
@@ -355,7 +355,7 @@ export default function PatientProfilePage() {
                           <Typography variant="caption" className="mono" sx={{ color: 'text.secondary' }}>{formatTime(appointment.startTime)} – {formatTime(appointment.endTime)}</Typography>
                         </TableCell>
                         <TableCell>
-                          <Typography variant="body2" sx={{ fontWeight: 500 }}>Dr. {appointment.doctorName}</Typography>
+                          <Typography variant="body2" sx={{ fontWeight: 500 }}>{doctorName(appointment.doctorName)}</Typography>
                           <Typography variant="caption" className="mono" sx={{ color: 'text.secondary' }}>{appointment.appointmentCode}</Typography>
                         </TableCell>
                         <TableCell>{appointment.departmentName}</TableCell>
@@ -397,7 +397,7 @@ export default function PatientProfilePage() {
                       ) : null}
                     </Box>
                     <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, 1fr)' }, gap: 1.75 }}>
-                      <DetailItem label="Attending doctor">Dr. {admission.doctorName}</DetailItem>
+                      <DetailItem label="Attending doctor">{doctorName(admission.doctorName)}</DetailItem>
                       <DetailItem label="Admitted">{formatDateTime(admission.admittedAt)}</DetailItem>
                       <DetailItem label={admission.dischargedAt ? 'Discharged' : 'Expected discharge'}>
                         {admission.dischargedAt ? formatDateTime(admission.dischargedAt) : admission.expectedDischargeDate ? formatDate(admission.expectedDischargeDate) : 'Not set'}
@@ -431,7 +431,7 @@ export default function PatientProfilePage() {
                         <StatusChip status={operation.status} size="small" />
                       </Box>
                       <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', mt: 0.35 }}>
-                        <span className="mono">{operation.operationCode}</span> · Dr. {operation.doctorName} ({operation.doctorSpecialization}) · {formatTime(operation.startTime)} – {formatTime(operation.endTime)}
+                        <span className="mono">{operation.operationCode}</span> · {doctorName(operation.doctorName)} ({operation.doctorSpecialization}) · {formatTime(operation.startTime)} – {formatTime(operation.endTime)}
                       </Typography>
                       {operation.notes && <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.75 }}>{operation.notes}</Typography>}
                     </Box>

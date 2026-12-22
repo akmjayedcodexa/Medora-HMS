@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { Alert, Box, Button, CircularProgress, InputAdornment, MenuItem, TextField, Typography } from '@mui/material';
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -12,16 +12,37 @@ import type { Operation } from '../../types';
 import { doctorName, durationBetween, formatDuration, todayISO, toTimeInput } from '../../utils/format';
 import { parseApiError } from '../../utils/errors';
 
-const schema = z.object({
-  patientId: z.number().int().positive('Select a patient.'),
-  doctorId: z.number({ invalid_type_error: 'Select a surgeon.' }).int().positive('Select an available surgeon.'),
-  operationName: z.string().trim().min(3, 'Enter the operation name.').max(180, 'Operation name is too long.'),
-  operationDate: z.string().min(1, 'Operation date is required.'),
-  startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Choose a start time.'),
-  durationMinutes: z.coerce.number().int().min(30, 'Minimum duration is 30 minutes.').max(480, 'Maximum duration is 8 hours.'),
-  cost: z.string().trim().regex(/^\d{1,8}(\.\d{1,2})?$/, 'Enter a non-negative cost with up to two decimal places.'),
-  notes: z.string().trim().max(500, 'Notes must be 500 characters or fewer.').optional(),
-});
+const THEATRE_OPEN_MIN = 7 * 60;
+const THEATRE_CLOSE_MIN = 22 * 60;
+
+const schema = z
+  .object({
+    patientId: z.number().int().positive('Select a patient.'),
+    doctorId: z.number({ invalid_type_error: 'Select a surgeon.' }).int().positive('Select an available surgeon.'),
+    operationName: z.string().trim().min(3, 'Enter the operation name.').max(180, 'Operation name is too long.'),
+    operationDate: z.string().min(1, 'Operation date is required.'),
+    startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Choose a start time.'),
+    durationMinutes: z.coerce
+      .number()
+      .int()
+      .min(30, 'Minimum duration is 30 minutes.')
+      .max(480, 'Maximum duration is 8 hours.')
+      .refine((value) => value % 15 === 0, 'Duration must be in 15-minute increments.'),
+    cost: z.string().trim().regex(/^\d{1,8}(\.\d{1,2})?$/, 'Enter a non-negative cost with up to two decimal places.'),
+    notes: z.string().trim().max(500, 'Notes must be 500 characters or fewer.').optional(),
+  })
+  .superRefine((values, ctx) => {
+    const [hours, minutes] = values.startTime.split(':').map(Number);
+    const start = hours * 60 + minutes;
+    const end = start + values.durationMinutes;
+    if (start < THEATRE_OPEN_MIN || end > THEATRE_CLOSE_MIN) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['startTime'], message: 'Choose a slot within theatre hours (07:00 – 22:00).' });
+    }
+    const slot = new Date(`${values.operationDate}T${values.startTime}:00`);
+    if (!Number.isNaN(slot.getTime()) && slot.getTime() <= Date.now()) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['startTime'], message: 'Choose a future date and time.' });
+    }
+  });
 
 type FormValues = z.infer<typeof schema>;
 
@@ -33,7 +54,7 @@ interface Props {
   onSaved?: (operation: Operation) => void;
 }
 
-const durationOptions = [30, 45, 60, 90, 120, 150, 180, 240, 300, 360, 480];
+const durationOptions = Array.from({ length: (480 - 30) / 15 + 1 }, (_, index) => 30 + index * 15);
 
 export function OperationFormDrawer({ open, onClose, operation, presetPatientId, onSaved }: Props) {
   const isEdit = Boolean(operation);
@@ -44,7 +65,7 @@ export function OperationFormDrawer({ open, onClose, operation, presetPatientId,
 
   const doctorsQuery = useQuery({
     queryKey: ['doctors', 'selectable'],
-    queryFn: () => doctorsApi.list({ limit: 100, page: 1, sortBy: 'fullName', sortOrder: 'asc' }),
+    queryFn: () => doctorsApi.list({ limit: 100, page: 1, sortBy: 'fullName', sortOrder: 'asc', includeArchived: true }),
     enabled: open,
     staleTime: 30_000,
   });
@@ -65,7 +86,8 @@ export function OperationFormDrawer({ open, onClose, operation, presetPatientId,
     mode: 'onTouched',
   });
 
-  useEffect(() => {
+  // Layout effect runs before the child PatientAutocomplete's passive preset effect.
+  useLayoutEffect(() => {
     if (!open) return;
     setFormError(null);
     if (operation) {
@@ -93,6 +115,11 @@ export function OperationFormDrawer({ open, onClose, operation, presetPatientId,
 
   const startTime = watch('startTime');
   const duration = Number(watch('durationMinutes'));
+  const selectedDoctorId = Number(watch('doctorId'));
+  const selectedDoctor = (doctorsQuery.data?.data ?? []).find((doctor) => doctor.id === selectedDoctorId);
+  const selectedDoctorUnavailable = Boolean(
+    selectedDoctor && (selectedDoctor.isArchived || selectedDoctor.availabilityStatus !== 'available'),
+  );
   const estimatedEnd = useMemo(() => {
     if (!/^\d{2}:\d{2}$/.test(startTime) || !duration) return null;
     const [h, m] = startTime.split(':').map(Number);
@@ -206,16 +233,25 @@ export function OperationFormDrawer({ open, onClose, operation, presetPatientId,
                   <MenuItem value="" disabled>
                     {doctorsQuery.isLoading ? 'Loading surgeons…' : 'Select an available surgeon'}
                   </MenuItem>
-                  {doctors.map((doctor) => (
-                    <MenuItem key={doctor.id} value={doctor.id}>
-                      {doctorName(doctor.fullName)} · {doctor.departmentName} · {doctor.specialization}
-                    </MenuItem>
-                  ))}
+                  {doctors.map((doctor) => {
+                    const selectable = !doctor.isArchived && doctor.availabilityStatus === 'available';
+                    return (
+                      <MenuItem key={doctor.id} value={doctor.id}>
+                        {doctorName(doctor.fullName)} · {doctor.departmentName} · {doctor.specialization}
+                        {selectable ? '' : ` — currently ${doctor.isArchived ? 'archived' : doctor.availabilityStatus === 'on_leave' ? 'on leave' : 'unavailable'}`}
+                      </MenuItem>
+                    );
+                  })}
                 </TextField>
               )}
             />
             <TextField label="Operation name" required placeholder="e.g. Laparoscopic cholecystectomy" error={Boolean(errors.operationName)} helperText={errors.operationName?.message} {...register('operationName')} />
           </Box>
+          {selectedDoctorUnavailable && selectedDoctor && (
+            <Alert severity="warning" sx={{ mt: 1.75 }}>
+              {doctorName(selectedDoctor.fullName)} is currently {selectedDoctor.isArchived ? 'archived' : selectedDoctor.availabilityStatus === 'on_leave' ? 'on leave' : 'unavailable'} and cannot be scheduled. Choose an available surgeon to save changes.
+            </Alert>
+          )}
         </Box>
 
         <Box sx={{ pt: 2.25, borderTop: '1px solid', borderColor: 'divider' }}>

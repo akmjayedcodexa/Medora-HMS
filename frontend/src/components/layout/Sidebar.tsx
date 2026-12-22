@@ -4,6 +4,7 @@ import {
   BedDouble,
   Building2,
   CalendarDays,
+  ChartNoAxesCombined,
   ChevronLeft,
   ChevronRight,
   ClipboardList,
@@ -37,6 +38,7 @@ interface NavItem {
 
 const operationsNav: NavItem[] = [
   { label: 'Dashboard', to: '/', icon: LayoutDashboard, end: true },
+  { label: 'Analytics', to: '/analytics', icon: ChartNoAxesCombined },
   { label: 'Appointments', to: '/appointments', icon: CalendarDays },
   { label: 'Doctors', to: '/doctors', icon: Stethoscope },
   { label: 'Patients', to: '/patients', icon: Users },

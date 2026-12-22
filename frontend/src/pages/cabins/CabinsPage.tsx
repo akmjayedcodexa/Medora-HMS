@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Box,
   Button,
@@ -53,8 +53,13 @@ export default function CabinsPage() {
   const toast = useToast();
   const queryClient = useQueryClient();
   const [searchParams] = useSearchParams();
+  const paramSearch = searchParams.get('search') ?? '';
 
-  const [searchInput, setSearchInput] = useState(() => searchParams.get('search') ?? '');
+  const [searchInput, setSearchInput] = useState(paramSearch);
+  // Global search navigates to /cabins?search=… even when this page is already mounted.
+  useEffect(() => {
+    setSearchInput(paramSearch);
+  }, [paramSearch]);
   const search = useDebouncedValue(searchInput, 300);
   const [floor, setFloor] = useState('');
   const [cabinType, setCabinType] = useState('');
@@ -70,7 +75,7 @@ export default function CabinsPage() {
     cabinType: cabinType || undefined,
     status: status || undefined,
     page: 1,
-    limit: 200,
+    limit: 500,
     sortBy: 'cabinNumber',
     sortOrder: 'asc',
   };
@@ -114,7 +119,7 @@ export default function CabinsPage() {
   // The summary is unfiltered hospital-wide occupancy, so keep the last known summary when filters change.
   const fallbackQuery = useQuery({
     queryKey: ['cabins', 'summary'],
-    queryFn: () => cabinsApi.list({ page: 1, limit: 200, sortBy: 'cabinNumber', sortOrder: 'asc' }),
+    queryFn: () => cabinsApi.list({ page: 1, limit: 1, sortBy: 'cabinNumber', sortOrder: 'asc' }),
     staleTime: 30_000,
   });
   const summary = fallbackQuery.data?.meta.summary ?? query.data?.meta.summary;

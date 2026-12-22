@@ -191,7 +191,9 @@ export default function OperationsPage() {
     }
   };
 
-  const nextOperation = tab === 'upcoming' && rows.length > 0 ? rows[0] : null;
+  // Only show the "next procedure" banner when the table is in chronological order;
+  // otherwise rows[0] is not necessarily the soonest procedure.
+  const nextOperation = tab === 'upcoming' && sortBy === 'operationDate' && sortOrder === 'asc' && rows.length > 0 ? rows[0] : null;
   const copy = statusTarget ? ACTION_COPY[statusTarget.nextStatus] : null;
 
   const metricItems = [
@@ -309,10 +311,13 @@ export default function OperationsPage() {
             type="date"
             value={from}
             onChange={(event) => {
-              setFrom(event.target.value);
+              const next = event.target.value;
+              setFrom(next);
+              if (next && to && next > to) setTo('');
               setPage(0);
             }}
             InputLabelProps={{ shrink: true }}
+            inputProps={{ max: to || undefined }}
             sx={{ width: { xs: 'calc(50% - 8px)', sm: 138 } }}
           />
           <TextField
@@ -320,11 +325,14 @@ export default function OperationsPage() {
             type="date"
             value={to}
             onChange={(event) => {
-              setTo(event.target.value);
+              const next = event.target.value;
+              setTo(next);
+              const floor = from || (tab === 'upcoming' ? todayISO() : '');
+              if (next && floor && next < floor) setFrom('');
               setPage(0);
             }}
             InputLabelProps={{ shrink: true }}
-            inputProps={{ min: from || undefined }}
+            inputProps={{ min: from || (tab === 'upcoming' ? todayISO() : undefined) }}
             sx={{ width: { xs: 'calc(50% - 8px)', sm: 138 } }}
           />
           <Box sx={{ ml: { sm: 'auto' }, display: 'flex', alignItems: 'center', gap: 1 }}>

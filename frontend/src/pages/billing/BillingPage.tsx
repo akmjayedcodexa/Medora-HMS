@@ -218,7 +218,9 @@ export default function BillingPage() {
   // Handle deep links: ?invoice=ID opens details, ?new=1&patientId=ID opens the create form.
   useEffect(() => {
     const invoiceParam = Number(searchParams.get('invoice'));
-    if (Number.isInteger(invoiceParam) && invoiceParam > 0) setDetailId(invoiceParam);
+    // Keep the drawer in both directions: closing via browser history or removing
+    // ?invoice= also closes the currently open detail drawer.
+    setDetailId(Number.isInteger(invoiceParam) && invoiceParam > 0 ? invoiceParam : null);
     if (searchParams.get('new') === '1') {
       const patientParam = Number(searchParams.get('patientId'));
       setEditingId(null);
@@ -419,10 +421,13 @@ export default function BillingPage() {
                 type="date"
                 value={from}
                 onChange={(event) => {
-                  setFrom(event.target.value);
+                  const next = event.target.value;
+                  setFrom(next);
+                  if (next && to && next > to) setTo('');
                   setPage(0);
                 }}
                 InputLabelProps={{ shrink: true }}
+                inputProps={{ max: to || undefined }}
                 sx={{ width: { xs: 'calc(50% - 8px)', sm: 148 } }}
               />
               <TextField
@@ -430,7 +435,9 @@ export default function BillingPage() {
                 type="date"
                 value={to}
                 onChange={(event) => {
-                  setTo(event.target.value);
+                  const next = event.target.value;
+                  setTo(next);
+                  if (next && from && next < from) setFrom('');
                   setPage(0);
                 }}
                 InputLabelProps={{ shrink: true }}

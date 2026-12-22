@@ -18,6 +18,8 @@ export const api = axios.create({
 
 let accessToken: string | null = null;
 let sessionExpiredHandler: (() => void) | null = null;
+let accountStatusHandler: (() => void) | null = null;
+let forbiddenHandler: (() => void) | null = null;
 let refreshInFlight: Promise<string | null> | null = null;
 
 export function setAccessToken(token: string | null): void {
@@ -32,6 +34,16 @@ export function setSessionExpiredHandler(handler: (() => void) | null): void {
   sessionExpiredHandler = handler;
 }
 
+/** Called when the API rejects a signed-in account (blocked/rejected); the UI should clear the session. */
+export function setAccountStatusHandler(handler: (() => void) | null): void {
+  accountStatusHandler = handler;
+}
+
+/** Called when the server reports the user's role changed (403 INSUFFICIENT_ROLE). */
+export function setForbiddenHandler(handler: (() => void) | null): void {
+  forbiddenHandler = handler;
+}
+
 api.interceptors.request.use((config) => {
   if (accessToken) {
     config.headers.Authorization = `Bearer ${accessToken}`;
@@ -39,15 +51,30 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
-/** Restore a session from the HttpOnly refresh cookie (used on app start). */
-export async function restoreSession(): Promise<AuthResponse> {
-  const response = await axios.post<{ success: boolean; data: AuthResponse }>(
-    `${API_BASE_URL}/auth/refresh`,
-    {},
-    { withCredentials: true, headers: { 'X-Requested-With': 'medora-web' }, timeout: 15_000 },
-  );
-  setAccessToken(response.data.data.accessToken);
-  return response.data.data;
+let restoreInFlight: Promise<AuthResponse> | null = null;
+
+/**
+ * Restore a session from the HttpOnly refresh cookie (used on app start).
+ * Concurrent callers (React StrictMode double effects, early API calls) share
+ * one request so a rotating single-use refresh token is never consumed twice.
+ */
+export function restoreSession(): Promise<AuthResponse> {
+  if (!restoreInFlight) {
+    restoreInFlight = axios
+      .post<{ success: boolean; data: AuthResponse }>(
+        `${API_BASE_URL}/auth/refresh`,
+        {},
+        { withCredentials: true, headers: { 'X-Requested-With': 'medora-web' }, timeout: 15_000 },
+      )
+      .then((response) => {
+        setAccessToken(response.data.data.accessToken);
+        return response.data.data;
+      })
+      .finally(() => {
+        restoreInFlight = null;
+      });
+  }
+  return restoreInFlight;
 }
 
 async function refreshAccessToken(): Promise<string | null> {
@@ -83,6 +110,14 @@ api.interceptors.response.use(
         return api(original);
       }
       sessionExpiredHandler?.();
+    } else if (error.response?.status === 403 && original && !isAuthEndpoint) {
+      const code = (error.response.data as { error?: { code?: string } } | undefined)?.error?.code;
+      if (code === 'ACCOUNT_BLOCKED' || code === 'ACCOUNT_PENDING' || code === 'ACCOUNT_REJECTED') {
+        setAccessToken(null);
+        accountStatusHandler?.();
+      } else if (code === 'INSUFFICIENT_ROLE') {
+        forbiddenHandler?.();
+      }
     }
     return Promise.reject(error);
   },

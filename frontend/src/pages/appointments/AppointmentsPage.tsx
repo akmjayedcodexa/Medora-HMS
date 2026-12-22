@@ -349,9 +349,13 @@ export default function AppointmentsPage() {
   const selectedAppointments = appointmentsByDay.get(selectedKey) ?? [];
   const monthStatusCounts = useMemo(() => {
     const counts: Record<AppointmentStatus, number> = { scheduled: 0, completed: 0, cancelled: 0, no_show: 0 };
-    for (const appointment of calendarAppointments) counts[appointment.status] += 1;
+    // The calendar query also loads leading/trailing days from adjacent months;
+    // count only appointments that actually fall inside the displayed month.
+    for (const appointment of calendarAppointments) {
+      if (isSameMonth(parseDateValue(appointment.appointmentDate), month)) counts[appointment.status] += 1;
+    }
     return counts;
-  }, [calendarAppointments]);
+  }, [calendarAppointments, month]);
 
   const listAppointments = listQuery.data?.data ?? [];
   const listMeta = listQuery.data?.meta;
@@ -533,10 +537,13 @@ export default function AppointmentsPage() {
               type="date"
               value={from}
               onChange={(event) => {
-                setFrom(event.target.value);
+                const next = event.target.value;
+                setFrom(next);
+                if (next && to && next > to) setTo('');
                 setPage(0);
               }}
               InputLabelProps={{ shrink: true }}
+              inputProps={{ max: to || undefined }}
               sx={{ width: { xs: 'calc(50% - 8px)', sm: 142 } }}
             />
             <TextField
@@ -544,7 +551,9 @@ export default function AppointmentsPage() {
               type="date"
               value={to}
               onChange={(event) => {
-                setTo(event.target.value);
+                const next = event.target.value;
+                setTo(next);
+                if (next && from && next < from) setFrom('');
                 setPage(0);
               }}
               InputLabelProps={{ shrink: true }}
@@ -602,7 +611,7 @@ export default function AppointmentsPage() {
                       </Typography>
                     ))}
                   </Box>
-                  <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 0.75 }}>
+                  <Box role="grid" aria-label={`${format(month, 'MMMM yyyy')} calendar`} sx={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 0.75 }}>
                     {days.map((day) => {
                       const key = format(day, 'yyyy-MM-dd');
                       const dayAppointments = appointmentsByDay.get(key) ?? [];
@@ -614,17 +623,9 @@ export default function AppointmentsPage() {
                       return (
                         <Box
                           key={key}
-                          role="button"
-                          tabIndex={0}
-                          aria-label={`${format(day, 'EEEE, d MMMM yyyy')}${dayAppointments.length ? `, ${dayAppointments.length} appointment${dayAppointments.length === 1 ? '' : 's'}` : ', no appointments'}`}
-                          aria-pressed={selected}
+                          role="gridcell"
+                          aria-selected={selected}
                           onClick={() => setSelectedDay(day)}
-                          onKeyDown={(event) => {
-                            if (event.key === 'Enter' || event.key === ' ') {
-                              event.preventDefault();
-                              setSelectedDay(day);
-                            }
-                          }}
                           sx={{
                             minHeight: 102,
                             p: 0.75,
@@ -635,24 +636,34 @@ export default function AppointmentsPage() {
                             boxShadow: selected ? '0 0 0 1px #2563EB' : 'none',
                             cursor: 'pointer',
                             transition: 'border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease',
-                            outline: 'none',
                             '&:hover': { borderColor: selected ? 'info.main' : '#CBD5E1', backgroundColor: selected ? '#F4F8FF' : '#FAFCFE' },
-                            '&:focus-visible': { boxShadow: '0 0 0 3px rgba(37, 99, 235, 0.25)' },
                           }}
                         >
                           <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 0.65 }}>
                             <Box
-                              component="span"
+                              component="button"
+                              type="button"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                setSelectedDay(day);
+                              }}
+                              aria-label={`Select ${format(day, 'EEEE, d MMMM yyyy')}${dayAppointments.length ? `, ${dayAppointments.length} appointment${dayAppointments.length === 1 ? '' : 's'}` : ', no appointments'}`}
+                              aria-pressed={selected}
                               sx={{
                                 display: 'inline-grid',
                                 placeItems: 'center',
                                 width: 22,
                                 height: 22,
+                                p: 0,
+                                border: 0,
                                 borderRadius: '4px',
                                 fontSize: 11.5,
                                 fontWeight: 700,
-                                backgroundColor: today ? '#16324F' : 'transparent',
+                                cursor: 'pointer',
+                                backgroundColor: today ? '#16324F' : selected ? '#DBEAFE' : 'transparent',
                                 color: today ? '#FFFFFF' : inMonth ? 'text.primary' : 'text.disabled',
+                                outline: 'none',
+                                '&:focus-visible': { boxShadow: '0 0 0 2px rgba(37, 99, 235, 0.5)' },
                               }}
                             >
                               {format(day, 'd')}

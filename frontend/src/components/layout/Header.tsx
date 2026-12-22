@@ -14,6 +14,7 @@ interface Crumb {
 
 function breadcrumbsFor(pathname: string): Crumb[] {
   if (pathname === '/') return [{ label: 'Operations' }, { label: 'Overview' }];
+  if (pathname === '/analytics') return [{ label: 'Operations' }, { label: 'Analytics' }];
   if (pathname === '/appointments') return [{ label: 'Operations' }, { label: 'Appointments' }];
   if (pathname === '/doctors') return [{ label: 'Operations' }, { label: 'Doctors' }];
   if (pathname.startsWith('/doctors/')) return [{ label: 'Operations' }, { label: 'Doctors', to: '/doctors' }, { label: 'Doctor profile' }];

@@ -190,7 +190,7 @@ type EditValues = z.infer<typeof editSchema>;
 function EditAccountDialog({ user, onClose }: { user: UserPublic | null; onClose: () => void }) {
   const toast = useToast();
   const queryClient = useQueryClient();
-  const { user: currentUser } = useAuth();
+  const { user: currentUser, updateUser } = useAuth();
   const [formError, setFormError] = useState<string | null>(null);
   const isSelf = Boolean(user && currentUser && user.id === currentUser.id);
   const {
@@ -211,6 +211,8 @@ function EditAccountDialog({ user, onClose }: { user: UserPublic | null; onClose
   const mutation = useMutation({
     mutationFn: (values: EditValues) => usersApi.update(user!.id, { fullName: values.fullName.trim(), email: values.email.trim(), role: values.role }),
     onSuccess: async (updated) => {
+      // Keep the signed-in header/sidebar identity in sync when an admin edits their own account.
+      if (updated.id === currentUser?.id) updateUser(updated);
       await queryClient.invalidateQueries();
       toast.success(`${updated.fullName}'s account was updated.`);
       onClose();
