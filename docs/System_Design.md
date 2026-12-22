@@ -576,92 +576,96 @@ sequenceDiagram
 
 ### 5.1 Visual Identity and Design System
 
-**Product identity:** *Medora HMS* — a custom medical-inspired mark (navy rounded square with a white "M" monogram crossed by a teal vital-sign pulse) and Manrope/Inter typography.
+**Product identity:** *Medora HMS* — a **clinical operations ledger** aesthetic: a custom medical-inspired mark (navy square with a white "M" monogram crossed by a teal vital-sign pulse), Manrope/Inter typography, flat hairline-ruled surfaces, a calm navy/teal palette and dense, legible tables. A dedicated refinement pass removed decorative gradients, glassmorphism, icon tiles, resting drop shadows, oversized marketing headings and filler copy; emphasis now comes from typography, spacing, rules and one dark operational band on the dashboard.
 
 | Token | Value | Usage |
 | --- | --- | --- |
-| Navy | `#16324F` (deep `#10283F`, band `#122E4A`) | Sidebar, primary buttons, snapshot band, headings |
+| Navy | `#16324F` (deep `#0D2237`, sidebar `#0E2438`, band `#122E4A`) | Sidebar, primary buttons, operational band, headings |
 | Primary blue | `#2563EB` | Focus rings, links, informative accents, info status |
-| Medical teal | `#0D9488` (bright `#2DD4BF`) | Brand accent, active nav indicator, positive financial/success accents, charts |
-| Background | `#F4F7FB` | Application canvas |
-| Surface | `#FFFFFF` | Cards, tables, drawers, dialogs |
+| Medical teal | `#0D9488` (deep `#0B7A70`, bright `#2DD4BF`) | Brand accent, active nav, positive financial/success accents, charts |
+| Background | `#F2F5F9` | Application canvas |
+| Surface | `#FFFFFF` (muted `#F7F9FC` / `#FCFDFE`) | Cards, tables, drawers, dialogs, toolbars |
 | Primary text | `#162337` | Body and headings |
-| Secondary text | `#64748B` | Captions, helper text, metadata |
-| Border | `#E2E8F0` (`#CBD5E1` for inputs) | Card/table/drawer borders |
-| Success / Warning / Error | `#16A34A` / `#D97706` / `#DC2626` | Semantic statuses only |
+| Secondary text | `#5E6E82` | Captions, helper text, metadata |
+| Border | `#DEE6EF` (`#C4D0DD` for inputs) | Hairline card, table and toolbar rules |
+| Success / Warning / Error | `#16803C` / `#B45309` / `#C81E1E` | Semantic statuses only |
 
-Custom Material UI overrides cover buttons, inputs, labels, tables, chips, menus, popovers, dialogs, drawers, tooltips, autocomplete, tabs, pagination, skeletons, alerts and cards. Motion is 150–250 ms and disabled under `prefers-reduced-motion`. There are no excessive gradients, glassmorphism, oversized decorative headings, random icon colours, marketing fluff or fake statistics.
+**Geometry and elevation:** cards `10px`, buttons/inputs `6px`, status chips and code badges `4px`, navigation items `4px`, avatars `5px`. Cards are flat white surfaces with a single hairline border and no resting shadow; related sections join into composite surfaces separated by 1 px rules. Shadows are reserved for overlays (drawers, dialogs, popovers, tooltips) and the print sheet.
+
+**Component language:** `MetricStrip` replaces grids of separate KPI cards with one hairline-divided ledger strip (shared `boxShadow` rules clipped by the wrapper so incomplete rows never show empty filler cells). `Panel` provides a titled composite surface with a header rule and optional action. `PageHeader` uses a teal eyebrow, Manrope 800 title, one concise subtitle line and right-aligned actions. `StatusChip` uses a 5 px tone dot inside a 4 px-radius tinted badge. Tables are dense (`size="small"`) with 11–13 px body text, uppercase micro-labels and monospaced codes; key figures use Manrope 800 with tabular numerals.
+
+Custom Material UI overrides cover buttons, inputs, labels, tables, chips, menus, popovers, dialogs, drawers, tooltips, autocomplete, tabs, pagination, skeletons, alerts, snackbars and cards. Motion is 150–250 ms and disabled under `prefers-reduced-motion`. There are no gradients, fake statistics, icon tiles, marketing headlines or meaningless helper copy.
 
 ### 5.2 Layout and Navigation
 
-- **Auth layout:** split screen — left navy brand panel with factual capability list and subtle caring-network backdrop; right form column. Collapses to a single column below 1200 px.
-- **App shell:** collapsible navy sidebar (256 px expanded / 78 px collapsed, preference stored locally), grouped navigation (*Hospital operations*: Dashboard, Appointments, Doctors, Patients, Cabins & beds, Admissions, Operations, Billing & invoices; *Administration*: Departments, Staff & access [admin, pending badge], Audit log [admin]); signed-in identity at bottom. On < 1200 px the sidebar becomes a temporary mobile drawer.
+- **Auth layout:** a flat navy brand panel (no decorative backdrop) with the product mark, one sentence of purpose and a factual **module index** (Clinical operations / Administration); the right column holds a focused form headed “Sign in” or “Create account”. Collapses to a single column below 1200 px.
+- **App shell:** collapsible deep-navy sidebar (`#0E2438`, 244 px expanded / 72 px collapsed, 2 px teal top rule, 4 px nav items with a 2 px teal active bar, hairline group labels, persisted preference), grouped navigation (*Hospital operations*: Dashboard, Appointments, Doctors, Patients, Cabins & beds, Admissions, Operations, Billing & invoices; *Administration*: Departments, Staff & access [admin, pending badge], Audit log [admin]); signed-in identity at the bottom. On < 1200 px the sidebar becomes a temporary mobile drawer.
 - **Header:** mobile menu button, breadcrumbs (compact on small screens), global search with `⌘K`/`Ctrl K` and dropdown results, current date, notification bell with unread badge and popover, profile dropdown (My profile, Sign out). On small screens search opens a dialog.
 - **Offline banner:** shown immediately when the browser reports offline.
 - **Page transitions:** 220 ms fade/translate on page containers; drawer/dialog entrances are subtle; charts animate only when motion is allowed.
 
 ### 5.3 UI Wireframes
 
-Five editable SVG wireframes were produced before/alongside implementation and are stored in `docs/diagrams/wireframes/`. They describe the layout skeleton and information hierarchy of the highest-density pages.
+Five editable wireframes were produced as low-fidelity planning sketches before implementation and are stored in `docs/diagrams/wireframes/` (SVG + rendered PNG). The delivered UI keeps their information architecture but applies the refined design language above: single hairline metric strips instead of separate KPI cards, composite chart surfaces, a register-style departments page, flatter identity bands and reduced radii. The screenshots in `docs/screenshots/` are the authoritative record of the delivered interface.
 
 #### Wireframe 01 — Operations Dashboard
 
 ![Wireframe 01: Dashboard](diagrams/wireframes/wireframe-01-dashboard.svg)
 
-*Hierarchy:* page title + quick actions → date-range control → dark "Hospital at a glance" snapshot band (today's appointments, admitted, available cabins, upcoming operations) → five KPI cards (total patients, doctors, occupied cabins, outstanding, collected) → four chart panels (7/5 and 7/5 column split) → today's schedule + cabin availability grid → upcoming operations, recent admissions and recent activity.
+*Hierarchy:* page title + quick actions → date-range controls → navy “Today's operational position” band (today's appointments, admitted, available cabins, upcoming operations) → five-item hairline metric strip (total patients, doctors, occupied cabins, outstanding due, collected revenue) → one composite “Operational analytics” surface with four charts in a 7/5 + 7/5 grid split by hairlines → today's clinic schedule + cabin availability grid → one composite “Ward, theatre & activity watch” surface with upcoming operations, recent admissions and recent hospital activity.
 
 #### Wireframe 02 — Appointments Calendar
 
 ![Wireframe 02: Appointments calendar](diagrams/wireframes/wireframe-02-appointments-calendar.svg)
 
-*Hierarchy:* Calendar/List toggle + Book action → combined filter bar → 7-column month grid (events as status-coloured pills; selected day highlighted; max two pills + "+N more") → right-hand selected-day schedule and monthly status counts (at ≥ 1380 px; stacked below on narrower screens). List view swaps the calendar for a sortable, paginated table.
+*Hierarchy:* Calendar/List toggle + Book action → in-card filter toolbar (search + department/doctor/status selects) → 7-column month grid (events as status-coloured pills; selected day highlighted; max two pills + “+N more”) → right-hand selected-day schedule and monthly status ledger (at ≥ 1380 px; stacked below on narrower screens). List view swaps the calendar for a sortable, paginated table.
 
 #### Wireframe 03 — Patient Profile
 
 ![Wireframe 03: Patient profile](diagrams/wireframes/wireframe-03-patient-profile.svg)
 
-*Hierarchy:* breadcrumb/back → title + contextual actions (Book appointment, Admit, Create invoice, Edit, Archive) → identity band (avatar, status, age/gender/blood group, contact/address) → tab bar with counts (Overview, Appointments, Admissions, Operations, Billing history) → Overview two-column layout: demographic details + care summary tiles + billing position.
+*Hierarchy:* breadcrumb/back → title + contextual actions (Book appointment, Admit, Create invoice, Edit, Archive) → flat identity band (square-ish avatar, status, age/gender/blood group, contact/address) → tab bar with counts (Overview, Appointments, Admissions, Operations, Billing history) → Overview two-column layout: demographic details + 2×2 hairline care-summary ledger + billing position panel.
 
 #### Wireframe 04 — Cabins & Beds
 
 ![Wireframe 04: Cabins and beds](diagrams/wireframes/wireframe-04-cabins.svg)
 
-*Hierarchy:* title + Admit/Add actions → occupancy overview (rate, progress, Available/Occupied/Maintenance counts, type breakdown) → filter bar → floor-grouped sections with status-accented cabin cards: number, type, daily rate, status chip, occupant + admission code or "ready for allocation", primary contextual action (Admit patient / View stay / Mark available) and icon actions (edit, maintenance toggle, delete with history protection).
+*Hierarchy:* title + Admit/Add actions → occupancy board (rate, progress, Available/Occupied/Maintenance counts, by-type text row, inline filter toolbar) → floor-grouped sections with flat status-accented cabin cards: number, type, daily rate, status chip, occupant + admission code or “ready for allocation”, primary contextual action and icon actions (edit, maintenance toggle, delete with history protection).
 
 #### Wireframe 05 — Billing & Invoice Detail
 
 ![Wireframe 05: Billing and invoice detail](diagrams/wireframes/wireframe-05-billing.svg)
 
-*Hierarchy:* title + Create invoice → four-metric financial summary + collection progress bar → Invoices / Payment history tabs → filter toolbar → invoice table (invoice/issued, patient, stay, due, total, balance, status, actions) → slide-in invoice detail drawer with billed-to and stay cards, itemised table, totals block, notes, payment history and footer actions (Close, Print, Delete, Edit, Mark as paid).
+*Hierarchy:* title + Create invoice → four-cell financial ledger (billed, collected, outstanding, overdue) with a hairline collection-progress row → Invoices / Payment history tabs → in-card toolbar → invoice table (invoice/issued, patient, stay, due, total, balance, status, actions) → slide-in invoice detail drawer with billed-to and invoice/stay cards, itemised table, totals block, notes, payment history and footer actions (Close, Print, Delete, Edit, Mark as paid).
 
 ### 5.4 Page-by-Page Design Decisions
 
 | Page | Layout | Why it differs |
 | --- | --- | --- |
-| Login / Register | Split brand panel + focused form | Sets identity, communicates security/approval workflow, hides demo hints outside dev |
-| Dashboard | Operational band + KPI row + charts + three worklists | Executive overview, not a generic table page |
-| Appointments | Calendar with selected-day panel + alternate list table | Calendar makes density/slots visible; list supports bulk scanning/sorting |
-| Doctors | Stat strip + filter bar + dense table with inline availability select + profile | Frequent scanning and quick availability changes |
-| Doctor profile | Identity band + six stats + credentials + two schedules | Contextual HR/clinical summary |
-| Departments | Two-column card grid with code and doctor count | Small catalogue better represented as cards than wide table |
-| Patients | Status stat cards + filters + table + longitudinal tabbed profile | Directory efficiency plus deep patient context |
-| Cabins & beds | Occupancy summary + floor-grouped visual occupancy grid | Physical/visual nature of rooms and statuses |
-| Admissions | Tabs (All / Admitted / Discharged) + stay table + admit drawer + discharge dialog/detail drawer | Operational queue with safe workflows |
-| Operations | Summary cards + "Next procedure" highlight + status tabs + sortable table + drawer | Theatre planning and status lifecycle |
-| Billing | Financial summary + progress + tabs (Invoices/Payments) + table + detail drawer + pay dialog + printable sheet | Financial clarity and immutable paid records |
-| Staff & access | Pending approval queue above account table + dialogs | Approval workflow prioritised at the top |
-| Audit log | Filter bar + ledger-like read-only table with monospaced action chips | Traceability and forensic scanning |
-| Profile | Sticky identity/security card + two forms | Personal account management |
+| Login / Register | Flat navy brand panel with module index + focused form | Sets identity, communicates the product scope and approval workflow, hides demo hints outside dev |
+| Dashboard | Navy operational band + hairline metric strip + composite analytics surface + composite watch surface | Executive overview built from real aggregates, not generic card tiles |
+| Appointments | Calendar with selected-day panel + alternate list table; filter toolbar above the content | Calendar makes density/slots visible; list supports bulk scanning/sorting |
+| Doctors | 4-item metric strip + in-card filter toolbar + dense table with inline availability select + profile | Frequent scanning and quick availability changes |
+| Doctor profile | Flat identity band + compact 6-item metric strip + credentials + two schedules | Contextual HR/clinical summary |
+| Departments | Single register-style list with code plate, description, location/phone, doctor count and row actions | A small catalogue reads better as one scannable register than a grid of cards |
+| Patients | 4-item metric strip + in-card toolbar + table + longitudinal tabbed profile | Directory efficiency plus deep patient context |
+| Cabins & beds | Occupancy board with inline filters + floor-grouped 3-column grid (2 tablet, 1 mobile) | Physical/visual nature of rooms and statuses |
+| Admissions | Metric strip + tabs/search toolbar + stay table with a merged “Stay” column (admitted date, expected/discharged date, length of stay) + admit drawer + discharge dialog/detail drawer | Operational queue with safe workflows that fits a 1440 px viewport without horizontal scrolling |
+| Operations | 4-item metric strip + “Next procedure” strip + status tabs + in-card toolbar + sortable table + drawer | Theatre planning and status lifecycle |
+| Billing | Four-cell financial ledger + collection bar + tabs (Invoices/Payments) + toolbar + table + detail drawer + pay dialog + printable sheet | Financial clarity and immutable paid records |
+| Staff & access | Pending-request queue banner above in-card toolbar and account table + dialogs | Approval workflow prioritised at the top |
+| Audit log | Read-only toolbar inside the ledger card + ledger-like read-only table with monospaced action chips | Traceability and forensic scanning |
+| Profile | Sticky identity/security summary card + two forms | Personal account management |
 | Print invoice | Clean A4 letterhead sheet | Print/PDF output without app chrome |
 
 ### 5.5 Responsive Behaviour
 
 | Breakpoint | Behaviour |
 | --- | --- |
-| ≥ 1440 px desktop | Expanded sidebar, 5 KPI columns, 3-column bottom dashboard row, calendar + side panel at ≥ 1380 px |
-| 1200–1439 px (1280 px tested) | Permanent sidebar; charts 7/5 grid; calendar/side panel stacked; billing table fits at 1280 px after removing a duplicate column; date pill, search and profile name visible in header |
-| 900–1199 px tablet (820 px tested) | Mobile header with drawer menu; grids collapse to 1–2 columns; tables scroll horizontally inside cards |
-| < 600 px mobile (390 px tested) | Single-column layout; compact header (menu, breadcrumb, search icon, bell, avatar); buttons wrap within page width; drawers/dialogs use full available width; calendar scrolls horizontally |
+| ≥ 1440 px desktop | Expanded 244 px sidebar; dashboard operational band and metric strip in 5 columns; 3-column watch surface; admissions, operations and billing tables fit without horizontal scrolling |
+| 1200–1439 px (1280 px tested) | Permanent sidebar; dashboard metric strip remains 5 columns; charts 7/5 grid; calendar side panel stacks below the calendar; billing table fits at 1280 px; date pill, search and profile name visible in header |
+| 900–1199 px tablet (820 px tested) | Mobile header with drawer menu; grids collapse to 1–2 columns; metric strips use 2–4 columns; tables scroll horizontally inside their cards |
+| < 600 px mobile (390 px tested) | Single-column layout; compact header (menu, breadcrumb, search icon, bell, avatar); buttons wrap; metric strips use 2 columns with an odd last item spanning the full width; drawers/dialogs use full available width; calendar scrolls horizontally with a visible swipe hint |
 
 ### 5.6 Accessibility and Error-Prevention Details
 
@@ -681,7 +685,7 @@ Five editable SVG wireframes were produced before/alongside implementation and a
 - `src/contexts/AuthContext.tsx`: restore on mount, login, logout, clearSession, updateUser; session-expired handler clears query cache and redirects via route guards.
 - Query keys by module (`['dashboard', params]`, `['doctors', params]`, `['doctor', id]`, `['patients', params]`, `['patient', id]`, `['appointments','calendar'|'list', params]`, `['cabins', params]`, `['admissions', params]`, `['operations', params]`, `['invoices', params]`, `['invoice', id]`, `['users', ...]`, `['activity-logs', params]`, `['notifications']`). Mutations invalidate all queries, refreshing the dashboard and list summaries in the background.
 - Search inputs use `useDebouncedValue` (300 ms lists, 250 ms autocomplete/global search). Changing any filter resets pagination to page 1.
-- Shared UI components: `StatusChip` (consistent semantic colours), `PageHeader` (actions wrap within viewport), `Panel`, `EmptyState`, `ErrorState`, `TableSkeletonRows`, `PageSkeleton`, `ConfirmDialog`, `SideDrawer` (sticky header/footer, scrollable body, unique title id), `DetailItem`, `PatientAutocomplete` (async searchable select with preset support).
+- Shared UI components: `MetricStrip` (hairline-divided metric ledger with responsive columns), `StatusChip` (consistent semantic tones), `PageHeader` (eyebrow/title/concise subtitle/actions that wrap within viewport), `Panel` (composite titled surface), `EmptyState`, `ErrorState`, `TableSkeletonRows`, `PageSkeleton`, `ConfirmDialog`, `SideDrawer` (sticky header/footer, scrollable body, unique title id), `DetailItem`, `PatientAutocomplete` (async searchable select with preset support).
 - Feature drawers: `DoctorFormDrawer`, `PatientFormDrawer`, `AppointmentFormDrawer`, `CabinFormDrawer`, `AdmitPatientDrawer`, `OperationFormDrawer`, `InvoiceFormDrawer`, `InvoiceDetailDrawer`, plus dashboard charts.
 - Print route `/billing/:id/print` sits behind `RequireAuth` but outside `AppLayout`; print stylesheet hides toolbar and applies A4 page margins.
 

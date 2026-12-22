@@ -1,7 +1,7 @@
 # Test Report — Medora HMS
 
-**Version:** 1.0  
-**Test date:** 21 December 2026  
+**Version:** 1.1  
+**Test date:** 21 December 2026 (initial verification) · 22 December 2026 (UI/UX refinement verification)  
 **Tested by:** Automated Jest/Supertest suites executed in the build environment; browser QA executed with Chrome driven by Playwright  
 **Related documents:** [`SRS.md`](SRS.md) · [`System_Design.md`](System_Design.md) · [`README.md`](../README.md)
 
@@ -47,7 +47,7 @@ Out of scope: real payment gateway processing, penetration testing, sustained lo
 | Build verification | `tsc`, Vite | Backend typecheck/build; frontend typecheck/production build. |
 | Browser QA matrix | Playwright | 15 routes × 4 viewport widths, capturing page errors, console errors, failed 5xx responses and horizontal overflow. |
 | Browser workflow tests | Playwright | Real user interactions on seeded data covering main workflows and CRUD actions. |
-| Manual inspection | Screenshots | Visual review of spacing, hierarchy, truncation, alignment and consistency at 1440/1280/820/390 px; at least one complete refinement pass performed after initial implementation. |
+| Manual inspection | Screenshots | Visual review of spacing, hierarchy, truncation, alignment and consistency at 1440/1280/820/390 px; a complete UI/UX refinement pass was performed after initial implementation and re-verified on 22 December 2026. |
 
 ### 1.4 Entry / Exit Criteria
 
@@ -66,9 +66,9 @@ Command executed: `cd backend && npm test` (`jest --runInBand`)
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Unit | 6 | 41 | 41 | 0 | — |
 | Functional | 1 | 27 | 27 | 0 | — |
-| **Total** | **7** | **68** | **68** | **0** | **5.407 s** |
+| **Total** | **7** | **68** | **68** | **0** | **4.802 s** |
 
-Requirement check: at least 5 unit tests (41 delivered) and at least 15 functional cases (27 delivered) — **exceeded**. All observed results below are actual outcomes from the final test run on 21 December 2026.
+Requirement check: at least 5 unit tests (41 delivered) and at least 15 functional cases (27 delivered) — **exceeded**. All observed results below are actual outcomes from the final test run on 22 December 2026 (re-run after the UI refinement pass; backend source was not modified).
 
 ### 2.2 Unit Test Suites
 
@@ -129,14 +129,15 @@ Each case runs against a freshly truncated database and the real Express app. �
 | Database schema + seed initialization | `cd backend && npm run db:init` | Dropped/recreated `medora_hms`; 14 tables; seed loaded; 18 patients, 18 cabins (6 occupied, 10 available, 2 maintenance), 6 active admissions, 6 today's appointments, 14 invoices, 3 scheduled operations | Pass |
 | Swagger spec loading | `GET /api/docs.json` | OpenAPI `3.0.3`, title “Medora HMS API”, 45 paths, 68 operations | Pass |
 | Frontend TypeScript typecheck | `cd frontend && npm run typecheck` | Exit 0, no diagnostics | Pass |
-| Frontend production build | `cd frontend && npm run build` | `tsc --noEmit && vite build`; built in ~3 s; code-split chunks produced in `dist/` | Pass |
+| Frontend production build | `cd frontend && npm run build` | `tsc --noEmit && vite build`; built in 3.00 s; code-split chunks produced in `dist/` | Pass |
+| Post-refinement regression (22 Dec 2026) | Backend `npm test`; frontend `npm run typecheck` + `npm run build`; `db:init` | 68/68 tests pass (4.802 s); frontend typecheck and build exit 0; dev database re-seeded with pristine demonstration data | Pass |
 | Login / dashboard smoke | Browser + curl | Admin login returns user + JWT + HttpOnly cookie; dashboard `range=30d` returned live seeded metrics (`totalPatients 18`, `totalDoctors 10`, `todaysAppointments 6`, `admittedPatients 6`, `availableCabins 10`, `occupiedCabins 6`, `outstandingPayments "21035.00"`, `collectedRevenue "40395.00"`) | Pass |
 
 ---
 
 ## 4. Browser QA and Functional UI Verification
 
-Browser QA was run with system Chrome (headless) via Playwright against the Vite dev server (`http://localhost:5173`) proxying to the running API (`http://localhost:4000`). Scripts and capture artifacts are generated from real UI interactions; representative screenshots are stored in `docs/screenshots/`.
+Browser QA was run with system Chrome (headless) via Playwright against the Vite dev server (`http://localhost:5173`) proxying to the running API (`http://localhost:4000`). Scripts and capture artifacts are generated from real UI interactions; representative screenshots are stored in `docs/screenshots/`. The matrix, workflow suite, extra workflow suite and screenshot capture were re-run on 22 December 2026 after the UI/UX refinement pass (with selectors updated to the new “Sign in” copy); results below are from those runs.
 
 ### 4.1 Responsive QA Matrix
 
@@ -155,6 +156,8 @@ Checks per route/viewport: uncaught page errors; console errors (excluding expec
 
 Screenshots captured and visually reviewed: `docs/screenshots/01-login-1440.png` … `24-patients-mobile-390.png` (login, dashboard 1440/1280/tablet/mobile, appointments calendar/list/1280, doctor directory/profile, patient directory/profile/mobile, cabins, admissions, operations, billing/1280, invoice detail, invoice print, departments, staff & access, audit log, profile).
 
+Internal table scroll was also checked at 1440 px: the admissions, operations and billing tables fit their card (`scrollWidth === clientWidth === 1146 px` on admissions) with every column and action visible; wider tables scroll horizontally inside their cards at smaller widths.
+
 ### 4.2 End-to-End Browser Workflow Verification
 
 The following real UI flows were executed successfully in Chrome at 1440 px (no page errors; no unexpected console errors or 5xx responses):
@@ -169,13 +172,24 @@ The following real UI flows were executed successfully in Chrome at 1440 px (no 
 | Admit → discharge | From patient profile click Admit patient; drawer prefilled; select CAB-101, Dr. Clara Bennett, reason; confirm; then Discharge with summary | Admission created and status/cabin updated; discharge released CAB-101; discharged tab/search showed stay with discharge summary | Pass |
 | Invoice from admission | Billing → Create invoice for discharged QA patient; link unbilled admission; observe automatic-charge panel; issue | Cabin CAB-101 automatic charge line appeared with exact stay-day × rate total, no duplicate billing | Pass |
 | Admin pages | Open Staff & access (pending queue rendered); open Audit log; search “QA” | Pending queue and audit search results rendered | Pass |
-| Sidebar collapse/expand | Collapse sidebar and expand again | Width measured 78 px collapsed and 256 px expanded after transitions | Pass |
+| Sidebar collapse/expand | Collapse sidebar and expand again | Width measured 72 px collapsed and 244 px expanded after transitions | Pass |
 | Notifications read state | Open bell popover; Mark all read; close; re-check bell label | Unread badge cleared (`aria-label="Notifications"`) | Pass |
 | Approve registration | Staff & access → Approve first pending request; confirm dialog | Pending count decreased from 2 to 1; success toast “Priya Raman was approved.” | Pass |
-| Department create/delete | Add “Rehabilitation Medicine” (`REHB`) via dialog; delete via card action + confirm | Card created then deleted; success toasts shown | Pass |
+| Department create/delete | Add “Rehabilitation Medicine” (`REHB`) via dialog; delete via row action + confirm | Row created in the register then deleted; success toasts shown | Pass |
 | Edit unpaid invoice | Open `INV-2026-0007`; Edit invoice; add line “QA added service” 1 × 45.50; save | Preview updated to ¥320.50; server recalculated and detail showed added line and new total | Pass |
+| Refined drawer/dialog forms | Open appointment, invoice, admission drawers; discharge and department dialogs; invoice detail drawer | All rendered with the refined 6 px geometry, hairline sections and unobstructed footers; no page/console errors | Pass |
 
 The development database was re-seeded with `npm run db:init` after browser QA so the delivered local database/screenshots reflect pristine demonstration data.
+
+### 4.3 UI/UX Refinement Pass (22 December 2026)
+
+After initial implementation a full visual and interaction refinement pass was carried out on the frontend only (no backend or API changes):
+
+- **Design language:** replaced the earlier generic card-heavy dashboard styling with a sharper *clinical operations ledger* identity — Manrope/Inter typography, flat 10 px cards with hairline borders, 6 px buttons/inputs, 4 px chips, no resting shadows, no decorative icon tiles or filler copy.
+- **Navigation:** sidebar narrowed and restyled to 244 px expanded / 72 px collapsed on `#0E2438` with a 2 px teal top rule, 4 px nav items and a 2 px active bar; login/register rewritten as a flat navy brand panel with a factual module index and “Sign in” copy.
+- **Dashboard:** navy operational band without decorative backdrop; five KPI cards replaced by one hairline-divided `MetricStrip`; four charts combined into one “Operational analytics” surface; schedule/cabin availability and the watch lists combined into composite surfaces.
+- **Management pages:** each page received a purpose-fit layout — Departments became a single register list; Admissions merged admitted/discharge into one “Stay” column so the table fits 1440 px without scrolling; Billing uses a four-cell financial ledger with a collection-progress row; Admissions/Operations/Appointments/Patients/Doctors/Users/Audit toolbars were merged into their content cards with shorter placeholders; corner radii and spacing tightened across drawers, dialogs, profiles and the print sheet.
+- **Verification:** 15 routes × 4 viewports matrix (0 errors, 0 overflow), all 13 workflow categories in §4.2, drawer/dialog screenshots, and production build were re-run successfully; all defects below were fixed before final capture. QA selectors that referenced the previous card grid and “Sign in to Medora” button label were updated — test-harness maintenance, not product defects.
 
 ---
 
@@ -191,6 +205,9 @@ The development database was re-seeded with `npm run db:init` after browser QA s
 | DEF-06 | Medium | Billing table clipped key columns at 1280 px and invoice numbers wrapped across three lines | 1280 px visual QA | Duplicate “Issued” column (date already shown under invoice number) made table too wide (min-width 1060 within ~960 px content) | Removed duplicate column, tightened cell padding, set nowrap monospaced invoice numbers, `minWidth: 950`; 1280 px screenshot shows all columns/actions fully visible | Fixed & verified |
 | DEF-07 | Low | Duplicate DOM `id="side-drawer-title"` when one drawer was closing while another opened | Browser automation accessibility/selector review | Hardcoded heading id shared across drawer instances | Generated unique id with React `useId()` for `aria-labelledby`; QA flows pass | Fixed & verified |
 | DEF-08 | Low | Invoice detail footer contained two printing actions when paid | Code review/build | Print button rendered both unconditionally and inside status branch | Consolidated: unpaid shows Print invoice + Mark as paid; paid shows single Print receipt | Fixed & verified |
+| DEF-09 | Medium | Admissions table overflowed its card at 1440 px; “Discharge” and action buttons were pushed into horizontal scroll | Visual review of 1440 px screenshots and table `scrollWidth` measurement | Nine columns plus wide date/reason cells exceeded the ~1146 px card width | Merged “Admitted” and “Discharge” into one “Stay” column (admitted date + expected/discharged + stay length), tightened cell padding and action sizes; table now 8 columns, `minWidth 1010`, fits at 1440 px (`scrollWidth = clientWidth = 1146`) and workflows pass | Fixed & verified |
+| DEF-10 | Medium | Dashboard's fifth metric in `MetricStrip` spanned two columns at ≥1200 px, leaving an uneven ledger row | Visual review of dashboard screenshots after component rewrite | `lastSpan.md: 'span 2'` for the odd fifth item also applied at `lg` | Set `lastSpan.lg: 'auto'`; 5 equal columns verified at 1440 px and 1280 px | Fixed & verified |
+| DEF-11 | Low | Filter search placeholders were clipped inside inputs (e.g. “Search patient, code, cabin or doc…”) | Visual review of 1440 px screenshots | Placeholder strings longer than the available input width | Shortened placeholders consistently (e.g. “Search patient, code or cabin”, “Search procedure or patient”, “Search accounts”) and aligned QA selectors; verified in refreshed screenshots | Fixed & verified |
 
 No Critical defects were found. All recorded defects were fixed before final verification. Test-authoring corrections made while writing the suites (e.g. using `resourceType=doctor` for the date-range audit assertion, adjusting the minimum expected unread notification count from 4 to 3, and correcting boundary values in unit assertions) were test-authoring corrections, not product defects.
 
