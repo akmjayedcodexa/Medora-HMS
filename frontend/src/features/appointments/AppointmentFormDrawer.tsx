@@ -20,7 +20,7 @@ const CLINIC_CLOSE_MIN = 20 * 60;
 const schema = z
   .object({
     patientId: z.number().int().positive('Select a patient.'),
-    doctorId: z.number({ invalid_type_error: 'Select a doctor.' }).int().positive('Select an available doctor.'),
+    doctorId: z.number({ error: 'Select a doctor.' }).int().positive('Select an available doctor.'),
     appointmentDate: z.string().min(1, 'Appointment date is required.'),
     startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Choose a start time.'),
     durationMinutes: z.coerce.number().int().refine((value) => [15, 30, 45, 60, 90, 120].includes(value), 'Choose a valid duration.'),

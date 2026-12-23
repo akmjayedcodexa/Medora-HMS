@@ -19,7 +19,7 @@ const THEATRE_CLOSE_MIN = 22 * 60;
 const schema = z
   .object({
     patientId: z.number().int().positive('Select a patient.'),
-    doctorId: z.number({ invalid_type_error: 'Select a surgeon.' }).int().positive('Select an available surgeon.'),
+    doctorId: z.number({ error: 'Select a surgeon.' }).int().positive('Select an available surgeon.'),
     operationName: z.string().trim().min(3, 'Enter the operation name.').max(180, 'Operation name is too long.'),
     operationDate: z.string().min(1, 'Operation date is required.'),
     startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Choose a start time.'),

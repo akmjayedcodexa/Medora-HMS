@@ -16,8 +16,8 @@ import { parseApiError } from '../../utils/errors';
 
 const schema = z.object({
   patientId: z.number().int().positive('Select a patient.'),
-  cabinId: z.number({ invalid_type_error: 'Select an available cabin.' }).int().positive('Select an available cabin.'),
-  doctorId: z.number({ invalid_type_error: 'Select an attending doctor.' }).int().positive('Select an attending doctor.'),
+  cabinId: z.number({ error: 'Select an available cabin.' }).int().positive('Select an available cabin.'),
+  doctorId: z.number({ error: 'Select an attending doctor.' }).int().positive('Select an attending doctor.'),
   expectedDischargeDate: z.string().optional(),
   admissionReason: z.string().trim().min(3, 'Enter the reason for admission.').max(255, 'Reason is too long.'),
   notes: z.string().trim().max(500, 'Notes must be 500 characters or fewer.').optional(),

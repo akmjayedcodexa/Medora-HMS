@@ -27,7 +27,7 @@ const schema = z.object({
     .min(4, 'License number must be at least 4 characters.')
     .max(40, 'License number is too long.')
     .regex(/^[A-Za-z0-9][A-Za-z0-9/-]*$/, 'Use letters, numbers, hyphens and slashes only.'),
-  departmentId: z.number({ invalid_type_error: 'Select a department.' }).int().positive('Select a department.'),
+  departmentId: z.number({ error: 'Select a department.' }).int().positive('Select a department.'),
   specialization: z.string().trim().min(2, 'Enter a specialization.').max(120, 'Specialization is too long.'),
   qualifications: z.string().trim().min(2, 'Enter qualifications.').max(255, 'Qualifications are too long.'),
   email: z.union([z.literal(''), z.string().trim().email('Enter a valid email address.')]).optional(),

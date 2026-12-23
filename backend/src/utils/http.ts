@@ -62,6 +62,14 @@ export function escapeLike(value: string): string {
   return value.replace(/[\\%_]/g, '\\$&');
 }
 
-export function validationDetails(issues: { path: (string | number)[]; message: string }[]): ErrorDetail[] {
-  return issues.map((issue) => ({ field: issue.path.join('.') || undefined, message: issue.message }));
+export function validationDetails(
+  issues: readonly { path: readonly PropertyKey[]; message: string }[],
+): ErrorDetail[] {
+  return issues.map((issue) => ({
+    field:
+      issue.path
+        .map((part) => (typeof part === 'symbol' ? (part.description ?? '') : String(part)))
+        .join('.') || undefined,
+    message: issue.message,
+  }));
 }
