@@ -10,14 +10,14 @@ import { cabinsApi } from '../../services/clinical';
 import type { Cabin, CabinType } from '../../types';
 import { parseApiError } from '../../utils/errors';
 
-const schema = z.object({
+export const schema = z.object({
   cabinNumber: z
     .string()
     .trim()
     .min(1, 'Cabin number is required.')
     .max(16, 'Cabin number must be 16 characters or fewer.')
     .regex(/^[A-Za-z0-9][A-Za-z0-9-]*$/, 'Use letters, numbers and hyphens only.'),
-  floor: z.coerce.number().int('Floor must be a whole number.').min(0, 'Floor cannot be negative.').max(100, 'Floor must be 100 or below.'),
+  floor: z.coerce.number<number>().int('Floor must be a whole number.').min(0, 'Floor cannot be negative.').max(100, 'Floor must be 100 or below.'),
   cabinType: z.enum(['general', 'vip', 'icu']),
   dailyRate: z.string().trim().regex(/^\d{1,8}(\.\d{1,2})?$/, 'Enter a daily rate with up to two decimal places.'),
   status: z.enum(['available', 'maintenance']),

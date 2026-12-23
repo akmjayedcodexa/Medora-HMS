@@ -427,7 +427,7 @@ function DepartmentKpi({
 /* ------------------------------------------------------------------ */
 /* Department create/edit dialog (validation and payload unchanged)    */
 /* ------------------------------------------------------------------ */
-const schema = z.object({
+export const schema = z.object({
   name: z.string().trim().min(2, 'Department name must be at least 2 characters.').max(100, 'Name is too long.'),
   code: z
     .string()

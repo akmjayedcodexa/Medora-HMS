@@ -19,7 +19,7 @@ const NAVY = '#10263C';
 const MUTED = '#64748B';
 const TEAL = '#0E9388';
 
-const schema = z.object({
+export const schema = z.object({
   fullName: z.string().trim().min(2, 'Enter the doctor’s full name.').max(120, 'Name is too long.'),
   licenseNumber: z
     .string()

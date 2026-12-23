@@ -14,7 +14,7 @@ import { cabinTypeLabel, doctorName, todayISO } from '../../utils/format';
 import { formatMoney } from '../../utils/money';
 import { parseApiError } from '../../utils/errors';
 
-const schema = z.object({
+export const schema = z.object({
   patientId: z.number().int().positive('Select a patient.'),
   cabinId: z.number({ error: 'Select an available cabin.' }).int().positive('Select an available cabin.'),
   doctorId: z.number({ error: 'Select an attending doctor.' }).int().positive('Select an attending doctor.'),

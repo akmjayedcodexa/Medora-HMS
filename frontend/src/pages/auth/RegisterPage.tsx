@@ -12,7 +12,7 @@ import { parseApiError } from '../../utils/errors';
 
 const strongPassword = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,72}$/;
 
-const schema = z
+export const schema = z
   .object({
     fullName: z.string().trim().min(2, 'Enter your full name.').max(120, 'Name is too long.'),
     email: z.string().trim().min(1, 'Email address is required.').email('Enter a valid email address.'),

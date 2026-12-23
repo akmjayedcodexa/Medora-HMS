@@ -578,7 +578,7 @@ function AccountKpi({
 // ---------------------------------------------------------------------------
 const strongPassword = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,72}$/;
 
-const createSchema = z.object({
+export const createSchema = z.object({
   fullName: z.string().trim().min(2, 'Enter the full name.').max(120, 'Name is too long.'),
   email: z.string().trim().min(1, 'Email is required.').email('Enter a valid email address.'),
   role: z.enum(['staff', 'admin', 'doctor']),
@@ -777,7 +777,7 @@ function AddAccountDialog({ open, onClose, onTemporaryPassword }: { open: boolea
   );
 }
 
-const editSchema = z.object({
+export const editSchema = z.object({
   fullName: z.string().trim().min(2, 'Enter the full name.').max(120, 'Name is too long.'),
   email: z.string().trim().min(1, 'Email is required.').email('Enter a valid email address.'),
   role: z.enum(['staff', 'admin', 'doctor']),

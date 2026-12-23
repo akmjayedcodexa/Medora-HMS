@@ -10,7 +10,7 @@ import { patientsApi } from '../../services/clinical';
 import type { Patient, PatientDetail } from '../../types';
 import { parseApiError } from '../../utils/errors';
 
-const schema = z.object({
+export const schema = z.object({
   allergies: z.string().trim().max(500, 'Allergies must be 500 characters or fewer.'),
   existingConditions: z.string().trim().max(1000, 'Existing conditions must be 1000 characters or fewer.'),
   medicalHistory: z.string().trim().max(2000, 'Medical history must be 2000 characters or fewer.'),

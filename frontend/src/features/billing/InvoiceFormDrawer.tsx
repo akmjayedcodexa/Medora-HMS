@@ -34,14 +34,14 @@ import {
 import { centsToMoney, formatMoney, lineTotalCents, moneyToCents } from '../../utils/money';
 import { parseApiError } from '../../utils/errors';
 
-const itemSchema = z.object({
+export const itemSchema = z.object({
   category: z.enum(['cabin', 'operation', 'additional_service']),
   description: z.string().trim().min(2, 'Describe this charge.').max(255, 'Description is too long.'),
-  quantity: z.coerce.number().int('Whole number').min(1, 'Minimum 1').max(9999, 'Maximum 9999'),
+  quantity: z.coerce.number<number>().int('Whole number').min(1, 'Minimum 1').max(9999, 'Maximum 9999'),
   unitPrice: z.string().trim().regex(/^\d{1,8}(\.\d{1,2})?$/, 'Amount, e.g. 150.00'),
 });
 
-const schema = z.object({
+export const schema = z.object({
   patientId: z.number().int().positive('Select a patient.'),
   admissionId: z.number().int().min(0),
   dueDate: z.string().min(1, 'Due date is required.'),

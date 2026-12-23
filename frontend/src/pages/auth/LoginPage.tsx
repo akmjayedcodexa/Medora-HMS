@@ -10,7 +10,7 @@ import { useToast } from '../../contexts/ToastContext';
 import { useDocumentTitle } from '../../hooks';
 import { parseApiError } from '../../utils/errors';
 
-const schema = z.object({
+export const schema = z.object({
   email: z.string().trim().min(1, 'Email address is required.').email('Enter a valid email address.'),
   password: z.string().min(1, 'Password is required.'),
 });

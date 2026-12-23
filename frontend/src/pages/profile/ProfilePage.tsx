@@ -20,14 +20,14 @@ import { formatDateTime } from '../../utils/format';
 import { accountRoleLabel, shortRoleLabel } from '../../utils/roles';
 import { parseApiError } from '../../utils/errors';
 
-const profileSchema = z.object({
+export const profileSchema = z.object({
   fullName: z.string().trim().min(2, 'Enter your full name.').max(120, 'Name is too long.'),
   email: z.string().trim().min(1, 'Email is required.').email('Enter a valid email address.'),
 });
 type ProfileValues = z.infer<typeof profileSchema>;
 
 const strongPassword = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,72}$/;
-const passwordSchema = z
+export const passwordSchema = z
   .object({
     currentPassword: z.string().min(1, 'Enter your current password.'),
     newPassword: z.string().min(8, 'Use at least 8 characters.').max(72, 'Password must be 72 characters or fewer.').regex(strongPassword, 'Include uppercase, lowercase, a number and a special character.'),

@@ -28,7 +28,7 @@ interface Props {
   onSaved?: (consultation: Consultation) => void;
 }
 
-const schema = z.object({
+export const schema = z.object({
   consultationAt: z.string().min(1, 'Consultation date and time is required.'),
   appointmentId: z.string().optional(),
   admissionId: z.string().optional(),

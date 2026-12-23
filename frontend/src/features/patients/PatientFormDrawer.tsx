@@ -17,7 +17,7 @@ const bloodGroups = ['unknown', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'
 
 const phoneRegex = /^[+\d][\d\s\-()]{6,24}$/;
 
-const schema = z
+export const schema = z
   .object({
     fullName: z.string().trim().min(2, 'Enter the patient’s full name.').max(120, 'Name is too long.'),
     dateOfBirth: z.string().min(1, 'Date of birth is required.'),
