@@ -50,7 +50,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { useForm } from 'react-hook-form';
+import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { format, isToday, isYesterday, isValid } from 'date-fns';
@@ -594,6 +594,7 @@ function AddAccountDialog({ open, onClose, onTemporaryPassword }: { open: boolea
   const [doctorId, setDoctorId] = useState<number | ''>('');
   const {
     register,
+    control,
     handleSubmit,
     reset,
     watch,
@@ -682,14 +683,20 @@ function AddAccountDialog({ open, onClose, onTemporaryPassword }: { open: boolea
           </Box>
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2, mt: 0.5 }}>
             <Box sx={{ gridColumn: { sm: 'span 2' } }}>
-              <TextField
-                label="Full name"
-                required
-                placeholder="e.g. Avery Stone"
-                error={Boolean(errors.fullName)}
-                helperText={errors.fullName?.message ?? (roleValue === 'doctor' ? 'Taken from the linked doctor record.' : undefined)}
-                disabled={roleValue === 'doctor'}
-                {...register('fullName')}
+              <Controller
+                name="fullName"
+                control={control}
+                render={({ field }) => (
+                  <TextField
+                    {...field}
+                    label="Full name"
+                    required
+                    placeholder="e.g. Avery Stone"
+                    error={Boolean(errors.fullName)}
+                    helperText={errors.fullName?.message ?? (roleValue === 'doctor' ? 'Taken from the linked doctor record.' : undefined)}
+                    disabled={roleValue === 'doctor'}
+                  />
+                )}
               />
             </Box>
             <TextField label="Work email" type="email" required placeholder="name@medora.health" error={Boolean(errors.email)} helperText={errors.email?.message} {...register('email')} />
@@ -726,6 +733,7 @@ function AddAccountDialog({ open, onClose, onTemporaryPassword }: { open: boolea
                       ? 'The doctor’s name becomes the account name automatically.'
                       : 'Each clinical doctor record can be linked to at most one user account.'
                   }
+                  InputLabelProps={{ shrink: true }}
                   SelectProps={{ displayEmpty: true }}
                   inputProps={{ 'aria-label': 'Linked doctor' }}
                 >
