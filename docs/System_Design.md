@@ -1,779 +1,633 @@
-# System Design and Development Report — Medora HMS
+# Medora HMS — System Design and Development Report
 
-**Version:** 1.0  
-**Date:** 21 December 2026  
-**Related documents:** [`SRS.md`](SRS.md) · [`Test_Report.md`](Test_Report.md) · [`README.md`](../README.md) · [`openapi.yaml`](../backend/openapi.yaml)
+**Nanjing University of Information Science & Technology (NUIST)**  
+**Software Project Development Training | Deliverable D-2**  
+**Project:** Medora Hospital Management System  
+**Version:** 1.1 (Revised design baseline) | **Application baseline:** `5cef64b` | **Date:** 23 December 2026
 
----
-
-## 1. System Architecture
-
-### 1.1 Three-Tier Architecture Diagram
-
-Source: [`docs/diagrams/architecture.mmd`](diagrams/architecture.mmd)
-
-```mermaid
-flowchart TB
-    subgraph CLIENT["Client — Web Browser (desktop, tablet, mobile)"]
-        direction LR
-        UI["React 18 + TypeScript SPA<br/>Vite · React Router · Material UI custom theme"]
-        STATE["TanStack Query server-state cache<br/>React Hook Form + Zod · Axios"]
-        UI <--> STATE
-    end
-
-    subgraph FRONTEND["Frontend application :5173"]
-        ROUTES["Route guards & lazy pages"]
-        AUTHCTX["AuthContext — access token in memory only"]
-        ROUTES --- AUTHCTX
-    end
-
-    subgraph API["Backend REST API :4000 — Express + TypeScript"]
-        direction TB
-        MW["Middleware<br/>Helmet · CORS · rate limits · JWT auth · RBAC · Zod validation"]
-        RT["Routes /api/*"]
-        CTRL["Controllers (HTTP mapping)"]
-        SVC["Services (business rules, transactions, audit, notifications)"]
-        REPO["Repositories (parameterised MySQL queries)"]
-        MW --> RT --> CTRL --> SVC --> REPO
-    end
-
-    subgraph DATA["Data & Documentation"]
-        MYSQL[("MySQL 8.4 · InnoDB<br/>14 tables · FKs · indexes · row locks")]
-        SWAGGER["Swagger UI<br/>/api/docs · 68 operations"]
-    end
-
-    STATE -- "HTTPS JSON + Bearer access token<br/>HttpOnly refresh cookie" --> MW
-    REPO --> MYSQL
-    API --- SWAGGER
-
-    style CLIENT fill:#eef4fb,stroke:#16324F,color:#162337
-    style FRONTEND fill:#f1faf9,stroke:#0D9488,color:#162337
-    style API fill:#fff8ec,stroke:#D97706,color:#162337
-    style DATA fill:#f8fafc,stroke:#64748B,color:#162337
-```
-
-![Three-tier architecture diagram](diagrams/architecture.png)
-
-### 1.2 Architecture Explanation
-
-Medora HMS is split into two independently installable, runnable and deployable applications plus a relational database.
-
-**Presentation tier — React SPA (`frontend/`)**
-
-- Vite serves the SPA on port 5173 and proxies `/api` to the backend during development, keeping cookies same-origin while preserving application independence. In production the SPA is a static bundle and calls the API via `VITE_API_URL`.
-- React Router 6 defines public auth routes and protected routes. `RequireAuth` redirects unauthenticated visitors to `/login`, preserving the intended destination; `RequireAdmin` hides `/admin/*` from staff (the API enforces authorisation independently).
-- Pages are lazily loaded with `React.lazy`; Vite splits the dashboard (Recharts) and each page into separate chunks.
-- Server state is owned by **TanStack Query**: query keys are structured per module (e.g. `['doctors', params]`, `['appointment', id]`), lists use `placeholderData: keepPreviousData` for flicker-free pagination, queries retry once and refetch on window focus, and mutations call `invalidateQueries()` so dashboard figures and lists reflect new records. Notification mark-read uses a safe optimistic update with rollback.
-- Form state is owned by **React Hook Form** with **Zod** resolvers; server `422` field details are mapped back onto the corresponding inputs, and business `409/400` messages are shown in a form-level alert.
-- `AuthContext` keeps the access token only in module memory and the current user in React state. Axios interceptors attach the Bearer token and transparently attempt a single refresh-and-retry on `401`.
-
-**Application tier — Express REST API (`backend/`)**
-
-| Layer | Directory | Responsibility |
+| Team member | Student ID | Role |
 | --- | --- | --- |
-| Routes | `src/routes/` | Map HTTP verbs and paths to controllers; apply middleware (auth, RBAC, validation, rate limits) |
-| Controllers | `src/controllers/` | Parse requests, call services, shape HTTP responses with the consistent envelope |
-| Services | `src/services/` | Business rules, transactions, concurrency control, audit and notification fan-out |
-| Repositories | `src/repositories/` | All SQL, parameter binding, row→DTO aliases, row locks |
-| Middleware | `src/middleware/` | Authentication, RBAC, Zod validation, login/registration/API rate limits, cookie-client verification, central error handling |
-| Config & utils | `src/config/`, `src/utils/` | Environment validation, MySQL pool, OpenAPI loader, `AppError`, fixed-precision money, schedule helpers, JWT, bcrypt, codes |
-| Docs | `openapi.yaml` | Complete OpenAPI 3.0.3 contract served at `/api/docs` |
+| JAYED A K M | 202353080098 | Team leader |
+| HOSSAIN MD ZUBAIR | 202353080110 | Team member |
+| INSAN ALI | 202353080096 | Team member |
+| AKTER NAHIDA | 202353080027 | Team member |
 
-Controllers remain thin. For example, `POST /api/admissions` validates input in middleware, delegates to `admissionService.admitPatient`, and returns `201` with the enriched admission. The service acquires row locks, enforces business rules, writes audit/notifications and returns data; the repository owns SQL. This keeps business rules testable and SQL isolated.
+<!-- body -->
 
-**Data tier — MySQL 8 (`database/`)**
+## Contents
 
-- InnoDB tables with foreign keys, unique constraints, check constraints, composite indexes and transactions.
-- Business identifiers (`PT-…`, `DOC-…`, `ADM-…`, `APT-…`, `OP-…`, `INV-…`) are unique, human-readable and generated with cryptographically strong random bytes.
-- All date/datetime values are returned as strings (`dateStrings: true`) and DECIMAL values as strings (`decimalNumbers: false`) to avoid JS timezone and floating-point issues.
+1. Purpose and design scope
+2. System architecture and implementation structure
+3. Database design and entity relationships
+4. REST API design and endpoint specification
+5. Core workflows and integrity controls
+6. User interface design and implementation evidence
+7. Security, quality and deployment design
+8. Requirements traceability and deliverable verification
+9. References
 
-### 1.3 Request Lifecycle
+## 1. Purpose and design scope
 
-1. React component calls a typed service function → Axios request (`withCredentials: true`, `X-Requested-With: medora-web`, `Authorization: Bearer …`).
-2. Helmet and CORS middleware run; JSON body parsed (1 MB limit); API rate limiter applies.
-3. Route-level middleware: `authenticate` verifies JWT, checks `revoked_tokens`, loads the user, validates status and `token_version`, attaches `req.auth`; `requireRole` applies to admin routes; `validateBody`/`validateQuery` parses with Zod (unknown fields rejected).
-4. Controller calls service; service performs rules and transactions through repositories.
-5. Service/controller returns `{ success: true, data, meta? }`; known failures throw `AppError(status, code, message, details?)`.
-6. Central error handler serialises `AppError`, Zod, malformed JSON, MySQL integrity/locking errors to the standard error envelope; unexpected errors are logged and returned as generic 500.
-7. Axios passes errors to TanStack Query; UI shows form-level/field errors, toasts or retryable error states. On `401` (non-auth endpoint) Axios calls refresh once and retries.
+This document describes the architecture, persistence model, application interfaces, workflow design and user interface of Medora HMS. It complements the completed Software Requirements Specification (D-1, version 1.2) [2]. It documents the implemented application at source baseline 5cef64b [3], rather than introducing new features. This is the D-2 design deliverable under the Software Project Development Training course [1].
 
-### 1.4 Key Architecture Decisions
+Medora supports administrator, operational staff and doctor accounts. Patients are managed records, not users of a public patient portal. Staff manage operational records and billing; clinical access is limited to administrators and appropriately authorized doctors. The doctor-facing workspace is scoped to assigned or otherwise authorized care relationships. Payment recording is internal bookkeeping, not a payment gateway.
 
-| Decision | Rationale |
+### 1.1 Design deliverables
+
+| Course requirement | Location in D-2 |
 | --- | --- |
-| Access token in memory + refresh cookie | Mitigates XSS token theft from `localStorage`; refresh cookie is unreadable by JavaScript and restricted to `/api/auth`. |
-| Access + refresh token rotation with `revoked_tokens` | Enables secure logout and replay detection while keeping access tokens short-lived. |
-| `users.token_version` | Instantly invalidates every token for an account on block or password change without scanning token tables. |
-| Per-request DB account check | Guarantees blocked users cannot continue with a previously issued JWT and role changes take effect immediately. |
-| Named advisory locks for scheduling | Prevents concurrent requests from both passing overlap checks before either commits; held until commit/rollback. |
-| Row locks (`SELECT … FOR UPDATE`) for cabins/invoices | Serialises allocation of the same cabin and invoice generation/payment/delivery on the same records. |
-| `DECIMAL(12,2)` + BigInt cents | Avoids floating-point financial errors; helper functions are unit-tested. |
-| Derived totals not stored | Invoice totals, balances, occupancy rates and age are computed from source rows/items, keeping the schema normalized. |
-| Soft archive for doctors/patients | Preserves clinical and financial history referenced by appointments, admissions, operations and invoices. |
+| Three-tier architecture diagram | Section 2, Figure 1 |
+| Entity–relationship diagram | Section 3, Figures 2–5 and complete physical FK map |
+| API endpoint table: path, method, parameters, response | Section 4; 80 application operations |
+| UI wireframes (minimum 5 screens) | Section 6; eight updated wireframes and nine authentic screenshots |
 
----
+The four ER views divide the same physical schema into readable domains; the relationship register covers every declared foreign key across the domains. The eight schematic wireframes are paired with genuine local-system screenshots supplied on 23 December 2026; the ninth screenshot is supplemental. The test report and formal execution evidence belong to the subsequent testing deliverable.
 
-## 2. Database Design
+## 2. System architecture and implementation structure
 
-### 2.1 ER Diagram
+### 2.1 Three-tier architecture
 
-Source: [`docs/diagrams/er-diagram.mmd`](diagrams/er-diagram.mmd)
+The application follows a three-tier separation: a browser-based presentation layer, an Express application layer and relational persistence. The browser never connects directly to MySQL. The backend is the authority for authorization and business constraints; hiding a UI action is not a substitute for an API permission check.
 
-```mermaid
-erDiagram
-    USERS {
-        BIGINT id PK
-        VARCHAR full_name
-        VARCHAR email UK
-        VARCHAR password_hash
-        ENUM role "admin | staff"
-        ENUM status "pending | active | blocked | rejected"
-        INT token_version
-        BIGINT approved_by FK
-    }
-    DEPARTMENTS {
-        BIGINT id PK
-        VARCHAR name UK
-        VARCHAR code UK
-        VARCHAR location
-        VARCHAR phone
-    }
-    DOCTORS {
-        BIGINT id PK
-        VARCHAR doctor_code UK
-        VARCHAR full_name
-        VARCHAR license_number UK
-        BIGINT department_id FK
-        VARCHAR specialization
-        ENUM availability_status
-        DATE joined_date
-        BOOLEAN is_archived
-    }
-    PATIENTS {
-        BIGINT id PK
-        VARCHAR patient_code UK
-        VARCHAR full_name
-        DATE date_of_birth
-        ENUM gender
-        VARCHAR phone
-        ENUM blood_group
-        ENUM status "active | admitted | discharged | archived"
-        BIGINT created_by FK
-    }
-    CABINS {
-        BIGINT id PK
-        VARCHAR cabin_number UK
-        INT floor
-        ENUM cabin_type "general | vip | icu"
-        DECIMAL_10_2 daily_rate
-        ENUM status "available | occupied | maintenance"
-    }
-    APPOINTMENTS {
-        BIGINT id PK
-        VARCHAR appointment_code UK
-        BIGINT patient_id FK
-        BIGINT doctor_id FK
-        BIGINT department_id FK
-        DATE appointment_date
-        TIME start_time
-        TIME end_time
-        ENUM status "scheduled | completed | cancelled | no_show"
-        BIGINT created_by FK
-    }
-    ADMISSIONS {
-        BIGINT id PK
-        VARCHAR admission_code UK
-        BIGINT patient_id FK
-        BIGINT cabin_id FK
-        BIGINT doctor_id FK
-        DATETIME admitted_at
-        DATETIME discharged_at
-        ENUM status "admitted | discharged"
-        BIGINT created_by FK
-    }
-    OPERATIONS {
-        BIGINT id PK
-        VARCHAR operation_code UK
-        BIGINT patient_id FK
-        BIGINT doctor_id FK
-        VARCHAR operation_name
-        DATE operation_date
-        TIME start_time
-        TIME end_time
-        DECIMAL_12_2 cost
-        ENUM status "scheduled | completed | cancelled"
-        BIGINT created_by FK
-    }
-    INVOICES {
-        BIGINT id PK
-        VARCHAR invoice_number UK
-        BIGINT patient_id FK
-        BIGINT admission_id FK "UK - one invoice per admission"
-        ENUM status "unpaid | paid"
-        DATE issued_date
-        DATE due_date
-        DATETIME paid_at
-        BIGINT created_by FK
-    }
-    INVOICE_ITEMS {
-        BIGINT id PK
-        BIGINT invoice_id FK
-        ENUM category "cabin | operation | additional_service"
-        VARCHAR description
-        INT quantity
-        DECIMAL_12_2 unit_price
-        ENUM source_type "manual | admission | operation"
-        BIGINT source_id "logical reference"
-    }
-    INVOICE_PAYMENTS {
-        BIGINT id PK
-        BIGINT invoice_id FK "UK"
-        DECIMAL_12_2 amount
-        ENUM payment_method
-        VARCHAR reference
-        BIGINT received_by FK
-        DATETIME paid_at
-    }
-    ACTIVITY_LOGS {
-        BIGINT id PK
-        BIGINT user_id FK
-        VARCHAR action
-        VARCHAR resource_type
-        VARCHAR resource_id
-        VARCHAR description
-        VARCHAR ip_address
-        TIMESTAMP created_at
-    }
-    REVOKED_TOKENS {
-        VARCHAR jti PK
-        BIGINT user_id FK
-        ENUM token_type "access | refresh"
-        DATETIME expires_at
-    }
-    NOTIFICATIONS {
-        BIGINT id PK
-        BIGINT user_id FK
-        VARCHAR type
-        VARCHAR title
-        VARCHAR message
-        VARCHAR link
-        BOOLEAN is_read
-    }
+![Figure 1. Three-tier Medora HMS architecture.](diagrams/d2-architecture.png)
 
-    USERS ||--o{ USERS : "approves"
-    USERS ||--o{ ACTIVITY_LOGS : "performs"
-    USERS ||--o{ REVOKED_TOKENS : "owns"
-    USERS ||--o{ NOTIFICATIONS : "receives"
-    USERS ||--o{ PATIENTS : "registers"
-    USERS ||--o{ APPOINTMENTS : "books"
-    USERS ||--o{ ADMISSIONS : "records"
-    USERS ||--o{ OPERATIONS : "schedules"
-    USERS ||--o{ INVOICES : "issues"
-    USERS ||--o{ INVOICE_PAYMENTS : "receives"
+*Figure 1. Three-tier Medora HMS architecture.*
 
-    DEPARTMENTS ||--o{ DOCTORS : "employs"
-    DEPARTMENTS ||--o{ APPOINTMENTS : "classifies"
-    DOCTORS ||--o{ APPOINTMENTS : "consultant"
-    DOCTORS ||--o{ ADMISSIONS : "attends"
-    DOCTORS ||--o{ OPERATIONS : "surgeon"
+### 2.2 Component responsibilities
 
-    PATIENTS ||--o{ APPOINTMENTS : "attends"
-    PATIENTS ||--o{ ADMISSIONS : "undergoes"
-    PATIENTS ||--o{ OPERATIONS : "undergoes"
-    PATIENTS ||--o{ INVOICES : "is billed"
+| Component | Responsibility |
+| --- | --- |
+| Presentation tier | React 18 and TypeScript render the single-page application. Material UI provides forms, tables, dialogs, menus and responsive layouts. React Router controls navigation and role-specific screen access. Recharts visualizes operational analytics. |
+| Client state and transport | AuthContext manages signed-in identity; TanStack Query handles server data and cache invalidation. React Hook Form and Zod support input validation. Axios sends requests to the API, including authorization and credentialed refresh requests. |
+| Application tier | Node.js and Express expose REST routes. Middleware checks authentication, authorization and input; controllers translate HTTP requests; services implement business rules; repositories and database helpers perform parameterized SQL. |
+| Data tier | MySQL 8/InnoDB stores relational records using primary keys, foreign keys, constraints and indexed lookups. Transactions protect cross-table updates. Migration scripts evolve the database without ordinary startup resetting data. |
+| Media storage | The backend processes JPEG, PNG and WebP uploads, normalizes photos, and stores files on its configured filesystem. Database rows contain references, not uploaded binary blobs. Patient/user photos are served through authorized endpoints; doctor clinician photos use the configured doctor media route. |
 
-    CABINS ||--o{ ADMISSIONS : "accommodates"
-    ADMISSIONS ||--o| INVOICES : "settled by"
-    INVOICES ||--|{ INVOICE_ITEMS : "contains"
-    INVOICES ||--o| INVOICE_PAYMENTS : "is paid by"
-```
+### 2.3 Implementation organization
 
-![Entity-Relationship diagram](diagrams/er-diagram.png)
+The repository separates frontend and backend packages. The API is mounted under /api and the frontend development server forwards API and upload traffic to the backend. Modules are organized by domain so UI, validators, controllers, services and repositories can evolve without mixing display and database concerns.
 
-> `invoice_items.source_id` is a logical reference to an admission or operation used to prevent duplicate auto-generated lines; it is intentionally not a foreign key because the column is polymorphic. All other relationships are physical InnoDB foreign keys.
+| Location | Purpose |
+| --- | --- |
+| frontend/src/pages, features, layouts | Page-level workspaces, feature modules and shared app shell. |
+| frontend/src/components, hooks, contexts | Reusable forms, avatars, controls, navigation and authentication. |
+| frontend/src/services, types, utils | HTTP contracts, client models and shared helpers. |
+| backend/src/routes, controllers | HTTP routing, request/response adaptation and role guards. |
+| backend/src/middleware, validators | Authentication, role checks, validation, upload limits and error handling. |
+| backend/src/services, repositories | Domain workflows, privacy filtering, database queries and transaction handling. |
+| backend/src/config, scripts; database | Runtime configuration, schema, seed, migrations and database initialization. |
+| backend tests and frontend tests | Automated verification of workflows, authorization and application behavior; execution evidence recorded separately. |
 
-### 2.2 Table Catalogue
+### 2.4 Typical request lifecycle
 
-| # | Table | Purpose | Selected constraints & indexes |
+1. A user acts on a screen. The client validates the form and sends a JSON or multipart request.
+2. Express resolves the route and checks relevant authentication, current account status and role. Resource-level permission is checked on the server.
+3. Zod validates query/body data. The service performs business rules, permissions and transactional checks where needed.
+4. Repositories issue parameterized SQL and return records; the service constructs the role-appropriate response.
+5. The controller returns the success or error envelope. TanStack Query refreshes affected cached data; the UI presents the resulting state and feedback.
+
+## 3. Database design and entity relationships
+
+### 3.1 Physical design
+
+The release schema contains 17 application-domain tables. The following ER views show primary keys (PK), foreign keys (FK) and significant attributes, with one-to-many relationships unless constrained by uniqueness. Nullable foreign keys are optional; the complete key and deletion register in Section 3.4 is the authoritative cross-domain reference. Migration tracking is infrastructure metadata, not an application-domain entity.
+
+The design uses separate master entities, transactional records and append-only clinical revisions. Financial records derive from invoice lines and payment records; snapshots such as unit rates and clinical before/after values intentionally preserve historical meaning. Related statuses and assignment snapshots are maintained by application rules rather than treated as independent sources of truth. The schema aims for normalized master and transactional data, with deliberate historical snapshots; no formal proof of strict third normal form is claimed.
+
+<!-- pagebreak -->
+
+### 3.2 Entity relationship views
+
+#### 3.2.1 Care relationship view
+
+![Figure 2. Care and scheduling: departments, clinicians, patients, appointments, cabins, admissions and operations.](diagrams/d2-er-care.png)
+
+*Figure 2. Care and scheduling: departments, clinicians, patients, appointments, cabins, admissions and operations.*
+
+See the complete foreign-key register for creator, approver and other cross-domain relationships omitted from this view for readability.
+
+<!-- pagebreak -->
+
+#### 3.2.2 Billing relationship view
+
+![Figure 3. Billing: patients, admissions, invoices, itemized charges and payment records.](diagrams/d2-er-billing.png)
+
+*Figure 3. Billing: patients, admissions, invoices, itemized charges and payment records.*
+
+See the complete foreign-key register for creator, approver and other cross-domain relationships omitted from this view for readability.
+
+<!-- pagebreak -->
+
+#### 3.2.3 Clinical relationship view
+
+![Figure 4. Clinical records: authorized patient care, consultations, revisions and history.](diagrams/d2-er-clinical.png)
+
+*Figure 4. Clinical records: authorized patient care, consultations, revisions and history.*
+
+See the complete foreign-key register for creator, approver and other cross-domain relationships omitted from this view for readability.
+
+<!-- pagebreak -->
+
+#### 3.2.4 Identity relationship view
+
+![Figure 5. Identity and governance: users, linked doctors, notifications, revoked tokens and audit logs.](diagrams/d2-er-identity.png)
+
+*Figure 5. Identity and governance: users, linked doctors, notifications, revoked tokens and audit logs.*
+
+See the complete foreign-key register for creator, approver and other cross-domain relationships omitted from this view for readability.
+
+<!-- pagebreak -->
+
+### 3.3 Entity dictionary
+
+| Entity | Primary / unique keys | Other stored fields (excluding common timestamps) |
+| --- | --- | --- |
+| users | PK: id; unique: email, doctor_id | full_name, email, password_hash, role, status, photo_path, doctor_id, token_version, approved_by, approved_at, last_login_at |
+| departments | PK: id; unique: name, code | name, code, description, location, phone |
+| doctors | PK: id; unique: doctor_code, license_number | doctor_code, full_name, license_number, department_id, specialization, qualifications, photo_path, email, phone, availability_status, joined_date, is_archived, archived_at |
+| patients | PK: id; unique: patient_code | patient_code, full_name, date_of_birth, gender, phone, email, address, blood_group, emergency_contact_name, emergency_contact_phone, photo_path, allergies, existing_conditions, medical_history, clinical_version, status, archived_at, created_by |
+| cabins | PK: id; unique: cabin_number | cabin_number, floor, cabin_type, daily_rate, status, notes |
+| appointments | PK: id; unique: appointment_code | appointment_code, patient_id, doctor_id, department_id, appointment_date, start_time, end_time, status, reason, notes, created_by |
+| admissions | PK: id; unique: admission_code | admission_code, patient_id, cabin_id, doctor_id, admitted_at, expected_discharge_date, discharged_at, status, admission_reason, notes, discharge_notes, created_by |
+| operations | PK: id; unique: operation_code | operation_code, patient_id, doctor_id, operation_name, operation_date, start_time, end_time, cost, status, notes, created_by |
+| invoices | PK: id; unique: invoice_number, admission_id | invoice_number, patient_id, admission_id, status, issued_date, due_date, paid_at, notes, created_by |
+| invoice_items | PK: id; unique composite: (invoice_id, category, source_type, source_id) | invoice_id, category, description, quantity, unit_price, source_type, source_id |
+| invoice_payments | PK: id; unique: invoice_id | invoice_id, amount, payment_method, reference, received_by, paid_at |
+| activity_logs | PK: id; unique: — | user_id, action, resource_type, resource_id, description, ip_address |
+| revoked_tokens | PK: jti; unique: — | user_id, token_type, expires_at, revoked_at |
+| notifications | PK: id; unique: — | user_id, type, title, message, link, resource_type, resource_id, patient_id, is_read |
+| consultations | PK: id; unique: — | patient_id, doctor_id, appointment_id, admission_id, consultation_at, chief_complaint, clinical_observations, diagnosis, treatment_plan, follow_up_date, additional_notes, status, finalized_at, created_by |
+| consultation_revisions | PK: id; unique composite: (consultation_id, version) | consultation_id, version, snapshot, reason, changed_by, changed_at |
+| patient_clinical_history | PK: id; unique composite: (patient_id, version) | patient_id, version, previous_allergies, previous_existing_conditions, previous_medical_history, new_allergies, new_existing_conditions, new_medical_history, changed_fields, changed_by_user_id, changed_by_role, doctor_id, change_source, changed_at |
+
+PK values are unsigned numeric identities except revoked_tokens.jti, which is a token identifier. The full column types, nullability, defaults, indexes and CHECK constraints are defined by the release SQL schema and migrations [3]. Tables whose rows do not have common created_at/updated_at fields retain only their actual time attributes.
+
+### 3.4 Complete physical foreign-key register
+
+Each row represents a child-to-parent reference. Required or optional ownership is based on the child column nullability. A unique foreign key limits the parent to at most one child for that relation. Child columns generally permit many children per parent otherwise. All declared relationships use ON UPDATE CASCADE; the action below is ON DELETE.
+
+| Child column | Parent key | Cardinality | On delete |
 | --- | --- | --- | --- |
-| 1 | `users` | Staff/admin accounts, approval, session version | `UNIQUE(email)`, `idx_users_status`, `idx_users_role_status`, self-FK `approved_by` |
-| 2 | `departments` | Clinical departments | `UNIQUE(name)`, `UNIQUE(code)` |
-| 3 | `doctors` | Clinician records | `UNIQUE(doctor_code)`, `UNIQUE(license_number)`, FK `department_id` RESTRICT, indexes on department/availability/name |
-| 4 | `patients` | Patient demographics and current status | `UNIQUE(patient_code)`, indexes on name/phone/status/created_at |
-| 5 | `cabins` | Inpatient rooms and rates | `UNIQUE(cabin_number)`, check daily rate ≥ 0, floor 0–100, indexes on status/floor/type |
-| 6 | `appointments` | Outpatient bookings | FKs patient/doctor/department/creator RESTRICT/SET NULL, composite `(doctor_id, appointment_date, status, start_time, end_time)`; check `end_time > start_time` |
-| 7 | `admissions` | Inpatient stays | FKs patient/cabin/doctor RESTRICT, check `discharged_at ≥ admitted_at`, indexes `(patient_id,status)`, `(cabin_id,status)`, admitted_at |
-| 8 | `operations` | Surgical procedures | FKs patient/doctor, composite doctor/date/status index, check cost ≥ 0 and `end_time > start_time` |
-| 9 | `invoices` | Invoice headers; totals derived from items/payments | `UNIQUE(invoice_number)`, **`UNIQUE(admission_id)`**, check `due_date ≥ issued_date`, indexes patient/status+due/issued |
-| 10 | `invoice_items` | Itemised charge lines | FK invoice CASCADE, `UNIQUE(invoice_id, category, source_type, source_id)` to prevent duplicate auto lines, checks quantity > 0 and unit_price ≥ 0 |
-| 11 | `invoice_payments` | Append-only payment history | `UNIQUE(invoice_id)`, FK invoice RESTRICT, FK receiver SET NULL, check amount > 0, index paid_at |
-| 12 | `activity_logs` | Audit trail | FK user SET NULL, indexes user/action/resource/created_at |
-| 13 | `revoked_tokens` | JWT revocation list | PK `jti`, FK user CASCADE, indexes user/expires_at |
-| 14 | `notifications` | User-targeted real events | FK user CASCADE, index `(user_id, is_read, created_at)` |
-
-`invoice_payments` and `notifications` are additions to the minimum required list, justified by the payment-history and notification-center requirements.
-
-### 2.3 Normalization (3NF) Analysis
-
-**First Normal Form (1NF)** — Every column stores a single atomic value: no repeating groups or comma-separated lists. Multi-valued facts are separated into rows: phone numbers are single attributes per entity (one phone per patient/doctor as a business rule); multiple invoice charges are rows in `invoice_items`; multiple payments are rows in `invoice_payments`; multiple notifications are rows in `notifications`.
-
-**Second Normal Form (2NF)** — Every table has a single-column surrogate primary key `id` (or `jti` for `revoked_tokens`), so there are no non-key attributes partially dependent on part of a composite key. Natural identifiers (patient code, license number, email, invoice number) are implemented as `UNIQUE` alternate keys.
-
-**Third Normal Form (3NF)** — No non-key attribute depends transitively on another non-key attribute:
-
-- Department name/code exist only in `departments`; doctors and appointments store `department_id` and join when needed. (An appointment also stores `department_id` as a deliberate historical snapshot of the doctor's department at booking time; it does not store department name or location.)
-- Doctor, patient, cabin, and user descriptive data are stored once in their own tables; appointments, admissions, operations and invoices reference them by FK. Queries join to produce names.
-- **Derived values are not stored:** invoice subtotal/total is `SUM(quantity × unit_price)` from `invoice_items`; amount paid is `SUM(amount)` from `invoice_payments`; balance due is their difference; cabin occupancy summary is aggregated from `cabins.status`; patient age is computed from `date_of_birth`; operation end time is computed from start time + duration at write time and validated.
-- Status columns (`patients.status`, `cabins.status`, `invoices.status`, `admissions.status`) represent current lifecycle state of their own entity, not duplicated attributes of another entity. They are maintained atomically inside the same transaction as the event that changes them (for example, admission updates admission + cabin + patient together).
-- `activity_logs` records an immutable historical event snapshot (description text at the time of action). This is an intentional audit-record practice, not an update anomaly.
-- `invoice_items.source_id` is a logical provenance reference, not a duplicated attribute from another table.
-- `invoices.admission_id` is a nullable FK with a UNIQUE constraint enforcing the real-world rule "at most one invoice per admission".
-
-**Normal forms achieved:** 1NF, 2NF, 3NF, and BCNF for all tables (every determinant is a candidate key).
-
-### 2.4 Money, Dates and Naming Conventions
-
-- All monetary columns use `DECIMAL(10,2)` (cabin daily rate) or `DECIMAL(12,2)` (operation cost, invoice items, payments). `SUM`/`CAST` results are returned as strings and never parsed to binary floating point for arithmetic.
-- Tables: plural `snake_case`; columns: `snake_case`; foreign keys `<entity>_id`; primary keys `id`; timestamps `created_at`, `updated_at`; business codes `*_code` / `*_number`; booleans prefixed `is_` or `has_`.
-- Engine `InnoDB`, charset `utf8mb4`, collation `utf8mb4_unicode_ci`.
-
-### 2.5 Transactions, Locking and Safe Deletion
-
-| Workflow | Transaction & concurrency mechanism | Failure handling |
-| --- | --- | --- |
-| Book/reschedule appointment; schedule/edit operation | Named advisory locks `medora:slot:doc:{doctorId}:{date}` then `medora:slot:pat:{patientId}:{date}` via `GET_LOCK(..., 5)` inside the transaction, held until after commit; overlap queries for both doctor and patient across appointments and operations | Lock timeout → `409 SLOT_BUSY`; overlap → `409 DOCTOR_SCHEDULE_CONFLICT` / `PATIENT_SCHEDULE_CONFLICT`; rollback and locks released in `finally` |
-| Admit patient | `withTransaction`; lock patient row `FOR UPDATE`, then cabin row `FOR UPDATE`; verify patient not admitted/archived, cabin `available`, doctor available; insert admission; update cabin `occupied`; update patient `admitted`; audit + notifications | Losing concurrent request observes `occupied` after waiting and receives `409 CABIN_OCCUPIED`; all changes roll back |
-| Discharge patient | Locks acquired in same order (patient, cabin, admission) to prevent deadlocks; mark admission discharged; cabin `available`; patient `discharged`; audit + notifications | Already discharged → `409 ADMISSION_ALREADY_DISCHARGED` |
-| Create invoice | Lock linked admission row `FOR UPDATE`; verify discharged, same patient, no existing invoice; compute charges; insert header + items; audit + notifications | Duplicate blocked by row lock, service check and `UNIQUE(admission_id)` |
-| Update invoice / pay invoice / delete invoice | Lock invoice row `FOR UPDATE`; check payable/editability; compute total from items; insert payment + update header atomically | Paid invoice edit/delete/pay-again → `409`; duplicate payment prevented by check + `UNIQUE(invoice_id)` |
-| Account status changes | Lock target user row `FOR UPDATE`; count other active admins where needed; update status; increment `token_version` when blocking; audit | Self-block/self-role change/final admin → `409` |
-
-Deletion policy:
-
-- `doctors` and `patients` are **archived/restored**, never hard-deleted, preserving clinical and financial history.
-- `departments` can be deleted only when unreferenced; foreign keys also enforce `RESTRICT`.
-- `cabins` can be deleted only when not occupied and no admission references them; otherwise history is protected.
-- `invoices` can be deleted only while unpaid (no payments); `invoice_items` cascade only with their unpaid invoice.
-- `invoice_payments` use `ON DELETE RESTRICT` and `activity_logs`/creator references use `ON DELETE SET NULL` to preserve records even if an account were ever removed.
-
-### 2.6 Indexing Strategy
-
-- Composite indexes match frequent filter + sort paths: `appointments(doctor_id, appointment_date, status, start_time, end_time)`, `appointments(patient_id, appointment_date)`, `admissions(patient_id, status)`, `admissions(cabin_id, status)`, `operations(doctor_id, operation_date, status, start_time, end_time)`, `invoices(status, due_date)`, `notifications(user_id, is_read, created_at)`, `activity_logs(created_at)`.
-- Unique indexes enforce natural keys and one-invoice-per-admission / one-payment-per-invoice invariants.
-
-### 2.7 Seed Data Design
-
-`database/seed.sql` is deterministic and uses expressions such as `DATE_SUB(CURDATE(), INTERVAL 4 DAY)` and `DATE_SUB(NOW(), INTERVAL 6 DAY)` so that any day the seed is loaded, the dashboard has today's appointments, upcoming operations, active admissions, recent registrations and payments in the last 7/30 days. All names, contacts (`.example` emails) and clinical details are fictional.
-
----
-
-## 3. API Specification
-
-The complete OpenAPI 3.0.3 specification is maintained in [`backend/openapi.yaml`](../backend/openapi.yaml) and rendered at `/api/docs`. It documents **45 paths and 68 operations** with authentication requirements, parameters, request bodies, success structures and error responses.
-
-### 3.1 Conventions
-
-- Base URL: `http://localhost:4000/api`
-- Content type: `application/json`
-- Success: `{ "success": true, "data": …, "meta": … }`
-- Error: `{ "success": false, "error": { "code", "message", "details?": [{ "field", "message" }] } }`
-- Authentication: `Authorization: Bearer <accessToken>` except `/api/health`, `/api/auth/register`, `/api/auth/login`, `/api/auth/refresh`; logout accepts optional bearer + refresh cookie. Cookie endpoints require `X-Requested-With: medora-web`.
-- Protected lists accept `page`, `limit`, `sortBy`, `sortOrder`, plus documented filters. `meta` includes `page`, `limit`, `total`, `totalPages` and optional module summaries/counts/facets.
-- Money values are decimal strings (e.g. `"3450.30"`). Unknown request body fields are rejected with `422`.
-
-### 3.2 Endpoint Catalogue
-
-| Module | Method & Path | Auth | Purpose | Success | Common errors |
-| --- | --- | --- | --- | --- | --- |
-| Health | `GET /api/health` | Public | Liveness | 200 | — |
-| Auth | `POST /api/auth/register` | Public + limiter | Submit staff registration (pending) | 201 | 409, 422, 429 |
-| Auth | `POST /api/auth/login` | Public + limiter | Sign in, issue access token + refresh cookie | 200 | 401, 403, 422, 429 |
-| Auth | `POST /api/auth/refresh` | Refresh cookie + client header | Rotate refresh token, issue new access token | 200 | 401, 403 |
-| Auth | `POST /api/auth/logout` | Bearer/cookie + client header | Revoke tokens, clear cookie, audit | 204 | 403 |
-| Auth | `GET /api/auth/me` | Bearer | Current account | 200 | 401, 403 |
-| Profile | `GET /api/profile` | Bearer | Own profile | 200 | 401 |
-| Profile | `PUT /api/profile` | Bearer | Update own name/email | 200 | 401, 409, 422 |
-| Profile | `PATCH /api/profile/password` | Bearer | Change password, invalidate sessions | 200 | 400, 401, 422 |
-| Dashboard | `GET /api/dashboard` | Bearer | Metrics, charts, worklists (`range` or `from`/`to`) | 200 | 401, 422 |
-| Notifications | `GET /api/notifications` | Bearer | Own notifications + unread count | 200 | 401 |
-| Notifications | `POST /api/notifications/read-all` | Bearer | Mark all own read | 200 | 401 |
-| Notifications | `PATCH /api/notifications/{id}/read` | Bearer | Mark one own read | 200 | 401, 404 |
-| Search | `GET /api/search?q=` | Bearer | Global lookup | 200 | 401, 422 |
-| Users | `GET /api/users` | Admin | Accounts + status counts | 200 | 401, 403, 422 |
-| Users | `POST /api/users` | Admin | Create active account (optional generated password) | 201 | 401, 403, 409, 422 |
-| Users | `GET /api/users/{id}` | Admin | One account | 200 | 401, 403, 404 |
-| Users | `PUT /api/users/{id}` | Admin | Update name/email/role | 200 | 401, 403, 404, 409, 422 |
-| Users | `POST /api/users/{id}/approve` | Admin | Activate pending account | 200 | 401, 403, 404, 409 |
-| Users | `POST /api/users/{id}/reject` | Admin | Reject pending account | 200 | 401, 403, 404, 409 |
-| Users | `POST /api/users/{id}/block` | Admin | Block active account, revoke all sessions | 200 | 401, 403, 404, 409 |
-| Users | `POST /api/users/{id}/unblock` | Admin | Reactivate blocked account | 200 | 401, 403, 404, 409 |
-| Departments | `GET /api/departments` | Bearer | List/search departments | 200 | 401, 422 |
-| Departments | `POST /api/departments` | Bearer | Create | 201 | 401, 409, 422 |
-| Departments | `GET /api/departments/{id}` | Bearer | Read one | 200 | 401, 404 |
-| Departments | `PUT /api/departments/{id}` | Bearer | Update | 200 | 401, 404, 409, 422 |
-| Departments | `DELETE /api/departments/{id}` | Bearer | Delete when unreferenced | 204 | 401, 404, 409 |
-| Doctors | `GET /api/doctors` | Bearer | Search/filter/sort/paginate | 200 | 401, 422 |
-| Doctors | `POST /api/doctors` | Bearer | Create | 201 | 401, 409, 422 |
-| Doctors | `GET /api/doctors/{id}` | Bearer | Profile + stats + schedule | 200 | 401, 404 |
-| Doctors | `PUT /api/doctors/{id}` | Bearer | Update (not archived) | 200 | 401, 404, 409, 422 |
-| Doctors | `PATCH /api/doctors/{id}/availability` | Bearer | Change availability | 200 | 401, 404, 409, 422 |
-| Doctors | `DELETE /api/doctors/{id}` | Bearer | Archive safely | 204 | 401, 404, 409 |
-| Doctors | `PATCH /api/doctors/{id}/restore` | Bearer | Restore archived | 200 | 401, 404, 409 |
-| Patients | `GET /api/patients` | Bearer | Search/filter/sort/paginate | 200 | 401, 422 |
-| Patients | `POST /api/patients` | Bearer | Register | 201 | 401, 422 |
-| Patients | `GET /api/patients/{id}` | Bearer | Profile + clinical/financial history | 200 | 401, 404 |
-| Patients | `PUT /api/patients/{id}` | Bearer | Update (not archived) | 200 | 401, 404, 409, 422 |
-| Patients | `DELETE /api/patients/{id}` | Bearer | Archive safely | 204 | 401, 404, 409 |
-| Patients | `PATCH /api/patients/{id}/restore` | Bearer | Restore archived | 200 | 401, 404, 409 |
-| Appointments | `GET /api/appointments` | Bearer | List/calendar with filters | 200 | 401, 422 |
-| Appointments | `POST /api/appointments` | Bearer | Book with conflict detection | 201 | 401, 409, 422 |
-| Appointments | `GET /api/appointments/{id}` | Bearer | Detail | 200 | 401, 404 |
-| Appointments | `PUT /api/appointments/{id}` | Bearer | Reschedule/edit scheduled | 200 | 401, 404, 409, 422 |
-| Appointments | `PATCH /api/appointments/{id}/status` | Bearer | Complete/cancel/no-show | 200 | 401, 404, 409, 422 |
-| Cabins | `GET /api/cabins` | Bearer | List + occupancy summary | 200 | 401, 422 |
-| Cabins | `POST /api/cabins` | Bearer | Create | 201 | 401, 409, 422 |
-| Cabins | `GET /api/cabins/{id}` | Bearer | Detail | 200 | 401, 404 |
-| Cabins | `PUT /api/cabins/{id}` | Bearer | Update non-occupied | 200 | 401, 404, 409, 422 |
-| Cabins | `PATCH /api/cabins/{id}/status` | Bearer | Available/maintenance toggle | 200 | 401, 404, 409, 422 |
-| Cabins | `DELETE /api/cabins/{id}` | Bearer | Delete when no history | 204 | 401, 404, 409 |
-| Admissions | `GET /api/admissions` | Bearer | List stays + invoice link | 200 | 401, 422 |
-| Admissions | `POST /api/admissions` | Bearer | Admit transactionally | 201 | 401, 409, 422 |
-| Admissions | `GET /api/admissions/{id}` | Bearer | Detail | 200 | 401, 404 |
-| Admissions | `POST /api/admissions/{id}/discharge` | Bearer | Discharge and release cabin | 200 | 401, 404, 409, 422 |
-| Operations | `GET /api/operations` | Bearer | List with filters/summary | 200 | 401, 422 |
-| Operations | `POST /api/operations` | Bearer | Schedule with conflict detection | 201 | 401, 409, 422 |
-| Operations | `GET /api/operations/{id}` | Bearer | Detail | 200 | 401, 404 |
-| Operations | `PUT /api/operations/{id}` | Bearer | Edit/reschedule scheduled | 200 | 401, 404, 409, 422 |
-| Operations | `PATCH /api/operations/{id}/status` | Bearer | Complete/cancel | 200 | 401, 404, 409, 422 |
-| Invoices | `GET /api/invoices` | Bearer | List + financial summary | 200 | 401, 422 |
-| Invoices | `POST /api/invoices` | Bearer | Create with optional auto charges | 201 | 401, 409, 422 |
-| Invoices | `GET /api/invoices/payments` | Bearer | Payment history | 200 | 401, 422 |
-| Invoices | `GET /api/invoices/{id}` | Bearer | Detail + items + payments | 200 | 401, 404 |
-| Invoices | `PUT /api/invoices/{id}` | Bearer | Edit unpaid invoice | 200 | 401, 404, 409, 422 |
-| Invoices | `POST /api/invoices/{id}/pay` | Bearer | Record full payment | 200 | 401, 404, 409, 422 |
-| Invoices | `DELETE /api/invoices/{id}` | Bearer | Delete unpaid invoice | 204 | 401, 404, 409 |
-| Activity | `GET /api/activity-logs` | Admin | Search/filter audit trail | 200 | 401, 403, 422 |
-
-### 3.3 Representative Request/Response
-
-`POST /api/invoices`
-
-```json
-{
-  "patientId": 2,
-  "admissionId": 7,
-  "dueDate": "2027-01-04",
-  "notes": "Final inpatient invoice",
-  "includeCabinCharge": true,
-  "includeOperationCharges": true,
-  "items": [
-    { "category": "additional_service", "description": "Take-home medication pack", "quantity": 3, "unitPrice": "0.10" }
-  ]
-}
-```
-
-`201 Created`
-
-```json
-{
-  "success": true,
-  "data": {
-    "id": 15,
-    "invoiceNumber": "INV-20261221-7EBF47",
-    "status": "unpaid",
-    "totalAmount": "3450.30",
-    "amountPaid": "0.00",
-    "balanceDue": "3450.30",
-    "items": [
-      { "category": "cabin", "quantity": 5, "unitPrice": "2200.00", "lineTotal": "11000.00", "sourceType": "admission", "sourceId": 7 },
-      { "category": "operation", "quantity": 1, "unitPrice": "18500.00", "lineTotal": "18500.00", "sourceType": "operation", "sourceId": 1 },
-      { "category": "additional_service", "quantity": 3, "unitPrice": "0.10", "lineTotal": "0.30", "sourceType": "manual" }
-    ],
-    "payments": []
-  }
-}
-```
-
-`409 Conflict`
-
-```json
-{
-  "success": false,
-  "error": {
-    "code": "ADMISSION_ALREADY_INVOICED",
-    "message": "Admission ADM-2026-0007 has already been invoiced (INV-2026-0001)."
-  }
-}
-```
-
----
-
-## 4. Authentication Workflow
-
-Source: [`docs/diagrams/authentication-sequence.mmd`](diagrams/authentication-sequence.mmd)
-
-```mermaid
-sequenceDiagram
-    autonumber
-    actor User
-    participant UI as React SPA
-    participant Auth as AuthContext / Axios
-    participant API as Express Auth Middleware
-    participant DB as MySQL
-
-    User->>UI: Submit email + password
-    UI->>API: POST /api/auth/login
-    API->>DB: Find user by email (bcrypt compare)
-    alt Invalid credentials
-        API-->>UI: 401 INVALID_CREDENTIALS
-    else Pending / rejected / blocked
-        API-->>UI: 403 ACCOUNT_PENDING / REJECTED / BLOCKED
-    else Active account
-        API->>DB: Update last_login_at, write auth.login audit
-        API-->>UI: 200 { user, accessToken (15 min) } + Set-Cookie medora_refresh
-        UI->>Auth: Store access token in memory only
-    end
-
-    Note over UI,API: Every protected request
-    UI->>API: Authorization: Bearer <accessToken>
-    API->>API: Verify JWT signature, issuer, audience, expiry, type=access
-    API->>DB: Is jti in revoked_tokens? Load current user + token_version
-    alt Blocked account, stale token_version or revoked token
-        API-->>UI: 403 ACCOUNT_BLOCKED or 401 TOKEN_REVOKED / SESSION_INVALIDATED
-    else Active and valid
-        API-->>UI: Route handler response (role read from DB)
-    end
-
-    Note over UI,API: Access token expires (401)
-    UI->>API: POST /api/auth/refresh (cookie + X-Requested-With)
-    API->>DB: Verify refresh JWT, account status, token_version, revocation
-    API->>DB: Revoke old refresh jti
-    API-->>UI: 200 new accessToken + rotated refresh cookie
-    UI->>API: Retry the original request once
-
-    Note over UI,API: Logout / password change / admin block
-    UI->>API: POST /api/auth/logout (Bearer + cookie + client header)
-    API->>DB: Insert access & refresh jti into revoked_tokens, write audit
-    API-->>UI: 204 + clear refresh cookie
-```
-
-![Authentication sequence diagram](diagrams/authentication-sequence.png)
-
-### 4.1 JWT and Refresh-Token Details
-
-- Access token claims: `sub` (user ID), `role`, `type: "access"`, `tv` (token version), `jti` (UUID), `iss`, `aud`, `iat`, `exp`. Signed HS256 with `JWT_ACCESS_SECRET`, default lifetime 15 minutes.
-- Refresh token claims: same structure with `type: "refresh"`, signed with a different secret, default lifetime 7 days, delivered only in `medora_refresh` cookie (`HttpOnly; SameSite=Strict; Path=/api/auth; Secure` when configured).
-- Refresh rotation: `POST /api/auth/refresh` verifies signature, type, account status, token version and revocation, then inserts the old refresh `jti` into `revoked_tokens`, issues a new access + refresh pair and overwrites the cookie. Replaying the old refresh token returns `401 REFRESH_TOKEN_REVOKED`.
-- Logout: reads both tokens (even if access expired/invalid, valid ones are revoked), stores their `jti` + expiry in `revoked_tokens`, writes `auth.logout`, clears the cookie. Idempotent and returns `204`.
-- Password change: updates bcrypt hash, increments `token_version`, audits, clears cookie. All old access tokens fail (`SESSION_INVALIDATED`) and old refresh tokens fail; frontend clears local auth and redirects to login.
-- Admin block: sets status `blocked`, increments `token_version`, audits; subsequent requests with old JWTs fail at the DB account check with `403 ACCOUNT_BLOCKED`.
-- Frontend restoration: on app load `AuthContext` calls refresh using the HttpOnly cookie; if valid it receives both the user and a fresh access token. No token is written to web storage.
-- CSRF: cookie-based endpoints require `X-Requested-With: medora-web` and reject unlisted `Origin` headers; CORS credentials are limited to `CLIENT_URL`.
-
----
-
-## 5. User Interface Design
-
-### 5.1 Visual Identity and Design System
-
-**Product identity:** *Medora HMS* — a **clinical operations ledger** aesthetic: a custom medical-inspired mark (navy square with a white "M" monogram crossed by a teal vital-sign pulse), Manrope/Inter typography, flat hairline-ruled surfaces, a calm navy/teal palette and dense, legible tables. A dedicated refinement pass removed decorative gradients, glassmorphism, icon tiles, resting drop shadows, oversized marketing headings and filler copy; emphasis now comes from typography, spacing, rules and one dark operational band on the dashboard.
-
-| Token | Value | Usage |
-| --- | --- | --- |
-| Navy | `#16324F` (deep `#0D2237`, sidebar `#0E2438`, band `#122E4A`) | Sidebar, primary buttons, operational band, headings |
-| Primary blue | `#2563EB` | Focus rings, links, informative accents, info status |
-| Medical teal | `#0D9488` (deep `#0B7A70`, bright `#2DD4BF`) | Brand accent, active nav, positive financial/success accents, charts |
-| Background | `#F2F5F9` | Application canvas |
-| Surface | `#FFFFFF` (muted `#F7F9FC` / `#FCFDFE`) | Cards, tables, drawers, dialogs, toolbars |
-| Primary text | `#162337` | Body and headings |
-| Secondary text | `#5E6E82` | Captions, helper text, metadata |
-| Border | `#DEE6EF` (`#C4D0DD` for inputs) | Hairline card, table and toolbar rules |
-| Success / Warning / Error | `#16803C` / `#B45309` / `#C81E1E` | Semantic statuses only |
-
-**Geometry and elevation:** cards `10px`, buttons/inputs `6px`, status chips and code badges `4px`, navigation items `4px`, avatars `5px`. Cards are flat white surfaces with a single hairline border and no resting shadow; related sections join into composite surfaces separated by 1 px rules. Shadows are reserved for overlays (drawers, dialogs, popovers, tooltips) and the print sheet.
-
-**Component language:** `MetricStrip` replaces grids of separate KPI cards with one hairline-divided ledger strip (shared `boxShadow` rules clipped by the wrapper so incomplete rows never show empty filler cells). `Panel` provides a titled composite surface with a header rule and optional action. `PageHeader` uses a teal eyebrow, Manrope 800 title, one concise subtitle line and right-aligned actions. `StatusChip` uses a 5 px tone dot inside a 4 px-radius tinted badge. Tables are dense (`size="small"`) with 11–13 px body text, uppercase micro-labels and monospaced codes; key figures use Manrope 800 with tabular numerals.
-
-Custom Material UI overrides cover buttons, inputs, labels, tables, chips, menus, popovers, dialogs, drawers, tooltips, autocomplete, tabs, pagination, skeletons, alerts, snackbars and cards. Motion is 150–250 ms and disabled under `prefers-reduced-motion`. There are no gradients, fake statistics, icon tiles, marketing headlines or meaningless helper copy.
-
-### 5.2 Layout and Navigation
-
-- **Auth layout:** a flat navy brand panel (no decorative backdrop) with the product mark, one sentence of purpose and a factual **module index** (Clinical operations / Administration); the right column holds a focused form headed “Sign in” or “Create account”. Collapses to a single column below 1200 px.
-- **App shell:** collapsible deep-navy sidebar (`#0E2438`, 244 px expanded / 72 px collapsed, 2 px teal top rule, 4 px nav items with a 2 px teal active bar, hairline group labels, persisted preference), grouped navigation (*Hospital operations*: Dashboard, Appointments, Doctors, Patients, Cabins & beds, Admissions, Operations, Billing & invoices; *Administration*: Departments, Staff & access [admin, pending badge], Audit log [admin]); signed-in identity at the bottom. On < 1200 px the sidebar becomes a temporary mobile drawer.
-- **Header:** mobile menu button, breadcrumbs (compact on small screens), global search with `⌘K`/`Ctrl K` and dropdown results, current date, notification bell with unread badge and popover, profile dropdown (My profile, Sign out). On small screens search opens a dialog.
-- **Offline banner:** shown immediately when the browser reports offline.
-- **Page transitions:** 220 ms fade/translate on page containers; drawer/dialog entrances are subtle; charts animate only when motion is allowed.
-
-### 5.3 UI Wireframes
-
-Five editable wireframes were produced as low-fidelity planning sketches before implementation and are stored in `docs/diagrams/wireframes/` (SVG + rendered PNG). The delivered UI keeps their information architecture but applies the refined design language above: single hairline metric strips instead of separate KPI cards, composite chart surfaces, a register-style departments page, flatter identity bands and reduced radii. The screenshots in `docs/screenshots/` are the authoritative record of the delivered interface.
-
-#### Wireframe 01 — Operations Dashboard
-
-![Wireframe 01: Dashboard](diagrams/wireframes/wireframe-01-dashboard.svg)
-
-*Hierarchy:* page title + quick actions → date-range controls → navy “Today's operational position” band (today's appointments, admitted, available cabins, upcoming operations) → five-item hairline metric strip (total patients, doctors, occupied cabins, outstanding due, collected revenue) → one composite “Operational analytics” surface with four charts in a 7/5 + 7/5 grid split by hairlines → today's clinic schedule + cabin availability grid → one composite “Ward, theatre & activity watch” surface with upcoming operations, recent admissions and recent hospital activity.
-
-#### Wireframe 02 — Appointments Calendar
-
-![Wireframe 02: Appointments calendar](diagrams/wireframes/wireframe-02-appointments-calendar.svg)
-
-*Hierarchy:* Calendar/List toggle + Book action → in-card filter toolbar (search + department/doctor/status selects) → 7-column month grid (events as status-coloured pills; selected day highlighted; max two pills + “+N more”) → right-hand selected-day schedule and monthly status ledger (at ≥ 1380 px; stacked below on narrower screens). List view swaps the calendar for a sortable, paginated table.
-
-#### Wireframe 03 — Patient Profile
-
-![Wireframe 03: Patient profile](diagrams/wireframes/wireframe-03-patient-profile.svg)
-
-*Hierarchy:* breadcrumb/back → title + contextual actions (Book appointment, Admit, Create invoice, Edit, Archive) → flat identity band (square-ish avatar, status, age/gender/blood group, contact/address) → tab bar with counts (Overview, Appointments, Admissions, Operations, Billing history) → Overview two-column layout: demographic details + 2×2 hairline care-summary ledger + billing position panel.
-
-#### Wireframe 04 — Cabins & Beds
-
-![Wireframe 04: Cabins and beds](diagrams/wireframes/wireframe-04-cabins.svg)
-
-*Hierarchy:* title + Admit/Add actions → occupancy board (rate, progress, Available/Occupied/Maintenance counts, by-type text row, inline filter toolbar) → floor-grouped sections with flat status-accented cabin cards: number, type, daily rate, status chip, occupant + admission code or “ready for allocation”, primary contextual action and icon actions (edit, maintenance toggle, delete with history protection).
-
-#### Wireframe 05 — Billing & Invoice Detail
-
-![Wireframe 05: Billing and invoice detail](diagrams/wireframes/wireframe-05-billing.svg)
-
-*Hierarchy:* title + Create invoice → four-cell financial ledger (billed, collected, outstanding, overdue) with a hairline collection-progress row → Invoices / Payment history tabs → in-card toolbar → invoice table (invoice/issued, patient, stay, due, total, balance, status, actions) → slide-in invoice detail drawer with billed-to and invoice/stay cards, itemised table, totals block, notes, payment history and footer actions (Close, Print, Delete, Edit, Mark as paid).
-
-### 5.4 Page-by-Page Design Decisions
-
-| Page | Layout | Why it differs |
-| --- | --- | --- |
-| Login / Register | Flat navy brand panel with module index + focused form | Sets identity, communicates the product scope and approval workflow, hides demo hints outside dev |
-| Dashboard | Navy operational band + hairline metric strip + composite analytics surface + composite watch surface | Executive overview built from real aggregates, not generic card tiles |
-| Appointments | Calendar with selected-day panel + alternate list table; filter toolbar above the content | Calendar makes density/slots visible; list supports bulk scanning/sorting |
-| Doctors | 4-item metric strip + in-card filter toolbar + dense table with inline availability select + profile | Frequent scanning and quick availability changes |
-| Doctor profile | Flat identity band + compact 6-item metric strip + credentials + two schedules | Contextual HR/clinical summary |
-| Departments | Single register-style list with code plate, description, location/phone, doctor count and row actions | A small catalogue reads better as one scannable register than a grid of cards |
-| Patients | 4-item metric strip + in-card toolbar + table + longitudinal tabbed profile | Directory efficiency plus deep patient context |
-| Cabins & beds | Occupancy board with inline filters + floor-grouped 3-column grid (2 tablet, 1 mobile) | Physical/visual nature of rooms and statuses |
-| Admissions | Metric strip + tabs/search toolbar + stay table with a merged “Stay” column (admitted date, expected/discharged date, length of stay) + admit drawer + discharge dialog/detail drawer | Operational queue with safe workflows that fits a 1440 px viewport without horizontal scrolling |
-| Operations | 4-item metric strip + “Next procedure” strip + status tabs + in-card toolbar + sortable table + drawer | Theatre planning and status lifecycle |
-| Billing | Four-cell financial ledger + collection bar + tabs (Invoices/Payments) + toolbar + table + detail drawer + pay dialog + printable sheet | Financial clarity and immutable paid records |
-| Staff & access | Pending-request queue banner above in-card toolbar and account table + dialogs | Approval workflow prioritised at the top |
-| Audit log | Read-only toolbar inside the ledger card + ledger-like read-only table with monospaced action chips | Traceability and forensic scanning |
-| Profile | Sticky identity/security summary card + two forms | Personal account management |
-| Print invoice | Clean A4 letterhead sheet | Print/PDF output without app chrome |
-
-### 5.5 Responsive Behaviour
-
-| Breakpoint | Behaviour |
+| users.approved_by | users.id | 0..1 parent per child; 0..* child per parent | SET NULL |
+| doctors.department_id | departments.id | 1 parent per child; 0..* child per parent | RESTRICT |
+| patients.created_by | users.id | 0..1 parent per child; 0..* child per parent | SET NULL |
+| appointments.patient_id | patients.id | 1 parent per child; 0..* child per parent | RESTRICT |
+| appointments.doctor_id | doctors.id | 1 parent per child; 0..* child per parent | RESTRICT |
+| appointments.department_id | departments.id | 1 parent per child; 0..* child per parent | RESTRICT |
+| appointments.created_by | users.id | 0..1 parent per child; 0..* child per parent | SET NULL |
+| admissions.patient_id | patients.id | 1 parent per child; 0..* child per parent | RESTRICT |
+| admissions.cabin_id | cabins.id | 1 parent per child; 0..* child per parent | RESTRICT |
+| admissions.doctor_id | doctors.id | 1 parent per child; 0..* child per parent | RESTRICT |
+| admissions.created_by | users.id | 0..1 parent per child; 0..* child per parent | SET NULL |
+| operations.patient_id | patients.id | 1 parent per child; 0..* child per parent | RESTRICT |
+| operations.doctor_id | doctors.id | 1 parent per child; 0..* child per parent | RESTRICT |
+| operations.created_by | users.id | 0..1 parent per child; 0..* child per parent | SET NULL |
+| invoices.patient_id | patients.id | 1 parent per child; 0..* child per parent | RESTRICT |
+| invoices.admission_id | admissions.id | 0..1 parent per child; 0..1 child per parent | RESTRICT |
+| invoices.created_by | users.id | 0..1 parent per child; 0..* child per parent | SET NULL |
+| invoice_items.invoice_id | invoices.id | 1 parent per child; 0..* child per parent | CASCADE |
+| invoice_payments.invoice_id | invoices.id | 1 parent per child; 0..1 child per parent | RESTRICT |
+| invoice_payments.received_by | users.id | 0..1 parent per child; 0..* child per parent | SET NULL |
+| activity_logs.user_id | users.id | 0..1 parent per child; 0..* child per parent | SET NULL |
+| revoked_tokens.user_id | users.id | 1 parent per child; 0..* child per parent | CASCADE |
+| notifications.user_id | users.id | 1 parent per child; 0..* child per parent | CASCADE |
+| notifications.patient_id | patients.id | 0..1 parent per child; 0..* child per parent | SET NULL |
+| consultations.patient_id | patients.id | 1 parent per child; 0..* child per parent | RESTRICT |
+| consultations.doctor_id | doctors.id | 1 parent per child; 0..* child per parent | RESTRICT |
+| consultations.appointment_id | appointments.id | 0..1 parent per child; 0..* child per parent | SET NULL |
+| consultations.admission_id | admissions.id | 0..1 parent per child; 0..* child per parent | SET NULL |
+| consultations.created_by | users.id | 0..1 parent per child; 0..* child per parent | SET NULL |
+| consultation_revisions.consultation_id | consultations.id | 1 parent per child; 0..* child per parent | CASCADE |
+| consultation_revisions.changed_by | users.id | 0..1 parent per child; 0..* child per parent | SET NULL |
+| patient_clinical_history.patient_id | patients.id | 1 parent per child; 0..* child per parent | CASCADE |
+| patient_clinical_history.changed_by_user_id | users.id | 0..1 parent per child; 0..* child per parent | SET NULL |
+| patient_clinical_history.doctor_id | doctors.id | 0..1 parent per child; 0..* child per parent | SET NULL |
+| users.doctor_id | doctors.id | 0..1 parent per child; 0..1 child per parent | SET NULL |
+
+Invoice item source_type and source_id describe optional derived cabin or operation charges. They are polymorphic application references, not declared foreign keys; application rules prevent duplicate eligible-source billing. Notification and audit resource identifiers likewise do not imply a foreign key to every possible resource table.
+
+### 3.5 Database integrity and lifecycle
+
+- Unique identity codes and required foreign keys prevent ambiguous references and orphaned core records.
+- Department and doctor eligibility, patient archive rules, appointment and surgery windows, admission occupancy and invoice transitions are validated by services. The database supplies relational and value constraints as a second layer.
+- Appointments and procedures keep their scheduled/terminal statuses; clinicians and patients may be archived rather than deleting historical relationships.
+- Admission creation and discharge update related admission, patient and cabin state together. Invoices and invoice payments preserve recorded history. Finalized consultations use revisions for amendments rather than overwriting history without attribution.
+- Data initialization uses schema, seed and ordered migrations. The separate test database is for automated tests; it must not be substituted for the main application database or used to reset it.
+
+## 4. REST API design and endpoint specification
+
+### 4.1 API conventions
+
+The base path is /api. Paths in the following tables are relative to it. Every row describes one implemented HTTP method/path combination from backend/src/app.ts and the mounted route modules, with parameters checked against the validators [3]. The application inventory comprises 80 operations including health; the Swagger UI and raw documentation endpoints are infrastructure and not counted. The bundled OpenAPI snapshot does not describe every newer route, so the implemented route and validator source is authoritative for this document.
+
+A = administrator; S = staff; D = doctor; All = A/S/D. D* indicates resource-level authorization and response redaction as applicable. Public routes do not require a bearer access token. Cookie routes use the refresh cookie and trusted-client request checks. All protected routes require an active authorized account. IDs are positive record identifiers. Unless marked optional, listed body fields are required; list filters are optional unless stated. P = pagination (page, limit) and supported sorting (sortBy, sortOrder: asc/desc); default page 1, limit 10, maximum 100 except appointments (maximum 200) and cabins (default 100, maximum 500). Dates use YYYY-MM-DD and clock time fields use the supported local time format; consultationAt is a date-time. Multipart fields use form values parsed by the backend. The optional photo field is uploaded as multipart/form-data.
+
+Successful JSON responses follow the application envelope: {"success":true,"data":...} with optional meta for pagination, summaries or other metadata. Paginated meta includes page, limit, total and totalPages. Errors use {"success":false,"error":{"code":"...","message":"...","details":...}} (details only when supplied). Media endpoints return bytes with a content type; 204 responses have no body. Status 201 denotes creation, 200 successful retrieval/change and 204 successful no-content action; common errors include 400 bad request, 422 validation, 401 unauthenticated, 403 forbidden, 404 not found, 409 conflict, 429 rate limit and 500 unexpected failure. Access to a particular record can be narrower than the route's role guard.
+
+### 4.2 Endpoint tables
+
+Each table includes the allowed method and path, authorized roles, query/path/body parameters and successful response payload. The body descriptions intentionally omit the generic success wrapper for compactness.
+
+### 4.2.1 Health, authentication and own profile
+
+| Method and path | Access | Parameters (path, query or body) | Success response |
+| --- | --- | --- | --- |
+| GET /health | Public | None | 200 status, service, timestamp |
+| POST /auth/register | Public | fullName, email, password, confirmPassword | 201 pending user summary |
+| POST /auth/login | Public | email, password | 200 user, accessToken; refresh cookie |
+| POST /auth/refresh | Cookie | Refresh cookie; trusted client headers | 200 user, accessToken; rotated cookie |
+| POST /auth/logout | Cookie | Refresh cookie and/or access token; trusted client headers | 204; clear cookie |
+| GET /auth/me | All | Bearer token | 200 public user |
+| GET /profile | All | None | 200 own public user |
+| PUT /profile | All | fullName, email | 200 updated user |
+| PATCH /profile/password | All | currentPassword, newPassword, confirmPassword | 200 message; sessions invalidated |
+| PUT /profile/photo | All | photo (multipart, required) | 200 updated user |
+| DELETE /profile/photo | All | None | 200 updated user |
+
+### 4.2.2 Dashboards, notifications and global search
+
+| Method and path | Access | Parameters (path, query or body) | Success response |
+| --- | --- | --- | --- |
+| GET /dashboard | A/S | range (7d/30d/90d) or from, to; optional, custom ≤366 days | 200 range, metrics, chart series and operational data |
+| GET /dashboard/doctor | D | None | 200 doctor, metrics, appointments, inpatients, procedures, drafts and recent patients |
+| GET /notifications | All | limit (1–50, default 15) | 200 notifications; unreadCount meta |
+| POST /notifications/read-all | All | None | 200 updated count |
+| PATCH /notifications/:id/read | All | id; own notification | 200 updated notification |
+| GET /search | All; D* | q (required, 1–80 chars) | 200 patients, doctors, invoices, cabins; query/total meta |
+
+### 4.2.3 Staff and access control
+
+| Method and path | Access | Parameters (path, query or body) | Success response |
+| --- | --- | --- | --- |
+| GET /users | A | P; search, status, role | 200 public users and meta/counts |
+| POST /users | A | fullName, email, role (default staff), doctorId (required for doctor role), password?, photo? | 201 user; temporaryPassword if generated |
+| GET /users/:id | A | id | 200 public user |
+| PUT /users/:id | A | id; fullName, email, role (doctor linkage/role locked); removePhoto?, photo? | 200 updated user |
+| POST /users/:id/approve | A | id | 200 active user |
+| POST /users/:id/reject | A | id | 200 rejected user |
+| POST /users/:id/block | A | id | 200 blocked user |
+| POST /users/:id/unblock | A | id | 200 active user |
+| GET /users/:id/photo | A / self | id | 200 photo bytes |
+
+### 4.2.4 Departments and clinician records
+
+| Method and path | Access | Parameters (path, query or body) | Success response |
+| --- | --- | --- | --- |
+| GET /departments | All | search? | 200 department array |
+| GET /departments/:id | All | id | 200 department |
+| POST /departments | A/S | name, code; description?, location?, phone? | 201 department |
+| PUT /departments/:id | A/S | id; name, code; description?, location?, phone? | 200 updated department |
+| DELETE /departments/:id | A/S | id | 204 |
+| GET /doctors | All; D* | P; search, departmentId, availability, includeArchived | 200 doctor list; summary/meta |
+| POST /doctors | A/S | fullName, licenseNumber, departmentId, specialization, qualifications, phone, joinedDate; email?, availabilityStatus?, photo? | 201 doctor |
+| GET /doctors/:id | All; D* | id | 200 doctor detail and related schedule/stats |
+| PUT /doctors/:id | A/S | id; fullName, licenseNumber, departmentId, specialization, qualifications, phone, joinedDate; email?, removePhoto?, photo? | 200 updated doctor |
+| PATCH /doctors/:id/availability | All; D* | id; availabilityStatus (available, on_leave, unavailable) | 200 updated doctor |
+| DELETE /doctors/:id | A/S | id | 204 archived |
+| PATCH /doctors/:id/restore | A/S | id | 200 restored doctor |
+
+### 4.2.5 Patient records and clinical summary
+
+| Method and path | Access | Parameters (path, query or body) | Success response |
+| --- | --- | --- | --- |
+| GET /patients | All; D* | P; search, status, gender | 200 patient list; summary/meta |
+| POST /patients | A/S | fullName, dateOfBirth, gender, phone, address; email?, bloodGroup?, emergencyContactName?, emergencyContactPhone?, photo?; allergies?, existingConditions?, medicalHistory? only by A | 201 patient detail |
+| GET /patients/:id | All; D* | id | 200 scoped patient detail and history |
+| GET /patients/:id/photo | All; D* | id | 200 photo bytes |
+| PUT /patients/:id | A/S | id; registration fields; removePhoto?, photo?; A-only clinical fields and expectedClinicalVersion when applicable | 200 patient detail |
+| PATCH /patients/:id/clinical-summary | A/D* | id; version; at least one of allergies, existingConditions, medicalHistory | 200 updated patient detail |
+| DELETE /patients/:id | A/S | id | 204 archived |
+| PATCH /patients/:id/restore | A/S | id | 200 restored patient |
+
+### 4.2.6 Appointments and cabins
+
+| Method and path | Access | Parameters (path, query or body) | Success response |
+| --- | --- | --- | --- |
+| GET /appointments | All; D* | P; search, status, doctorId, patientId, departmentId, from, to | 200 appointments; summary/meta |
+| POST /appointments | A/S | patientId, doctorId, appointmentDate, startTime, reason; durationMinutes? (default 30), notes? | 201 appointment |
+| GET /appointments/:id | All; D* | id | 200 appointment detail |
+| PUT /appointments/:id | A/S | id; patientId, doctorId, appointmentDate, startTime, durationMinutes, reason; notes? | 200 appointment |
+| PATCH /appointments/:id/status | All; D* | id; status completed/cancelled/no_show | 200 appointment |
+| GET /cabins | All; D* | P; search, status, cabinType, floor | 200 cabin list; summary/meta; no rates for D |
+| POST /cabins | A/S | cabinNumber, floor, cabinType, dailyRate; notes?, status? (available/maintenance) | 201 cabin |
+| GET /cabins/:id | All; D* | id | 200 cabin detail |
+| PUT /cabins/:id | A/S | id; cabinNumber, floor, cabinType, dailyRate; notes?, status? | 200 updated cabin |
+| PATCH /cabins/:id/status | A/S | id; status available/maintenance | 200 updated cabin |
+| DELETE /cabins/:id | A/S | id | 204 |
+
+### 4.2.7 Admissions and surgical operations
+
+| Method and path | Access | Parameters (path, query or body) | Success response |
+| --- | --- | --- | --- |
+| GET /admissions | All; D* | P; search, status, patientId, doctorId, cabinId, from, to | 200 admission list; summary/meta |
+| POST /admissions | A/S | patientId, cabinId, doctorId, admissionReason; expectedDischargeDate?, notes? | 201 admission |
+| GET /admissions/:id | All; D* | id | 200 admission detail |
+| POST /admissions/:id/discharge | A/S | id; dischargeNotes? | 200 discharged admission |
+| GET /operations | All; D* | P; search, status, doctorId, patientId, from, to | 200 procedures; summary/meta |
+| POST /operations | A/S | patientId, doctorId, operationName, operationDate, startTime, cost; durationMinutes? (default 60), notes? | 201 operation |
+| GET /operations/:id | All; D* | id | 200 operation detail; no cost for D |
+| PUT /operations/:id | A/S | id; patientId, doctorId, operationName, operationDate, startTime, durationMinutes, cost; notes? | 200 operation |
+| PATCH /operations/:id/status | A/S | id; status completed/cancelled | 200 operation |
+
+### 4.2.8 Invoices and payments
+
+| Method and path | Access | Parameters (path, query or body) | Success response |
+| --- | --- | --- | --- |
+| GET /invoices | A/S | P; search, status (unpaid/paid/overdue), patientId, from, to | 200 invoice list; summary/meta |
+| POST /invoices | A/S | patientId, dueDate; admissionId?, notes?, includeCabinCharge? (true), includeOperationCharges? (false), items? | 201 invoice detail |
+| GET /invoices/payments | A/S | P; search, method | 200 payment list; totalCollected meta |
+| GET /invoices/:id | A/S | id | 200 invoice detail, items, payments |
+| PUT /invoices/:id | A/S | id; dueDate, items (1–50); notes? | 200 updated invoice |
+| POST /invoices/:id/pay | A/S | id; paymentMethod, reference? | 200 paid invoice detail |
+| DELETE /invoices/:id | A/S | id; eligible unpaid invoice | 204 |
+
+Invoice item fields: category (cabin, operation, additional_service), description, quantity (1–9999) and unitPrice. Creation accepts up to 50 manual items. Payment methods are cash, card, bank_transfer and insurance; these describe recorded payment, not a financial integration.
+
+### 4.2.9 Clinical consultations and audit logs
+
+| Method and path | Access | Parameters (path, query or body) | Success response |
+| --- | --- | --- | --- |
+| GET /consultations | A/D* | P; patientId, doctorId, search, status (draft/finalized), from, to | 200 consultations; paginated meta |
+| GET /consultations/:id | A/D* | id | 200 consultation and relevant revisions |
+| POST /consultations | D* | patientId, consultationAt, chiefComplaint; appointmentId?, admissionId?, clinicalObservations?, diagnosis?, treatmentPlan?, followUpDate?, additionalNotes?, status? (draft default/finalized) | 201 consultation |
+| PUT /consultations/:id | D* | id; consultationAt, chiefComplaint; appointmentId?, admissionId?, clinicalObservations?, diagnosis?, treatmentPlan?, followUpDate?, additionalNotes? | 200 updated own draft |
+| POST /consultations/:id/finalize | D* | id; own draft | 200 finalized consultation |
+| POST /consultations/:id/amend | D* | id; consultation update fields, amendmentReason | 200 amended consultation with revision |
+| GET /activity-logs | A | P; search, action, resourceType, userId, from, to | 200 audit log list; facets/meta |
+
+### 4.3 Administrative interface and media notes
+
+GET /api/docs serves the Swagger UI, and GET /api/docs.json exposes the bundled OpenAPI description. They are documentation surfaces, not clinical business operations. Doctor images are served via the configured /uploads/doctors/ path; patient and user images must use their authenticated API media paths.
+
+Example: a caller retrieves GET /api/patients/18 with a valid bearer token. A successful response contains a role-appropriate patient object; an unauthorized doctor cannot receive this patient's record or photo. For a scheduling conflict, the application returns a structured conflict error rather than silently accepting a double booking. Exact returned fields vary by role and operation.
+
+### 4.4 Response object field reference
+
+Representative data fields below use the actual API camelCase names from the frontend's typed contract [3]. Additional joined display values and timestamps may be present; role-scoped DTOs omit unauthorized fields or mask them (for example, staff clinical summary values are null and doctor invoice histories are empty). Collection endpoints return arrays of these objects with metadata; detail endpoints may add related objects.
+
+| Response object | Principal returned fields |
 | --- | --- |
-| ≥ 1440 px desktop | Expanded 244 px sidebar; dashboard operational band and metric strip in 5 columns; 3-column watch surface; admissions, operations and billing tables fit without horizontal scrolling |
-| 1200–1439 px (1280 px tested) | Permanent sidebar; dashboard metric strip remains 5 columns; charts 7/5 grid; calendar side panel stacks below the calendar; billing table fits at 1280 px; date pill, search and profile name visible in header |
-| 900–1199 px tablet (820 px tested) | Mobile header with drawer menu; grids collapse to 1–2 columns; metric strips use 2–4 columns; tables scroll horizontally inside their cards |
-| < 600 px mobile (390 px tested) | Single-column layout; compact header (menu, breadcrumb, search icon, bell, avatar); buttons wrap; metric strips use 2 columns with an odd last item spanning the full width; drawers/dialogs use full available width; calendar scrolls horizontally with a visible swipe hint |
+| UserPublic | id, fullName, email, role, status, photoPath, doctorId, doctorName, doctorCode, approvedAt, lastLoginAt, createdAt |
+| Department | id, name, code, description, location, phone, doctorCount |
+| Doctor | id, doctorCode, fullName, licenseNumber, departmentId, specialization, qualifications, availabilityStatus, photoPath, isArchived |
+| Patient / detail | id, patientCode, fullName, dateOfBirth, gender, phone, bloodGroup, status, photoPath; eligible clinical fields and histories |
+| Appointment | id, appointmentCode, patientId, doctorId, departmentId, appointmentDate, startTime, endTime, status, reason, notes (when authorized) |
+| Cabin | id, cabinNumber, floor, cabinType, dailyRate (A/S only), status, activeAdmissionCode, occupantName |
+| Admission | id, admissionCode, patientId, doctorId, cabinId, admittedAt, dischargedAt, status, admissionReason, permitted notes and financial references |
+| Operation | id, operationCode, patientId, doctorId, operationName, operationDate, startTime, endTime, status, permitted cost/notes |
+| Invoice / detail | id, invoiceNumber, patientId, admissionId, status, issuedDate, dueDate, totalAmount, amountPaid, balanceDue; items[], payments[] |
+| Consultation | id, patientId, doctorId, appointmentId, admissionId, consultationAt, chiefComplaint, diagnosis, treatmentPlan, status, finalizedAt, revisions (detail) |
+| Notification | id, type, title, message, link, isRead, createdAt |
+| ActivityLog | id, userId, action, resourceType, resourceId, description, ipAddress, createdAt |
+| Global search | patients[], doctors[], invoices[], cabins[]; each result has id, title, subtitle, link and optional photo fields |
 
-### 5.6 Accessibility and Error-Prevention Details
+Money values in response objects are serialized as decimal strings. The UI computes overdue display from unpaid state and due date. A client must not assume that every role receives every field in the shared type definition.
 
-- Semantic `<header>`, `<nav>`, `<main>`, `<aside>`, form labels linked to inputs, `aria-label` on icon-only buttons, `aria-current="page"` on active navigation, `aria-pressed`/keyboard activation on calendar day cells, `aria-labelledby` with unique `useId()` ids on drawers and dialogs.
-- Visible focus rings for buttons, inputs, menu items, search results and calendar cells. Dialogs/drawers trap focus and close on Escape unless a mutation is pending.
-- Destructive/state-changing actions (archive, delete, cancel/no-show/complete, discharge, approve/reject/block/unblock, mark paid) explain consequences and ask for confirmation.
-- Forms show inline field errors, disable submit while pending and surface server details. Date inputs constrain limits (`min`/`max`).
-- Empty, loading (skeleton) and error-with-retry states exist for lists, profiles, dashboard, notifications and charts. No fabricated data is shown when records are absent.
+## 5. Core workflows and integrity controls
 
----
+### 5.1 Identity and clinician linkage
 
-## 6. Implementation Details
+Registration creates a pending staff account; it does not allow a public caller to choose privileged roles or to sign in before approval. An administrator reviews pending accounts, approves or rejects them, and can block/unblock eligible accounts. Doctor access is created by an administrator and linked to a unique eligible doctor record. Guards prevent invalid transitions or removing the last active administrator. Login checks account status and password hash, issues an access token and refresh cookie, and the client routes to the appropriate workspace. Logout, password changes and administrative account changes invalidate sessions according to the implemented token rules.
 
-### 6.1 Frontend Structure and State Flow
+### 5.2 Scheduling: appointment or operation
 
-- `src/services/api.ts`: Axios instance, memory token, refresh-once interceptor, `restoreSession()`, `setSessionExpiredHandler`.
-- `src/contexts/AuthContext.tsx`: restore on mount, login, logout, clearSession, updateUser; session-expired handler clears query cache and redirects via route guards.
-- Query keys by module (`['dashboard', params]`, `['doctors', params]`, `['doctor', id]`, `['patients', params]`, `['patient', id]`, `['appointments','calendar'|'list', params]`, `['cabins', params]`, `['admissions', params]`, `['operations', params]`, `['invoices', params]`, `['invoice', id]`, `['users', ...]`, `['activity-logs', params]`, `['notifications']`). Mutations invalidate all queries, refreshing the dashboard and list summaries in the background.
-- Search inputs use `useDebouncedValue` (300 ms lists, 250 ms autocomplete/global search). Changing any filter resets pagination to page 1.
-- Shared UI components: `MetricStrip` (hairline-divided metric ledger with responsive columns), `StatusChip` (consistent semantic tones), `PageHeader` (eyebrow/title/concise subtitle/actions that wrap within viewport), `Panel` (composite titled surface), `EmptyState`, `ErrorState`, `TableSkeletonRows`, `PageSkeleton`, `ConfirmDialog`, `SideDrawer` (sticky header/footer, scrollable body, unique title id), `DetailItem`, `PatientAutocomplete` (async searchable select with preset support).
-- Feature drawers: `DoctorFormDrawer`, `PatientFormDrawer`, `AppointmentFormDrawer`, `CabinFormDrawer`, `AdmitPatientDrawer`, `OperationFormDrawer`, `InvoiceFormDrawer`, `InvoiceDetailDrawer`, plus dashboard charts.
-- Print route `/billing/:id/print` sits behind `RequireAuth` but outside `AppLayout`; print stylesheet hides toolbar and applies A4 page margins.
+1. Staff selects a patient and clinician, date, start time and duration; appointment uses clinic hours 08:00–20:00 and operation uses theatre hours 07:00–22:00.
+2. The backend validates eligible patient/doctor, date, availability, duration, supported status and permitted role. Appointment durations are 15, 30, 45, 60, 90 or 120 minutes; operations accept 30–480 minutes in 15-minute steps.
+3. Within controlled database operations, the scheduler checks overlapping clinician and patient intervals in both appointment and operation records. If there is a conflict, the request is rejected. The service uses locking/transactions to prevent race conditions.
+4. Successful booking or rescheduling persists the record and generates applicable notifications/audit activity. Terminal status updates are constrained; doctor appointment status actions are limited to assigned appointments, while surgeries are read-only for doctors.
 
-### 6.2 Backend Services and Notable Logic
+### 5.3 Admission and discharge
 
-**Fixed-precision money (`utils/money.ts`)** — `MONEY_PATTERN` allows up to 10 integer digits and 2 decimals. `moneyToCents()` converts strings to `BigInt` cents; `calculateLineTotal(quantity, unitPrice)` multiplies integer cents by integer quantity and checks `MAX_MONEY_CENTS = 999,999,999,999n`; `centsToMoney()` formats back. Negative/over-precision/overflow values throw `MoneyError`/`AppError`. Invoice service converts all lines (auto and manual) to prepared charges, sums in `BigInt`, rejects zero totals and capacity overflow, and lets MySQL compute aggregate totals via `CAST(SUM(...) AS DECIMAL(12,2))` for list/detail responses (returned as strings).
+Staff chooses an eligible, nonarchived patient, an available cabin and an assigned doctor. The service locks and checks relevant rows and rejects duplicate active stays or occupied/maintenance cabins. Upon success the admission is recorded and related patient and cabin states updated in one transaction. Discharge records the end of the stay, updates availability and patient state, and permits the eligible unbilled stay to feed billing. A repeat discharge or invalid occupancy transition is rejected.
 
-**Cabin billing rule (`utils/schedule.ts`)** — `calculateCabinChargeDays(admittedAt, dischargedAt, now)` measures inclusive calendar days using UTC date components to avoid DST drift: `max(1, daysBetween(startDate, endDate) + 1)`. For invoice creation the linked admission must be discharged, so both dates are present. Example: admitted 12 Dec, discharged 8 Dec → 5 billable days.
+### 5.4 Invoice generation and payment
 
-**Auto charges on invoice creation (`invoiceService.createInvoice`)** — validates due date ≥ today and patient non-archived; if `admissionId` supplied, locks admission row, checks ownership, discharged status and existing invoice by admission, then:
-- if `includeCabinCharge` (default true), adds a `cabin` line `Cabin {number} ({type}) — {days} day(s) × {rate}/day`, quantity = days, unitPrice = cabin daily rate, `source_type='admission'`, `source_id=admissionId`;
-- if `includeOperationCharges`, queries completed operations for the patient whose `operation_date` lies between admission and discharge dates (inclusive) and adds an `operation` line per operation (`source_type='operation'`, `source_id=operationId`);
-- appends validated manual lines;
-- fails if no lines or total ≤ 0.
-`UNIQUE(invoice_id, category, source_type, source_id)` prevents duplicate auto items per invoice and `UNIQUE(admission_id)` prevents duplicate invoices for an admission. Editing an unpaid invoice replaces lines as manual lines with exact recalculated totals; paid invoices are immutable.
+The authorized operator selects a patient and optional discharged admission, requests eligible cabin and/or operation charges, and adds validated manual items. The service verifies ownership, eligibility and previous billing, derives source charges and calculates itemized totals using fixed-precision CNY values. Cabin charges use started calendar days, inclusive of admission and discharge, with a minimum of one day. Invoice changes are limited by status; an eligible unpaid invoice may be edited or deleted. Recording a payment uses the invoice's outstanding payable amount and a supported method, with a unique payment per invoice. The invoice and payment changes are transactional, preventing duplicate payment. Receipts and invoice printing are client-side outputs from the stored records. No external payment transfer is initiated.
 
-**Payment (`invoiceService.payInvoice`)** — locks invoice row `FOR UPDATE`, rejects paid invoices, sums item totals, inserts one `invoice_payments` row with amount = total, method and optional reference, sets `status='paid', paid_at=NOW()`, audits `invoice.paid` and notifies other active users. Payment history is append-only; `UNIQUE(invoice_id)` backs duplicate protection.
+### 5.5 Patient history and consultations
 
-**Scheduling conflict detection (`repositories/schedulingRepository.ts`, `services/schedulingService.ts`)** — intervals are half-open `[start,end)`: overlap when `existing.start_time < new.end_time AND existing.end_time > new.start_time`. `withScheduleLocks(keys, work)` opens a transaction, acquires MySQL named locks for doctor+date then patient+date (`GET_LOCK(name, 5)`), executes conflict checks across `appointments` and `operations` for status `'scheduled'`, commits, then releases locks and the connection in `finally`. Editing excludes the record itself by kind/id. Time helpers convert `HH:mm`/`HH:mm:ss` to minutes, compute end time, reject crossing midnight and enforce working windows (clinic 08:00–20:00, theatre 07:00–22:00). Future slots are checked with `isFutureSlot`.
+Doctors do not gain unrestricted patient access from their role alone. A qualifying noncancelled appointment or operation, admission (including discharge), or authored consultation establishes the relevant care relationship. Patient record, photo, search, notification and nested history queries enforce the applicable relationship; operational staff receive nonclinical views and doctors receive nonfinancial views.
 
-**Admission/discharge transactions (`admissionService.ts`)** — described in §2.5. Both use `withTransaction`; errors trigger rollback; `findPatientForUpdate`/`findCabinForUpdate`/`findAdmissionBaseForUpdate` are simple `SELECT … FOR UPDATE` queries.
+An eligible doctor or administrator updates clinical summary fields with the expected record version. The service rejects stale versions and records previous/current values and the actor in patient_clinical_history. Doctors create draft or directly finalized consultations for an authorized patient, optionally linked to a valid appointment/admission. Authors can change their own drafts, finalize them and amend finalized notes with a reason and recorded revision. Administrators may read consultations but not author them. Staff cannot provide or overwrite clinical summaries or view protected notes. Operational create/update endpoints allow only administrators to introduce or change protected clinical note fields; staff must omit or preserve them.
 
-**Dashboard aggregation (`dashboardRepository.ts`, `dashboardService.ts`)** — a single metrics query with scalar subqueries computes counts, outstanding and collected; separate parameterised queries fetch daily registrations, appointments by date/status, payments by date, cabin occupancy grouped by type/status, today's appointments, upcoming operations, recent admissions, all cabins and recent activity. `resolveDashboardRange` resolves `range` or `from`/`to`, rejects inverted ranges and ranges > 366 days. The service zero-fills daily series for every date in the range; the frontend shows empty states when a series totals zero or a list is empty.
+### 5.6 Role-to-module design
 
-**RBAC and revocation (`middleware/auth.ts`, `authService.ts`, `tokenRepository.ts`)** — described in §4. `revoked_tokens` entries are purged when expired during login/refresh.
+| Module / capability | Administrator | Staff | Doctor |
+| --- | --- | --- | --- |
+| Own profile and authorized search | Yes | Yes | Scoped |
+| Hospital dashboard / analytics | Yes | Yes | Own dashboard only |
+| Staff account and audit management | Manage | No | No |
+| Department and doctor master data | Manage | Manage | Read departments/API; own doctor profile and availability |
+| Patient administrative records | Manage | Manage without clinical fields | Care-scoped read |
+| Clinical summary | Read/update | No | Care-scoped read/update |
+| Consultations | Read | No | Care-scoped read; own author actions |
+| Appointments | Manage | Manage | Assigned read/status |
+| Cabins and admissions | Manage | Manage | Assigned read-only, limited API cabin information |
+| Operations | Manage | Manage | Assigned read-only, no financial details |
+| Invoices/payment | Manage | Manage | No |
 
-**Audit & notifications** — `auditService.auditFromRequest` or `audit` is called inside service transactions with actor ID, action code, resource type/id, human description and client IP. `notificationService.notifyOthers` inserts notifications for all active users except the actor via `INSERT … SELECT`, optionally restricted to roles (e.g., account requests notify only admins). Sidebar pending badge uses a lightweight `GET /api/users?status=pending&limit=1` query (admin only).
+The doctor navigation omits staff/access, audit, analytics, billing and cabin management. API checks also apply when a user bypasses UI navigation.
 
-**Global search** — parameterised `LIKE` with escaped `%`/`_`, at most five matches per group, prioritising prefix matches where relevant; links deep-link into patient/doctor profiles, billing detail via `?invoice=ID`, or cabins search via `?search=CAB-…`.
+## 6. User interface design and implementation evidence
 
-**Deep links supported by the frontend:** `/appointments?new=1&patientId=…`, `/admissions?new=1&patientId=…&cabinId=…`, `/billing?new=1&patientId=…`, `/billing?invoice=ID`, `/cabins?search=…`, `/admissions?status=admitted&search=ADM-…`.
+Eight low-fidelity wireframes document the layout and major actions alongside actual local-system captures supplied on 23 December 2026. Screens use role-aware navigation, focused workflows and consistent status indicators. Wireframe values are illustrative; screenshots show demonstration records and may reflect different signed-in accounts or capture states.
 
-### 6.3 Error Handling and Validation
+<!-- pagebreak -->
 
-- `AppError` carries HTTP status, machine-readable code, message and optional field details. Common factories: badRequest, unauthorized, forbidden, notFound, conflict, unprocessable.
-- `asyncHandler` forwards rejected promises to the central error handler.
-- Error mapping: `AppError` → its status; Zod → 422; malformed JSON (`entity.parse.failed`) → 400 `INVALID_JSON`; payload too large → 413; MySQL `ER_DUP_ENTRY` → 409 `DUPLICATE_RESOURCE`; FK reference errors → 409; deadlock/lock timeout → 409 `CONCURRENT_UPDATE`; unknown errors → logged server-side, generic 500.
-- Invalid numeric route IDs (`abc`) → `400 INVALID_IDENTIFIER`; out-of-range query params → 422.
-- Frontend `parseApiError` produces `{status, code, message, details}` for both network failures/timeouts and API errors; `InvoiceFormDrawer`, `DoctorFormDrawer`, etc. map `details[].field` to `setError`.
+### 6.1 Sign-in and access request
 
-### 6.4 Testing Architecture
+![Figure 6. Sign-in and access request — schematic wireframe.](diagrams/wireframes/d2-wireframe-01-login.png)
 
-- Jest projects: `unit` (`tests/unit`, 6 suites, 41 tests) and `functional` (`tests/functional/hms.functional.test.ts`, 27 tests). `setup-env.ts` forces `NODE_ENV=test`, isolated DB `medora_hms_test`, test JWT secrets and bcrypt rounds 4.
-- `tests/helpers/testDatabase.ts` drops/recreates the test schema from `database/schema.sql` and truncates all 14 tables before each functional test while inserting three baseline accounts (admin, staff, pending). Every functional test is independent.
-- Functional tests use Supertest against the Express app without listening on a port; concurrency test uses `Promise.all` with two simultaneous admission requests. Rate limiters are no-ops in test mode.
-- Test results and browser QA are reported in [`Test_Report.md`](Test_Report.md).
+*Figure 6. Sign-in and access request — schematic wireframe.*
 
-### 6.5 Challenges and Solutions
+![Figure 7. Sign-in and access request — actual local-system screenshot.](diagrams/screenshots/d2-screenshot-01-login.png)
 
-| Challenge | Solution |
-| --- | --- |
-| Two concurrent admissions could both see a cabin as "available" | Row-level `SELECT … FOR UPDATE` on patient then cabin inside a transaction, fixed lock order; verified with FT-20 expecting one 201 and one 409 |
-| Appointments and operations share doctor/patient time | Unified slot service with advisory locks held until commit and overlap checks across both tables; bidirectional conflict tests (FT-16, FT-21) |
-| Financial rounding errors and duplicate auto charges | Integer-cent/BigInt math, DECIMAL columns, computed totals, unique source key and unique admission invoice |
-| Immediate token invalidation without token blacklists for every user | `token_version` column + per-request user check + revoked JTI list for logout/rotation |
-| Optional API fields sent as `null` caused validation failures | Normalise `null`/blank optional values to `undefined` in shared validator preprocessor; regression tests added (documented in Test Report) |
-| Generated doctor code exceeded column length | Widened `doctors.doctor_code` to `VARCHAR(24)` and re-ran schema/seed/tests |
-| UI manual-total preview stayed "—" | Switched to React Hook Form `useWatch` subscription for invoice line items; browser-verified preview |
-| Responsive overflow on phones and clipped tables at 1280 px | PageHeader actions `maxWidth: 100%` wrap; billing table column consolidation; custom ≥ 1380 px calendar side layout; four-width browser matrix |
-| Toast notifications covering primary drawer actions | Moved snackbars to top-center below the header |
+*Figure 7. Sign-in and access request — actual local-system screenshot (23 December 2026).*
 
----
+**Interaction design:** Work email/password entry, visibility toggle and access-request link. The actual capture shows required-field validation after an incomplete sign-in; it does not imply authentication succeeded. Requests create a pending staff account, not patient or visitor access.
 
-## 7. Security Design Summary
+**Related API:** POST /auth/login; POST /auth/register.
 
-See §4 and README's Security Summary. Key controls: bcrypt hashing; JWT verification with issuer/audience/algorithm pinning; refresh rotation + revocation; memory-only access token; HttpOnly/SameSite/Path-scoped cookie; CSRF header and origin checks; server-side RBAC; per-request account checks; Zod validation; parameterised SQL; Helmet; CORS allowlist; rate limits; safe error output; no committed secrets. Known residual risks and limitations are listed in `docs/Test_Report.md`.
+<!-- pagebreak -->
 
----
+### 6.2 Hospital dashboard
 
-## 8. Deployment Design
+![Figure 8. Hospital dashboard — schematic wireframe.](diagrams/wireframes/d2-wireframe-02-dashboard.png)
 
-| Tier | Recommended production approach |
-| --- | --- |
-| Frontend | Build with `VITE_API_URL=https://api.example.edu/api npm run build`; serve `dist/` from Nginx/CDN with SPA history fallback to `index.html`; HTTPS only |
-| Backend | `npm ci && npm run build && npm start` under a process manager/container behind an HTTPS reverse proxy; `NODE_ENV=production`; strong unique JWT secrets; `COOKIE_SECURE=true`; `CLIENT_URL` exact frontend origin; least-privilege MySQL user |
-| Database | Managed MySQL 8 with private networking, automated backups and monitoring; apply `schema.sql` once; create first admin via `npm run create-admin -- ...`; never load `seed.sql` in production |
-| Docs | Swagger UI at `/api/docs` (optionally disabled/restricted at the proxy in production) |
+*Figure 8. Hospital dashboard — schematic wireframe.*
 
-No live cloud deployment was carried out in this project workspace; deployment guidance is provided and the builds are verified.
+![Figure 9. Hospital dashboard — actual local-system screenshot.](diagrams/screenshots/d2-screenshot-02-dashboard.png)
 
----
+*Figure 9. Hospital dashboard — actual local-system screenshot (23 December 2026).*
 
-## 9. Future Enhancements
+**Interaction design:** Administrator/staff operations overview: four KPIs (total patients, today’s appointments, admitted patients and available cabins), a four-row schedule preview, cabin occupancy donut and upcoming operations. Full schedules and financial metrics are separate screens.
 
-- Partial payments, refunds, credit notes, tax/discount rules and downloadable PDF invoices generated server-side.
-- Email/SMS notifications and password reset via email.
-- Configurable role permissions beyond `admin`/`staff` and department-scoped access.
-- Laboratory/radiology orders, prescriptions and document attachments.
-- Real-time updates via WebSockets/SSE, calendar day aggregation for very high volumes, and audit export.
-- Docker Compose, CI pipeline (lint, typecheck, unit + functional tests, build), migrations tool, structured logging and metrics.
-- Multi-tenant/multi-branch hospital support and timezone-aware scheduling.
+**Related API:** GET /dashboard.
+
+<!-- pagebreak -->
+
+### 6.3 Appointment scheduling
+
+![Figure 10. Appointment scheduling — schematic wireframe.](diagrams/wireframes/d2-wireframe-03-appointments.png)
+
+*Figure 10. Appointment scheduling — schematic wireframe.*
+
+![Figure 11. Appointment scheduling — actual local-system screenshot.](diagrams/screenshots/d2-screenshot-03-appointments.png)
+
+*Figure 11. Appointment scheduling — actual local-system screenshot (23 December 2026).*
+
+**Interaction design:** Month calendar or list, patient/doctor search, department/doctor/status filters, selected-day schedule and book appointment. Status colors distinguish scheduled, completed, cancelled and no-show; backend checks overlapping appointment/operation slots.
+
+**Related API:** GET/POST /appointments; PUT /appointments/:id; GET /doctors.
+
+<!-- pagebreak -->
+
+### 6.4 Doctor-scoped patient profile
+
+![Figure 12. Doctor-scoped patient profile — schematic wireframe.](diagrams/wireframes/d2-wireframe-04-patient-profile.png)
+
+*Figure 12. Doctor-scoped patient profile — schematic wireframe.*
+
+![Figure 13. Doctor-scoped patient profile — actual local-system screenshot.](diagrams/screenshots/d2-screenshot-04-patient-profile.png)
+
+*Figure 13. Doctor-scoped patient profile — actual local-system screenshot (23 December 2026).*
+
+**Interaction design:** Doctor’s authorized patient view: identity/avatar, demographics, overview, medical history, consultation notes, appointments, admissions and surgical history. New consultation is available to eligible doctors; financial records are not displayed.
+
+**Related API:** GET /patients/:id; GET /consultations; POST /consultations.
+
+<!-- pagebreak -->
+
+### 6.5 Cabins and beds
+
+![Figure 14. Cabins and beds — schematic wireframe.](diagrams/wireframes/d2-wireframe-05-cabins.png)
+
+*Figure 14. Cabins and beds — schematic wireframe.*
+
+![Figure 15. Cabins and beds — actual local-system screenshot.](diagrams/screenshots/d2-screenshot-05-cabins.png)
+
+*Figure 15. Cabins and beds — actual local-system screenshot (23 December 2026).*
+
+**Interaction design:** Four capacity metrics and floor-by-floor cabin board with search/type/status filters. Available cabins offer admission, occupied cabins offer View stay, and maintenance cabins can be marked available by an authorized operator.
+
+**Related API:** GET/POST /cabins; PUT /cabins/:id; POST /admissions.
+
+<!-- pagebreak -->
+
+### 6.6 Billing and invoices
+
+![Figure 16. Billing and invoices — schematic wireframe.](diagrams/wireframes/d2-wireframe-06-billing.png)
+
+*Figure 16. Billing and invoices — schematic wireframe.*
+
+![Figure 17. Billing and invoices — actual local-system screenshot.](diagrams/screenshots/d2-screenshot-06-billing.png)
+
+*Figure 17. Billing and invoices — actual local-system screenshot (23 December 2026).*
+
+**Interaction design:** Total billed, collected revenue, outstanding due and invoice count. Tabs and search/date/status/payment-method filters organize records. Unpaid rows offer Record payment; paid rows offer Print receipt. More actions sit in a consistent overflow menu.
+
+**Related API:** GET/POST /invoices; POST /invoices/:id/pay; GET /invoices/payments.
+
+<!-- pagebreak -->
+
+### 6.7 Doctor workspace dashboard
+
+![Figure 18. Doctor workspace dashboard — schematic wireframe.](diagrams/wireframes/d2-wireframe-07-doctor-dashboard.png)
+
+*Figure 18. Doctor workspace dashboard — schematic wireframe.*
+
+![Figure 19. Doctor workspace dashboard — actual local-system screenshot.](diagrams/screenshots/d2-screenshot-07-doctor-dashboard.png)
+
+*Figure 19. Doctor workspace dashboard — actual local-system screenshot (23 December 2026).*
+
+**Interaction design:** Own availability/profile, four care-scoped KPIs, today’s assigned schedule, current inpatients, upcoming operations and recent patients. Draft consultations can appear when present. Hospital-wide finances/admin modules are not in doctor navigation.
+
+**Related API:** GET /dashboard/doctor; GET /consultations; GET /patients.
+
+<!-- pagebreak -->
+
+### 6.8 Staff and access
+
+![Figure 20. Staff and access — schematic wireframe.](diagrams/wireframes/d2-wireframe-08-staff-access.png)
+
+*Figure 20. Staff and access — schematic wireframe.*
+
+![Figure 21. Staff and access — actual local-system screenshot.](diagrams/screenshots/d2-screenshot-08-staff-access.png)
+
+*Figure 21. Staff and access — actual local-system screenshot (23 December 2026).*
+
+**Interaction design:** Administrator-only directory: total, active and pending account counts; Staff accounts and Roles & permissions tabs; name/email, role and status filtering; view and overflow actions. Doctor accounts require linked eligible clinician records.
+
+**Related API:** GET/POST /users; PUT /users/:id; POST /users/:id/approve, reject, block, unblock.
+
+<!-- pagebreak -->
+
+### 6.9 Supplemental administrator dashboard capture
+
+![Figure 22. Alternate administrator dashboard — actual local-system screenshot.](diagrams/screenshots/d2-screenshot-09-dashboard-alternate.png)
+
+*Figure 22. Alternate administrator dashboard — actual local-system screenshot (23 December 2026).*
+
+The alternate administrator account shows the same operational dashboard and navigation. It is included as supplemental screenshot evidence, not a ninth distinct screen or an additional wireframe.
+
+## 7. Security, quality and deployment design
+
+### 7.1 Authentication and privacy controls
+
+Passwords are hashed using bcrypt; validation enforces the implemented password policy. Access JWTs (15-minute default) and refresh tokens (7-day default) support session continuity; refresh is rotated and prior token IDs can be revoked. Account state and token version are validated server-side; the refresh cookie is HttpOnly with SameSite protection and Secure in production configuration. Cookie-authenticated refresh/logout are guarded by trusted-client headers/origin checks. The backend applies request limits, configured CORS, central error handling and role/access checks. Sensitive credentials and JWT secrets are provided through environment configuration, not embedded into this report.
+
+Uploads accept supported image types and constrain size to 5 MB, decoded dimensions up to 8192 per side and 40 million pixels. Sharp decodes and normalizes to a 512 × 512 JPEG without embedded metadata. Database updates and file cleanup are coordinated to avoid broken references. The linked clinician and doctor-account photos remain consistent. Protected patient/user images are retrieved only through authorized APIs, and initials provide a fallback. Audit records retain administrative and clinical events with actor and resource context; confidential data is not intentionally included in client errors.
+
+### 7.2 Design for quality and operations
+
+- Consistency: use role-specific navigation, meaningful empty/loading/error states, reusable controls and feedback on mutations.
+- Integrity: parameterized SQL, constraints, atomic business updates, conflict checks and clinical version/revision history.
+- Performance: indexed lookups, paginated lists, data caching, bounded requests and image normalization. No unsupported measured latency claim is made.
+- Maintainability: typed client/server models, domain separation, migrations, dependency lockfiles and tests.
+- Portability: use the project's environment examples, supported Node.js runtime and MySQL, documented initialization and scripts. Use the isolated test database for automated verification.
+
+Known scale limitation: the billing payment-method filter combines up to 100 invoices and up to 100 payment entries in the frontend. Larger datasets may produce incomplete filtered results; the supplied 14-invoice demonstration is below that bound. The bundled OpenAPI snapshot also omits newer endpoints; the source-based inventory in Section 4 is authoritative.
+
+### 7.3 Local deployment view
+
+Local development uses Vite (5173), Express (default 4000) and MySQL (3306); Vite proxies API and upload requests. Run npm run install:all, configure database/JWT environment values, and follow README initialization or npm run db:migrate for an existing database. Run the documented development, build and test scripts. Exclude local environment files, database contents, runtime uploads and node_modules from Git; bundled demo portraits remain tracked. Use only demonstration data.
+
+## 8. Requirements traceability and deliverable verification
+
+The following links the accepted D-1 requirement groups to design sections and principal application modules. This is design coverage, not a substitute for D-3 test-case evidence.
+
+| D-1 requirement(s) | D-2 design coverage | Main implementation domain |
+| --- | --- | --- |
+| FR-01–06 | 2.1–2.4; 4.2.1, 4.2.3; 5.1; 6.1, 6.8; 7.1 | Auth, profile, users |
+| FR-07–09 | 4.2.2; 6.2, 6.7 | Dashboard, analytics, search |
+| FR-10–12 | 3.2; 4.2.4–5; 6.4; 7.1 | Departments, clinicians, patients, photos |
+| FR-13–15 | 3.2; 4.2.6; 5.2; 6.3 | Appointments, conflict checking |
+| FR-16–19 | 3.2; 4.2.6–7; 5.3; 6.5 | Cabins, admissions, discharge |
+| FR-20–22 | 3.2; 4.2.7; 5.2; 6.7 | Operations |
+| FR-23–24 | 3.2–3.4; 4.2.5, 4.2.9; 5.5; 6.4; 7.1 | Patient access, clinical history |
+| FR-25–29 | 3.2–3.4; 4.2.8; 5.4, 5.6; 6.6 | Invoices and payment |
+| FR-30–32 | 3.2–3.4; 4.2.9; 5.5; 6.4, 6.7 | Consultations and revisions |
+| FR-33–35 | 4.2.2, 4.2.9; 5.6; 6; 7.1 | Notifications, audit, role-aware UI |
+| NFR-01–07, 10 | 2, 3, 4, 5, 7.1 | Authentication, privacy, integrity, errors |
+| NFR-08–09, 11–16 | 2, 6, 7.2–7.3 | Usability, performance, maintainability, reproducibility, tests and Git |
+
+### 8.1 D-2 completeness checklist
+
+- Three-tier architecture diagram with presentation, application and database boundaries.
+- Four connected domain ER views, 17 entity definitions and complete physical foreign-key register.
+- API table includes all 80 implemented REST method/path operations with role, input and response information.
+- Eight distinct updated UI wireframes, exceeding the five-screen minimum, and nine supplied live-system screenshots (eight distinct screens plus one alternate account view).
+- Security, workflow, implementation structure, deployment design and traceability consistent with D-1.
+- Review against supplied application archive baseline 5cef64b and live UI captures (23 Dec 2026): 80 REST method/path combinations, 17 application-domain entities and 35 declared foreign keys. No new runtime test execution or production certification is claimed.
+
+## 9. References
+
+[1] Software Project Development Training course overview, Nanjing University of Information Science & Technology. Course-provided brief: D-1 to D-4 deliverables and assessment criteria.
+
+[2] Medora HMS Project Team. Software Requirements Specification, D-1 version 1.2, 23 December 2026. Repository: docs/SRS.md and docs/SRS.docx.
+
+[3] Medora HMS Project Team. Medora-HMS application source, baseline commit 5cef64b. Repository: https://github.com/akmjayedcodexa/Medora-HMS. Consulted source includes backend/src/app.ts, routes, validators, services, repositories, middleware, SQL schema and migrations, frontend/src, package manifests, README and existing design resources.
+
+[4] Medora HMS Project Team. Database schema and ordered migration scripts in the application repository. Physical ER and relational integrity references are derived from the DDL at the application baseline.
+
+[5] Medora HMS Project Team. Nine actual screenshots from the locally running system, supplied 23 December 2026. Included in docs/diagrams/screenshots; eight distinct screens and one supplemental dashboard capture.
