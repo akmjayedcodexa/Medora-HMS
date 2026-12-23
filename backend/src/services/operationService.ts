@@ -7,6 +7,7 @@ import { isFutureSlot } from '../utils/schedule';
 import { audit } from './auditService';
 import { requireSchedulableDoctor } from './doctorService';
 import { notifyOthers } from './notificationService';
+import { stripOperationFinancials, stripOperationSummaryForDoctor } from '../utils/clinicalPrivacy';
 import { requireBookablePatient } from './patientService';
 import { assertSlotAvailable, assertWithinWorkingHours, computeEndTime, normalizeTime, withScheduleLocks } from './schedulingService';
 import { ListOperationsQuery, OperationBodyInput } from '../validators/operationValidators';
@@ -38,6 +39,9 @@ export async function listOperations(query: ListOperationsQuery, actor?: { role?
   let summaryDoctorId: number | undefined;
   if (actor?.role === 'doctor') {
     if (!actor.doctorId) throw AppError.forbidden('Your doctor account is not linked to a clinical profile.', 'DOCTOR_LINK_INVALID');
+    if (query.sortBy === 'cost') {
+      throw AppError.forbidden('Sorting by financial fields is not available to Doctor accounts.', 'FINANCIAL_ACCESS_DENIED');
+    }
     doctorId = actor.doctorId;
     summaryDoctorId = actor.doctorId;
   }
@@ -54,6 +58,13 @@ export async function listOperations(query: ListOperationsQuery, actor?: { role?
     limit: query.limit,
     offset: (query.page - 1) * query.limit,
   });
+  if (actor?.role === 'doctor') {
+    return {
+      items: result.rows.map((row) => stripOperationFinancials(row)),
+      total: result.total,
+      summary: stripOperationSummaryForDoctor(result.summary),
+    };
+  }
   return { items: result.rows, total: result.total, summary: result.summary };
 }
 
@@ -63,7 +74,7 @@ export async function getOperation(id: number, db: DbConnection = pool, actor?: 
   if (actor?.role === 'doctor' && operation.doctorId !== actor.doctorId) {
     throw AppError.forbidden('You can only view operations assigned to you.', 'OPERATION_ACCESS_DENIED');
   }
-  return operation;
+  return actor?.role === 'doctor' ? stripOperationFinancials(operation) : operation;
 }
 
 export async function createOperation(input: OperationBodyInput, ctx: Context) {
@@ -119,6 +130,9 @@ export async function createOperation(input: OperationBodyInput, ctx: Context) {
         message: `${input.operationName} for ${patient.fullName} with Dr. ${doctor.fullName} on ${input.operationDate} at ${shortTime(startTime)}.`,
         link: '/operations',
         excludeUserId: ctx.userId,
+        doctorId: doctor.id,
+        resourceType: 'operation',
+        resourceId: id,
       },
       conn,
     );
@@ -220,6 +234,9 @@ export async function changeOperationStatus(id: number, status: Exclude<Operatio
         message: `${detail.operationName} for ${detail.patientName} with Dr. ${detail.doctorName} on ${detail.operationDate} was ${status}.`,
         link: '/operations',
         excludeUserId: ctx.userId,
+        doctorId: detail.doctorId,
+        resourceType: 'operation',
+        resourceId: id,
       },
       conn,
     );

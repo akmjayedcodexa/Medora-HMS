@@ -8,9 +8,10 @@ import { todayISO } from '../utils/schedule';
 import { audit } from './auditService';
 import { notifyOthers } from './notificationService';
 import { canDoctorAccessPatient, recordPatientAccessDenied } from './careAccessService';
-import { ListPatientsQuery, PatientBodyInput } from '../validators/patientValidators';
+import { ListPatientsQuery, PatientBodyInput, PatientClinicalSummaryInput } from '../validators/patientValidators';
 import type { UserRole } from '../types/auth';
-import { deleteManagedProfilePhoto } from '../utils/profilePhoto';
+import { deleteManagedProfilePhotoIfUnreferenced } from '../utils/profilePhotoCleanup';
+import { filterPatientDetailForActor, maskPatientClinicalFields } from '../utils/clinicalPrivacy';
 
 export interface PatientContext {
   userId: number | null;
@@ -78,7 +79,9 @@ export async function listPatients(query: ListPatientsQuery, actor?: PatientCont
     limit: query.limit,
     offset: (query.page - 1) * query.limit,
   });
-  return { items: result.rows, total: result.total, summary: result.summary };
+  // Non-clinical staff must never receive restricted clinical-summary fields from directory endpoints.
+  const items = result.rows.map((row) => maskPatientClinicalFields(row, actor));
+  return { items, total: result.total, summary: result.summary };
 }
 
 async function assertDoctorPatientAccess(doctorId: number, patientId: number, actor: PatientContext, db: DbConnection = pool): Promise<void> {
@@ -103,11 +106,9 @@ export async function getPatientDetail(id: number, db: DbConnection = pool, acto
   const includeBilling = !isDoctor;
   const history = await repo.getPatientClinicalHistory(id, db, { includeBilling });
   const consultations = includeClinical ? await consultationRepo.listConsultationsByPatient(id, db) : [];
-  const maskedPatient =
-    actor?.role === 'staff'
-      ? { ...patient, allergies: null, existingConditions: null, medicalHistory: null }
-      : patient;
-  return { ...maskedPatient, ...history, consultations };
+  // Central role-aware output filtering: masks clinical fields for staff and strips
+  // financial fields from nested admissions/operations for doctors.
+  return filterPatientDetailForActor({ ...patient, ...history, consultations }, actor);
 }
 
 export async function createPatient(input: PatientBodyInput, ctx: PatientContext, photoPath: string | null = null) {
@@ -155,6 +156,8 @@ export async function createPatient(input: PatientBodyInput, ctx: PatientContext
         message: `${input.fullName} was registered as a patient (${patientCode}).`,
         link: `/patients/${id}`,
         excludeUserId: ctx.userId,
+        resourceType: 'patient',
+        resourceId: id,
       },
       conn,
     );
@@ -162,7 +165,12 @@ export async function createPatient(input: PatientBodyInput, ctx: PatientContext
   });
 }
 
-export async function updatePatient(id: number, input: PatientBodyInput & { removePhoto?: boolean }, ctx: PatientContext, newPhotoPath: string | null = null) {
+export async function updatePatient(
+  id: number,
+  input: PatientBodyInput & { removePhoto?: boolean; expectedClinicalVersion?: number },
+  ctx: PatientContext,
+  newPhotoPath: string | null = null,
+) {
   if (ctx.role === 'doctor') {
     throw AppError.forbidden('Doctors cannot edit patient records.', 'INSUFFICIENT_ROLE');
   }
@@ -174,17 +182,73 @@ export async function updatePatient(id: number, input: PatientBodyInput & { remo
     if (existing.status === 'archived') {
       throw AppError.conflict('Archived patients cannot be edited. Restore the patient record first.', 'PATIENT_ARCHIVED');
     }
-    // Preserve clinical-summary fields when non-clinical staff edit demographics/contact details.
-    const clinical =
-      ctx.role === 'staff'
-        ? { allergies: existing.allergies, existingConditions: existing.existingConditions, medicalHistory: existing.medicalHistory }
-        : { allergies: base.allergies, existingConditions: base.existingConditions, medicalHistory: base.medicalHistory };
+
+    const previousClinical = {
+      allergies: existing.allergies,
+      existingConditions: existing.existingConditions,
+      medicalHistory: existing.medicalHistory,
+    };
+    // Staff preserve clinical data; administrators may update it via the general record form.
+    let nextClinical = previousClinical;
+    let changedClinicalFields: string[] = [];
+    let nextClinicalVersion = existing.clinicalVersion;
+    if (ctx.role !== 'staff') {
+      nextClinical = {
+        allergies: input.allergies !== undefined ? (input.allergies ?? null) : existing.allergies,
+        existingConditions:
+          input.existingConditions !== undefined ? (input.existingConditions ?? null) : existing.existingConditions,
+        medicalHistory: input.medicalHistory !== undefined ? (input.medicalHistory ?? null) : existing.medicalHistory,
+      };
+      changedClinicalFields = (['allergies', 'existingConditions', 'medicalHistory'] as const).filter(
+        (field) => previousClinical[field] !== nextClinical[field],
+      );
+      if (
+        changedClinicalFields.length > 0 &&
+        input.expectedClinicalVersion !== undefined &&
+        input.expectedClinicalVersion !== existing.clinicalVersion
+      ) {
+        throw AppError.conflict(
+          'The clinical summary was updated by another clinician. Refresh the patient record before saving clinical changes.',
+          'CLINICAL_VERSION_CONFLICT',
+          [{ field: 'expectedClinicalVersion', message: 'Clinical summary version is out of date.' }],
+        );
+      }
+      if (changedClinicalFields.length > 0) nextClinicalVersion = existing.clinicalVersion + 1;
+    }
+
     const nextPhotoPath = newPhotoPath ?? (input.removePhoto ? null : existing.photoPath);
     await repo.updatePatientRow(
       id,
-      { ...base, ...clinical, photoPath: nextPhotoPath },
+      { ...base, ...nextClinical, photoPath: nextPhotoPath, clinicalVersion: nextClinicalVersion },
       conn,
     );
+    if (changedClinicalFields.length > 0 && ctx.role === 'admin') {
+      await repo.insertPatientClinicalHistory(
+        {
+          patientId: id,
+          version: nextClinicalVersion,
+          previous: previousClinical,
+          next: nextClinical,
+          changedFields: changedClinicalFields,
+          changedByUserId: ctx.userId,
+          changedByRole: 'admin',
+          doctorId: null,
+          changeSource: 'patient_update',
+        },
+        conn,
+      );
+      await audit(
+        {
+          userId: ctx.userId,
+          action: 'patient.clinical_summary_updated',
+          resourceType: 'patient',
+          resourceId: id,
+          description: `Clinical summary updated for ${input.fullName} (${existing.patientCode}) — fields: ${changedClinicalFields.join(', ')}`,
+          ipAddress: ctx.ipAddress ?? null,
+        },
+        conn,
+      );
+    }
     await audit(
       {
         userId: ctx.userId,
@@ -214,9 +278,104 @@ export async function updatePatient(id: number, input: PatientBodyInput & { remo
     return { detail, previousPhotoPath: existing.photoPath, nextPhotoPath };
   });
   if (result.previousPhotoPath && result.previousPhotoPath !== result.nextPhotoPath) {
-    await deleteManagedProfilePhoto('patient', result.previousPhotoPath);
+    await deleteManagedProfilePhotoIfUnreferenced('patient', result.previousPhotoPath);
   }
   return result.detail;
+}
+
+/**
+ * Narrow clinical-summary workflow for authorized administrators and treating
+ * doctors. Only allergies, existing conditions and medical history can change;
+ * optimistic locking prevents silent overwrites by concurrent clinicians.
+ */
+export async function updatePatientClinicalSummary(
+  id: number,
+  input: PatientClinicalSummaryInput,
+  ctx: PatientContext,
+) {
+  const role = ctx.role;
+  if (role !== 'admin' && role !== 'doctor') {
+    throw AppError.forbidden('Only authorized administrators or treating doctors can update clinical information.', 'INSUFFICIENT_ROLE');
+  }
+  if (role === 'doctor') {
+    if (!ctx.doctorId) {
+      throw AppError.forbidden('Your doctor account is not linked to a clinical profile.', 'DOCTOR_LINK_INVALID');
+    }
+    await assertDoctorPatientAccess(ctx.doctorId, id, ctx);
+  }
+
+  return withTransaction(async (conn) => {
+    const existing = await repo.findPatientForUpdate(id, conn);
+    if (!existing) throw AppError.notFound('Patient');
+    if (existing.status === 'archived') {
+      throw AppError.conflict('Archived patients cannot be edited. Restore the patient record first.', 'PATIENT_ARCHIVED');
+    }
+    if (existing.clinicalVersion !== input.version) {
+      throw AppError.conflict(
+        'The clinical summary has been updated by another clinician. Refresh the record and try again.',
+        'CLINICAL_VERSION_CONFLICT',
+        [{ field: 'version', message: 'Clinical summary version is out of date.' }],
+      );
+    }
+
+    const previous = {
+      allergies: existing.allergies,
+      existingConditions: existing.existingConditions,
+      medicalHistory: existing.medicalHistory,
+    };
+    const next = {
+      allergies: input.allergies !== undefined ? (input.allergies ?? null) : existing.allergies,
+      existingConditions:
+        input.existingConditions !== undefined ? (input.existingConditions ?? null) : existing.existingConditions,
+      medicalHistory: input.medicalHistory !== undefined ? (input.medicalHistory ?? null) : existing.medicalHistory,
+    };
+    const changedFields = (['allergies', 'existingConditions', 'medicalHistory'] as const).filter(
+      (field) => previous[field] !== next[field],
+    );
+
+    if (changedFields.length > 0) {
+      const nextVersion = existing.clinicalVersion + 1;
+      const updated = await repo.updatePatientClinicalFields(
+        id,
+        { ...next, clinicalVersion: nextVersion },
+        existing.clinicalVersion,
+        conn,
+      );
+      if (!updated) {
+        throw AppError.conflict(
+          'The clinical summary was updated by another clinician. Refresh the record and try again.',
+          'CLINICAL_VERSION_CONFLICT',
+          [{ field: 'version', message: 'Clinical summary version is out of date.' }],
+        );
+      }
+      await repo.insertPatientClinicalHistory(
+        {
+          patientId: id,
+          version: nextVersion,
+          previous,
+          next,
+          changedFields,
+          changedByUserId: ctx.userId,
+          changedByRole: role,
+          doctorId: role === 'doctor' ? (ctx.doctorId as number) : null,
+          changeSource: 'clinical_summary',
+        },
+        conn,
+      );
+      await audit(
+        {
+          userId: ctx.userId,
+          action: 'patient.clinical_summary_updated',
+          resourceType: 'patient',
+          resourceId: id,
+          description: `Clinical summary updated for ${existing.fullName} (${existing.patientCode}) by ${role} — fields: ${changedFields.join(', ')}`,
+          ipAddress: ctx.ipAddress ?? null,
+        },
+        conn,
+      );
+    }
+    return getPatientDetail(id, conn, ctx);
+  });
 }
 
 export async function archivePatient(id: number, ctx: PatientContext): Promise<void> {

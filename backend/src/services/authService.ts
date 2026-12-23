@@ -100,6 +100,8 @@ export async function register(input: RegisterInput, meta: RequestMeta = {}): Pr
         message: `${input.fullName} (${input.email}) has requested staff access and is awaiting review.`,
         link: '/admin/users',
         roles: ['admin'],
+        resourceType: 'user',
+        resourceId: userId,
       },
       conn,
     );

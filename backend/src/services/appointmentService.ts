@@ -120,6 +120,9 @@ export async function createAppointment(input: AppointmentBodyInput, ctx: Contex
         message: `${patient.fullName} is booked with Dr. ${doctor.fullName} on ${input.appointmentDate} at ${shortTime(startTime)}.`,
         link: '/appointments',
         excludeUserId: ctx.userId,
+        doctorId: doctor.id,
+        resourceType: 'appointment',
+        resourceId: id,
       },
       conn,
     );
@@ -226,6 +229,9 @@ export async function changeAppointmentStatus(id: number, status: Exclude<Appoin
           message: `${detail.patientName}'s appointment with Dr. ${detail.doctorName} on ${detail.appointmentDate} at ${shortTime(detail.startTime)} was cancelled.`,
           link: '/appointments',
           excludeUserId: ctx.userId,
+          doctorId: detail.doctorId,
+          resourceType: 'appointment',
+          resourceId: id,
         },
         conn,
       );

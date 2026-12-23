@@ -431,7 +431,7 @@ function OperationDetailDrawer({ operation, doctor, onClose, onEdit, onStatus, c
         }}
       >
         <DetailItem label="Procedure">{operation.operationName}</DetailItem>
-        {canManage && (
+        {canManage && operation.cost && (
           <DetailItem label="Procedure cost">
             <Box component="span" className="mono" sx={{ fontWeight: 700 }}>{formatMoney(operation.cost)}</Box>
           </DetailItem>
@@ -1212,7 +1212,7 @@ export default function OperationsPage() {
                         {!isDoctor && (
                           <TableCell sx={bodyCellSx}>
                             <Typography className="mono" sx={{ fontWeight: 700, fontSize: { xs: '0.82rem', lg: '0.81rem' }, color: NAVY, whiteSpace: 'nowrap', [compactDesktop]: { fontSize: '0.74rem' } }}>
-                              {formatMoney(operation.cost)}
+                              {operation.cost ? formatMoney(operation.cost) : '—'}
                             </Typography>
                           </TableCell>
                         )}
@@ -1278,7 +1278,7 @@ export default function OperationsPage() {
                       </Box>
                       {!isDoctor && (
                         <Typography className="mono" sx={{ fontWeight: 700, fontSize: '0.86rem', color: NAVY }}>
-                          {formatMoney(operation.cost)}
+                          {operation.cost ? formatMoney(operation.cost) : '—'}
                         </Typography>
                       )}
                     </Box>

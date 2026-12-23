@@ -4,7 +4,7 @@ import * as patientService from '../services/patientService';
 import { clientIp } from '../services/auditService';
 import { parseIdParam } from '../middleware/validate';
 import { buildPageMeta, sendCreated, sendNoContent, sendSuccess } from '../utils/http';
-import { ListPatientsQuery, PatientBodyInput } from '../validators/patientValidators';
+import { ListPatientsQuery, PatientBodyInput, PatientClinicalSummaryInput } from '../validators/patientValidators';
 import { deleteManagedProfilePhoto, saveProfilePhoto, type UploadedPhotoFile } from '../utils/profilePhoto';
 import { sendStoredProfilePhoto } from '../utils/photoResponse';
 
@@ -48,12 +48,26 @@ export async function update(req: Request, res: Response): Promise<void> {
   const id = parseIdParam(req);
   const newPhotoPath = req.file ? await saveProfilePhoto('patient', req.file as UploadedPhotoFile) : null;
   try {
-    const patient = await patientService.updatePatient(id, req.body as PatientBodyInput & { removePhoto?: boolean }, actor(req), newPhotoPath);
+    const patient = await patientService.updatePatient(
+      id,
+      req.body as PatientBodyInput & { removePhoto?: boolean; expectedClinicalVersion?: number },
+      actor(req),
+      newPhotoPath,
+    );
     sendSuccess(res, patient);
   } catch (error) {
     if (newPhotoPath) await deleteManagedProfilePhoto('patient', newPhotoPath).catch(() => undefined);
     throw error;
   }
+}
+
+export async function updateClinicalSummary(req: Request, res: Response): Promise<void> {
+  const patient = await patientService.updatePatientClinicalSummary(
+    parseIdParam(req),
+    req.body as PatientClinicalSummaryInput,
+    actor(req),
+  );
+  sendSuccess(res, patient);
 }
 
 export async function archive(req: Request, res: Response): Promise<void> {

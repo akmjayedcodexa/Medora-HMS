@@ -22,6 +22,7 @@ import { audit } from './auditService';
 import { notifyUser } from './notificationService';
 import { CreateUserInput, ListUsersQuery, UpdateUserInput } from '../validators/userValidators';
 import { deleteManagedProfilePhoto, saveProfilePhoto, type ProfilePhotoKind, type UploadedPhotoFile } from '../utils/profilePhoto';
+import { deleteManagedProfilePhotoIfUnreferenced } from '../utils/profilePhotoCleanup';
 
 interface Context {
   userId: number | null;
@@ -331,7 +332,7 @@ export async function updateUser(id: number, input: UpdateUserInput, ctx: Contex
       if (!updated) throw AppError.notFound('User');
       return toPublicUser(updated);
     });
-    if (cleanup.old) await deleteManagedProfilePhoto(cleanup.old.kind, cleanup.old.path).catch(() => undefined);
+    if (cleanup.old) await deleteManagedProfilePhotoIfUnreferenced(cleanup.old.kind, cleanup.old.path).catch(() => undefined);
     return updatedUser;
   } catch (error) {
     if (savedNewPath && savedKind) await deleteManagedProfilePhoto(savedKind, savedNewPath).catch(() => undefined);
@@ -503,7 +504,7 @@ export async function updateOwnPhoto(userId: number, file: UploadedPhotoFile, ct
     await deleteManagedProfilePhoto(kind, savedPath).catch(() => undefined);
     throw error;
   }
-  if (cleanup.old) await deleteManagedProfilePhoto(cleanup.old.kind, cleanup.old.path).catch(() => undefined);
+  if (cleanup.old) await deleteManagedProfilePhotoIfUnreferenced(cleanup.old.kind, cleanup.old.path).catch(() => undefined);
   return getCurrentUser(userId);
 }
 
@@ -530,7 +531,7 @@ export async function removeOwnPhoto(userId: number, ctx: { ipAddress?: string |
       ipAddress: ctx.ipAddress,
     });
   });
-  await deleteManagedProfilePhoto(kind, currentPath).catch(() => undefined);
+  await deleteManagedProfilePhotoIfUnreferenced(kind, currentPath).catch(() => undefined);
   return getCurrentUser(userId);
 }
 

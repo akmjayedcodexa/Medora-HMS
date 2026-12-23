@@ -15,6 +15,7 @@
     "db:migrate": "npm --prefix backend run db:migrate",
     "test:backend": "npm --prefix backend test",
     "create-admin": "npm --prefix backend run create-admin --",
-    "create-doctor-account": "npm --prefix backend run create-doctor-account --"
+    "create-doctor-account": "npm --prefix backend run create-doctor-account --",
+    "seed-demo-doctor": "npm --prefix backend run seed-demo-doctor --"
   }
 }

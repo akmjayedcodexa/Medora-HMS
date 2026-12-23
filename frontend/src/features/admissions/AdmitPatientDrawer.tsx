@@ -195,7 +195,7 @@ export function AdmitPatientDrawer({ open, onClose, presetPatientId, presetCabin
                   </MenuItem>
                   {availableCabins.map((cabin) => (
                     <MenuItem key={cabin.id} value={cabin.id}>
-                      {cabin.cabinNumber} · {cabinTypeLabel(cabin.cabinType)} · Floor {cabin.floor} · {formatMoney(cabin.dailyRate)}/day
+                      {cabin.cabinNumber} · {cabinTypeLabel(cabin.cabinType)} · Floor {cabin.floor}{cabin.dailyRate ? ` · ${formatMoney(cabin.dailyRate)}/day` : ''}
                     </MenuItem>
                   ))}
                 </TextField>

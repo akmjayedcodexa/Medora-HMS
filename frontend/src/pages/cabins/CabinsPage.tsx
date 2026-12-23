@@ -477,9 +477,11 @@ export default function CabinsPage() {
             <Typography sx={{ fontSize: '0.805rem', color: '#475569', lineHeight: 1.4, mt: '2px' }}>
               {cabinTypeLabel(cabin.cabinType)}
             </Typography>
-            <Typography sx={{ fontSize: '0.805rem', color: '#475569', lineHeight: 1.4, fontVariantNumeric: 'tabular-nums' }}>
-              {formatDailyRate(cabin.dailyRate)}
-            </Typography>
+            {cabin.dailyRate && (
+              <Typography sx={{ fontSize: '0.805rem', color: '#475569', lineHeight: 1.4, fontVariantNumeric: 'tabular-nums' }}>
+                {formatDailyRate(cabin.dailyRate)}
+              </Typography>
+            )}
           </Box>
           <CabinStatusPill status={cabin.status} />
         </Box>

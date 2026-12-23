@@ -22,6 +22,7 @@ export interface PatientRow extends RowDataPacket {
   allergies: string | null;
   existingConditions: string | null;
   medicalHistory: string | null;
+  clinicalVersion: number;
   status: PatientStatus;
   archivedAt: string | null;
   createdBy: number | null;
@@ -34,7 +35,7 @@ const PATIENT_COLUMNS = `
   p.gender, p.phone, p.email, p.address, p.blood_group AS bloodGroup,
   p.emergency_contact_name AS emergencyContactName, p.emergency_contact_phone AS emergencyContactPhone,
   p.photo_path AS photoPath, p.allergies, p.existing_conditions AS existingConditions, p.medical_history AS medicalHistory,
-  p.status, p.archived_at AS archivedAt, p.created_by AS createdBy,
+  p.clinical_version AS clinicalVersion, p.status, p.archived_at AS archivedAt, p.created_by AS createdBy,
   p.created_at AS createdAt, p.updated_at AS updatedAt
 `;
 
@@ -183,14 +184,20 @@ export async function insertPatient(
 
 export async function updatePatientRow(
   id: number,
-  data: PatientMutableFields & { photoPath: string | null; allergies: string | null; existingConditions: string | null; medicalHistory: string | null },
+  data: PatientMutableFields & {
+    photoPath: string | null;
+    allergies: string | null;
+    existingConditions: string | null;
+    medicalHistory: string | null;
+    clinicalVersion: number;
+  },
   db: DbConnection = pool,
 ): Promise<void> {
   await executeStatement(
     db,
     `UPDATE patients SET full_name = ?, date_of_birth = ?, gender = ?, phone = ?, email = ?, address = ?, blood_group = ?,
                          emergency_contact_name = ?, emergency_contact_phone = ?, photo_path = ?, allergies = ?,
-                         existing_conditions = ?, medical_history = ?
+                         existing_conditions = ?, medical_history = ?, clinical_version = ?
      WHERE id = ?`,
     [
       data.fullName,
@@ -206,8 +213,78 @@ export async function updatePatientRow(
       data.allergies,
       data.existingConditions,
       data.medicalHistory,
+      data.clinicalVersion,
       id,
     ],
+  );
+}
+
+/** Narrowly scoped update of only the three clinical-summary fields with optimistic locking. */
+export async function updatePatientClinicalFields(
+  id: number,
+  data: { allergies: string | null; existingConditions: string | null; medicalHistory: string | null; clinicalVersion: number },
+  expectedVersion: number,
+  db: DbConnection = pool,
+): Promise<boolean> {
+  const result = await executeStatement(
+    db,
+    `UPDATE patients
+     SET allergies = ?, existing_conditions = ?, medical_history = ?, clinical_version = ?
+     WHERE id = ? AND clinical_version = ?`,
+    [data.allergies, data.existingConditions, data.medicalHistory, data.clinicalVersion, id, expectedVersion],
+  );
+  return result.affectedRows > 0;
+}
+
+export interface PatientClinicalHistoryInput {
+  patientId: number;
+  version: number;
+  previous: { allergies: string | null; existingConditions: string | null; medicalHistory: string | null };
+  next: { allergies: string | null; existingConditions: string | null; medicalHistory: string | null };
+  changedFields: string[];
+  changedByUserId: number | null;
+  changedByRole: 'admin' | 'doctor';
+  doctorId: number | null;
+  changeSource: 'clinical_summary' | 'patient_update';
+}
+
+export async function insertPatientClinicalHistory(data: PatientClinicalHistoryInput, db: DbConnection = pool): Promise<void> {
+  await executeStatement(
+    db,
+    `INSERT INTO patient_clinical_history
+       (patient_id, version, previous_allergies, previous_existing_conditions, previous_medical_history,
+        new_allergies, new_existing_conditions, new_medical_history, changed_fields,
+        changed_by_user_id, changed_by_role, doctor_id, change_source)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      data.patientId,
+      data.version,
+      data.previous.allergies,
+      data.previous.existingConditions,
+      data.previous.medicalHistory,
+      data.next.allergies,
+      data.next.existingConditions,
+      data.next.medicalHistory,
+      JSON.stringify(data.changedFields),
+      data.changedByUserId,
+      data.changedByRole,
+      data.doctorId,
+      data.changeSource,
+    ],
+  );
+}
+
+export async function listPatientClinicalHistory(patientId: number, db: DbConnection = pool): Promise<RowDataPacket[]> {
+  return queryRows<RowDataPacket>(
+    db,
+    `SELECT id, patient_id AS patientId, version, previous_allergies AS previousAllergies,
+            previous_existing_conditions AS previousExistingConditions, previous_medical_history AS previousMedicalHistory,
+            new_allergies AS newAllergies, new_existing_conditions AS newExistingConditions,
+            new_medical_history AS newMedicalHistory, changed_fields AS changedFields,
+            changed_by_user_id AS changedByUserId, changed_by_role AS changedByRole,
+            doctor_id AS doctorId, change_source AS changeSource, changed_at AS changedAt
+     FROM patient_clinical_history WHERE patient_id = ? ORDER BY version DESC, id DESC`,
+    [patientId],
   );
 }
 

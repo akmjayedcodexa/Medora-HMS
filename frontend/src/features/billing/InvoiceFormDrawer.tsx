@@ -161,6 +161,7 @@ export function InvoiceFormDrawer({ open, onClose, invoiceId, presetPatientId, o
   });
   const billableAdmissions = (admissionsQuery.data?.data ?? []).filter((admission) => !admission.invoiceId);
   const selectedAdmission = billableAdmissions.find((admission) => admission.id === admissionId) ?? null;
+  const selectedDailyRate = selectedAdmission?.dailyRate;
 
   // Reset linked admission if the patient changes to someone without that admission.
   useEffect(() => {
@@ -353,21 +354,21 @@ export function InvoiceFormDrawer({ open, onClose, invoiceId, presetPatientId, o
               )}
             </Box>
 
-            {!isEdit && selectedAdmission && (
+            {!isEdit && selectedAdmission && selectedDailyRate && (
               <Box sx={{ mt: 2, p: 2, borderRadius: '6px', border: '1px solid #CDEAE6', backgroundColor: '#F1FAF9' }}>
                 <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 0.9 }}>
                   Automatic charges from {selectedAdmission.admissionCode}
                 </Typography>
                 <Typography variant="body2" sx={{ color: 'text.secondary', lineHeight: 1.6 }}>
                   Stay: {formatDate(selectedAdmission.admittedAt, 'd MMM yyyy')} → {formatDate(selectedAdmission.dischargedAt, 'd MMM yyyy')} ·{' '}
-                  <strong style={{ color: '#162337' }}>{selectedDays} billable day{selectedDays === 1 ? '' : 's'}</strong> (inclusive) at {formatMoney(selectedAdmission.dailyRate)}/day for cabin {selectedAdmission.cabinNumber}.
+                  <strong style={{ color: '#162337' }}>{selectedDays} billable day{selectedDays === 1 ? '' : 's'}</strong> (inclusive) at {formatMoney(selectedDailyRate)}/day for cabin {selectedAdmission.cabinNumber}.
                 </Typography>
                 <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.25, mt: 1.25 }}>
                   <FormControlLabel
                     control={<Checkbox size="small" checked={includeCabinCharge} onChange={(event) => setValue('includeCabinCharge', event.target.checked)} />}
                     label={
                       <Typography variant="body2">
-                        Include cabin charge — <strong>{formatMoney(centsToMoney(moneyToCents(selectedAdmission.dailyRate) * BigInt(selectedDays)))}</strong>
+                        Include cabin charge — <strong>{formatMoney(centsToMoney(moneyToCents(selectedDailyRate) * BigInt(selectedDays)))}</strong>
                       </Typography>
                     }
                     sx={{ m: 0 }}

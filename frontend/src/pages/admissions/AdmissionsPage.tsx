@@ -384,7 +384,7 @@ function DischargeDialog({
 
   if (!admission) return null;
   const days = billableStayDays(admission.admittedAt, null);
-  const estimated = centsToMoney(moneyToCents(admission.dailyRate) * BigInt(days));
+  const estimated = admission.dailyRate ? centsToMoney(moneyToCents(admission.dailyRate) * BigInt(days)) : null;
 
   return (
     <Dialog open={Boolean(admission)} onClose={loading ? undefined : onClose} maxWidth="sm" fullWidth PaperProps={{ className: 'modal-paper' }} aria-labelledby="discharge-dialog-title">
@@ -400,8 +400,12 @@ function DischargeDialog({
           <DetailItem label="Cabin">{admission.cabinNumber} · {cabinTypeLabel(admission.cabinType)}</DetailItem>
           <DetailItem label="Admitted">{formatDateTime(admission.admittedAt)}</DetailItem>
           <DetailItem label="Attending doctor">{doctorName(admission.doctorName)}</DetailItem>
-          <DetailItem label="Billable stay so far">{days} day{days === 1 ? '' : 's'} (inclusive)</DetailItem>
-          <DetailItem label="Est. cabin charges">{formatMoney(estimated)}</DetailItem>
+          {estimated && (
+            <>
+              <DetailItem label="Billable stay so far">{days} day{days === 1 ? '' : 's'} (inclusive)</DetailItem>
+              <DetailItem label="Est. cabin charges">{formatMoney(estimated)}</DetailItem>
+            </>
+          )}
         </Box>
         <Alert severity="info" sx={{ mb: 2.25 }}>
           Confirming discharge records the current time, marks the stay discharged, changes the patient to discharged and releases cabin {admission.cabinNumber} to available. A final invoice can then be created from Billing.
@@ -477,13 +481,17 @@ function AdmissionDetailDrawer({ admission, onClose, onDischarge, canManage = tr
           </Box>
         </Box>
         <DetailItem label="Cabin">{admission.cabinNumber} · {cabinTypeLabel(admission.cabinType)} · Floor {admission.floor}</DetailItem>
-        <DetailItem label="Daily cabin rate">{formatMoney(admission.dailyRate)} / day</DetailItem>
+        {canManage && admission.dailyRate && (
+          <DetailItem label="Daily cabin rate">{formatMoney(admission.dailyRate)} / day</DetailItem>
+        )}
         <DetailItem label="Attending doctor">{doctorName(admission.doctorName)}</DetailItem>
         <DetailItem label="Specialization">{admission.doctorSpecialization}</DetailItem>
         <DetailItem label="Admitted at">{formatDateTime(admission.admittedAt)}</DetailItem>
         <DetailItem label="Expected discharge">{admission.expectedDischargeDate ? formatDate(admission.expectedDischargeDate) : 'Not set'}</DetailItem>
         <DetailItem label="Discharged at">{admission.dischargedAt ? formatDateTime(admission.dischargedAt) : 'Still admitted'}</DetailItem>
-        <DetailItem label="Billable days">{admission.status === 'discharged' ? billableStayDays(admission.admittedAt, admission.dischargedAt) : `${billableStayDays(admission.admittedAt, null)} so far`}</DetailItem>
+        {canManage && (
+          <DetailItem label="Billable days">{admission.status === 'discharged' ? billableStayDays(admission.admittedAt, admission.dischargedAt) : `${billableStayDays(admission.admittedAt, null)} so far`}</DetailItem>
+        )}
         <DetailItem label="Reason for admission" span={2}>{admission.admissionReason}</DetailItem>
         <DetailItem label="Admission notes" span={2}>{admission.notes || 'No admission notes recorded.'}</DetailItem>
         {admission.status === 'discharged' && (

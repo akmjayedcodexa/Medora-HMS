@@ -8,7 +8,7 @@ import { todayISO } from '../utils/schedule';
 import { audit } from './auditService';
 import { syncLinkedAccountName } from '../repositories/userRepository';
 import type { UserRole } from '../types/auth';
-import { deleteManagedDoctorPhoto } from '../utils/doctorPhoto';
+import { deleteManagedProfilePhotoIfUnreferenced } from '../utils/profilePhotoCleanup';
 import { notifyOthers } from './notificationService';
 import {
   CreateDoctorInput,
@@ -121,6 +121,8 @@ export async function createDoctor(input: CreateDoctorInput, ctx: Context, photo
         message: `${input.fullName} joined the medical staff (${input.specialization}).`,
         link: `/doctors/${id}`,
         excludeUserId: ctx.userId,
+        resourceType: 'doctor',
+        resourceId: id,
       },
       conn,
     );
@@ -193,7 +195,7 @@ export async function updateDoctor(id: number, input: UpdateDoctorInput, ctx: Co
   // Clean up a replaced/removed upload after the database transaction commits.
   // Seeded demo portraits (demo-*.png) are intentionally preserved on disk.
   if (result.previousPhotoPath && result.previousPhotoPath !== result.nextPhotoPath) {
-    await deleteManagedDoctorPhoto(result.previousPhotoPath);
+    await deleteManagedProfilePhotoIfUnreferenced('doctor', result.previousPhotoPath);
   }
   return result.doctor;
 }

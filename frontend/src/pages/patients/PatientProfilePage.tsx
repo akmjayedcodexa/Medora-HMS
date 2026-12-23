@@ -45,6 +45,7 @@ import { DetailItem, MetaLabel } from '../../components/common/DetailItem';
 import { EmptyState, ErrorState } from '../../components/common/States';
 import { ProfileAvatar } from '../../components/common/ProfileAvatar';
 import { PatientFormDrawer } from '../../features/patients/PatientFormDrawer';
+import { ClinicalSummaryDrawer } from '../../features/patients/ClinicalSummaryDrawer';
 import { ConsultationFormDrawer, type ConsultationFormMode } from '../../features/consultations/ConsultationFormDrawer';
 import { ConsultationDetailDrawer } from '../../features/consultations/ConsultationDetailDrawer';
 import { useAuth } from '../../contexts/AuthContext';
@@ -110,6 +111,7 @@ export default function PatientProfilePage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [tabKey, setTabKey] = useState<TabKey>('overview');
   const [editOpen, setEditOpen] = useState(false);
+  const [clinicalEditOpen, setClinicalEditOpen] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [consultationForm, setConsultationForm] = useState<{ mode: ConsultationFormMode; consultation: Consultation | null } | null>(null);
   const [detailConsultationId, setDetailConsultationId] = useState<number | null>(null);
@@ -117,6 +119,7 @@ export default function PatientProfilePage() {
   const isDoctor = user?.role === 'doctor';
   const isAdmin = user?.role === 'admin';
   const canViewClinical = user?.role === 'admin' || user?.role === 'doctor';
+  const canEditClinical = user?.role === 'admin' || user?.role === 'doctor';
   const canManagePatient = user?.role === 'admin' || user?.role === 'staff';
 
   const query = useQuery({ queryKey: ['patient', patientId], queryFn: () => patientsApi.get(patientId), enabled: validId });
@@ -468,9 +471,9 @@ export default function PatientProfilePage() {
                   <Typography variant="overline" sx={{ color: 'text.secondary', fontSize: '0.65rem' }}>
                     Longitudinal medical history
                   </Typography>
-                  {isAdmin && !archived && (
-                    <Button size="small" variant="outlined" startIcon={<Pencil size={13} />} onClick={() => setEditOpen(true)} sx={{ minHeight: 30, fontSize: '0.74rem' }}>
-                      Edit medical history
+                  {canEditClinical && !archived && (
+                    <Button size="small" variant="outlined" startIcon={<Pencil size={13} />} onClick={() => setClinicalEditOpen(true)} sx={{ minHeight: 30, fontSize: '0.74rem' }}>
+                      Edit clinical information
                     </Button>
                   )}
                 </Box>
@@ -683,7 +686,7 @@ export default function PatientProfilePage() {
                       <DetailItem label="Admitted">{formatDateTime(admission.admittedAt)}</DetailItem>
                       <DetailItem label={admission.dischargedAt ? 'Discharged' : 'Expected discharge'}>
                         {admission.dischargedAt ? formatDateTime(admission.dischargedAt) : admission.expectedDischargeDate ? formatDate(admission.expectedDischargeDate) : 'Not set'}
-                        {admission.dischargedAt && (
+                        {admission.dischargedAt && !isDoctor && (
                           <Box component="span" sx={{ color: 'text.secondary', ml: 0.6 }}>· {billableStayDays(admission.admittedAt, admission.dischargedAt)} billable days</Box>
                         )}
                       </DetailItem>
@@ -717,7 +720,7 @@ export default function PatientProfilePage() {
                       </Typography>
                       {operation.notes && <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.75 }}>{operation.notes}</Typography>}
                     </Box>
-                    {!isDoctor && (
+                    {!isDoctor && operation.cost && (
                       <Typography className="mono" sx={{ fontWeight: 700, fontSize: '0.875rem', whiteSpace: 'nowrap' }}>{formatMoney(operation.cost)}</Typography>
                     )}
                   </Box>
@@ -789,6 +792,11 @@ export default function PatientProfilePage() {
       </Card>
 
       <PatientFormDrawer open={editOpen} patient={patient} onClose={() => setEditOpen(false)} />
+      <ClinicalSummaryDrawer
+        open={clinicalEditOpen}
+        patient={patient}
+        onClose={() => setClinicalEditOpen(false)}
+      />
       {consultationForm && (
         <ConsultationFormDrawer
           open={Boolean(consultationForm)}

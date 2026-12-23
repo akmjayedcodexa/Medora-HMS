@@ -298,7 +298,7 @@ Open **http://localhost:5173** and sign in with a development demo account (belo
 
    `db:init` and `db:schema` are **non-destructive by default**: if the configured database already contains tables, they report the table count and change nothing. A destructive reset requires both `--reset` and `--force` (`npm run db:reset -- --force`, from the repository root) and is refused when `NODE_ENV=production` unless `ALLOW_DB_RESET=true` is set deliberately. Demo seeding is refused when `NODE_ENV=production` unless `ALLOW_DEMO_SEED=true` is set. The scripts refuse to touch anything other than the configured development database name (`DB_NAME`) and tests always use the isolated `medora_hms_test` database.
 
-   **Upgrading an existing database:** run `npm run db:migrate` (from the repository root or `backend/`). It applies the SQL files in `database/migrations/` that are not yet recorded in `schema_migrations`: `001_add_doctor_photo.sql` and `002_seed_demo_doctor_photos.sql` add/link doctor portraits; `003_doctor_role_and_profile_photos.sql` and `004_medical_history_and_consultations.sql` add the Doctor role, profile photos, medical summary fields and consultation tables; `005_seed_demo_doctor_account.sql` adds the development Doctor demo login only when `DOC-1001` has no linked account and the demo email is unused. No table is dropped or truncated, existing rows and custom photos are preserved, and the command is safe to repeat. Fresh installs via `db:init`, `db:schema` or `schema.sql`/`seed.sql` already include the schema, demo doctor photos and seeded Doctor demo account.
+   **Upgrading an existing database:** run `npm run db:migrate` (from the repository root or `backend/`). It applies the SQL files in `database/migrations/` that are not yet recorded in `schema_migrations`: `001_add_doctor_photo.sql` and `002_seed_demo_doctor_photos.sql` add/link doctor portraits; `003_doctor_role_and_profile_photos.sql` and `004_medical_history_and_consultations.sql` add the Doctor role, profile photos, medical summary fields and consultation tables; `005_seed_demo_doctor_account.sql` is intentionally a no-op retained for migration-history compatibility (ordinary migrations never create demo credentials); and `006_security_privacy_workflow_hardening.sql` adds notification resource metadata, optimistic clinical-summary versioning and clinical change history. No table is dropped or truncated, existing rows and custom photos are preserved, and the command is safe to repeat. Fresh installs via `db:init`, `db:seed` or `schema.sql`/`seed.sql` already include the schema, demo doctor photos and development demo accounts. To add the documented development Doctor demo login explicitly to an existing development database, run `npm run seed-demo-doctor` (refuses production unless `ALLOW_DEMO_SEED=true` is set intentionally and never duplicates/overwrites accounts).
 
 5. Or initialize manually with the MySQL client:
 
@@ -380,6 +380,7 @@ Useful scripts:
 | `npm run db:migrate` | Non-destructive: apply unapplied SQL files from `database/migrations/` in order, tracked in `schema_migrations`; never drops data |
 | `npm run db:reset -- --force` | Destructive: drop/recreate DB, apply schema and demo seed (requires `--force`; blocked in production without `ALLOW_DB_RESET=true`) |
 | `npm run create-admin -- --name "…" --email "…" --password "…"` | Production-safe bootstrap of the first administrator (no default password) |
+| `npm run seed-demo-doctor` | Explicit development-only opt-in that adds the documented Doctor demo login to an existing database; refuses production without `ALLOW_DEMO_SEED=true` |
 | `npm test` | Run unit + functional tests |
 | `npm run test:unit` / `npm run test:functional` | Run one test project |
 | `npm run test:coverage` | Run tests with coverage collection |
@@ -419,7 +420,7 @@ npm run preview      # http://localhost:4173
 | Doctor | `aisha.rahman@medora.health` | `Doctor@12345` | Linked to clinical doctor `DOC-1001`; scoped clinical workspace, assigned patients and consultation notes |
 | Pending staff | `priya.raman@medora.health` | `Demo@12345` | Demonstrates the approval queue (cannot sign in until approved) |
 
-In local dev mode the login page offers a collapsible **Development demo accounts** helper. These credentials are development fixtures — never ship them to a real deployment. Change or remove demo accounts before any real use.
+In local dev mode the login page offers a collapsible **Development demo accounts** helper. These credentials are development fixtures — never ship them to a real deployment. Change or remove demo accounts before any real use. Ordinary migrations do not create these accounts; use the explicit development seed or `npm run seed-demo-doctor` for an existing database.
 
 ### Seed data
 

@@ -13,6 +13,21 @@ import {
 
 export const bloodGroups = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-', 'unknown'] as const;
 
+/**
+ * Optional clinical text: omitted stays undefined (preserve existing value),
+ * while blank or null explicitly clears the field to null.
+ */
+const optionalClinicalText = (max: number) =>
+  z.preprocess((value) => {
+    if (value === undefined) return undefined;
+    if (value === null) return null;
+    if (typeof value === 'string') {
+      const trimmed = value.trim();
+      return trimmed === '' ? null : trimmed;
+    }
+    return value;
+  }, z.string().max(max).nullable().optional());
+
 const patientBaseObject = z
   .object({
     fullName: requiredName,
@@ -24,9 +39,9 @@ const patientBaseObject = z
     bloodGroup: z.enum(bloodGroups).default('unknown'),
     emergencyContactName: nullableTrimmed(120),
     emergencyContactPhone: optionalPhone,
-    allergies: nullableTrimmed(500),
-    existingConditions: nullableTrimmed(1000),
-    medicalHistory: nullableTrimmed(2000),
+    allergies: optionalClinicalText(500),
+    existingConditions: optionalClinicalText(1000),
+    medicalHistory: optionalClinicalText(2000),
   })
   .strict();
 
@@ -56,7 +71,25 @@ const removePhotoField = z.preprocess((value) => {
 }, z.boolean().optional());
 
 export const createPatientSchema = patientBaseSchema;
-export const updatePatientSchema = patientBaseObject.extend({ removePhoto: removePhotoField }).superRefine(refineEmergencyContact);
+export const updatePatientSchema = patientBaseObject
+  .extend({
+    removePhoto: removePhotoField,
+    expectedClinicalVersion: z.preprocess(emptyToUndefined, z.coerce.number().int().min(0).optional()),
+  })
+  .superRefine(refineEmergencyContact);
+
+export const updatePatientClinicalSummarySchema = z
+  .object({
+    version: z.coerce.number().int().min(0, 'Clinical summary version is required.'),
+    allergies: optionalClinicalText(500),
+    existingConditions: optionalClinicalText(1000),
+    medicalHistory: optionalClinicalText(2000),
+  })
+  .strict()
+  .refine(
+    (value) => value.allergies !== undefined || value.existingConditions !== undefined || value.medicalHistory !== undefined,
+    { message: 'Provide at least one clinical field to update.', path: ['allergies'] },
+  );
 
 export const listPatientsQuerySchema = paginationQuerySchema(100, 10).extend({
   search: optionalSearch,
@@ -65,4 +98,6 @@ export const listPatientsQuerySchema = paginationQuerySchema(100, 10).extend({
 });
 
 export type PatientBodyInput = z.infer<typeof patientBaseSchema>;
+export type UpdatePatientInput = z.infer<typeof updatePatientSchema>;
+export type PatientClinicalSummaryInput = z.infer<typeof updatePatientClinicalSummarySchema>;
 export type ListPatientsQuery = z.infer<typeof listPatientsQuerySchema>;

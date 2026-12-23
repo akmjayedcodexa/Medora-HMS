@@ -148,6 +148,7 @@ export interface Patient {
   allergies: string | null;
   existingConditions: string | null;
   medicalHistory: string | null;
+  clinicalVersion: number;
   status: PatientStatus;
   archivedAt: string | null;
   createdBy: number | null;
@@ -184,12 +185,14 @@ export interface PatientAdmission {
   cabinNumber: string;
   cabinType: 'general' | 'vip' | 'icu';
   floor: number;
-  dailyRate: string;
+  /** Present for admin/staff; omitted for Doctor responses. */
+  dailyRate?: string;
   doctorId: number;
   doctorName: string;
-  invoiceId: number | null;
-  invoiceNumber: string | null;
-  invoiceStatus: 'unpaid' | 'paid' | null;
+  /** Financial links are present for admin/staff and omitted for Doctor responses. */
+  invoiceId?: number | null;
+  invoiceNumber?: string | null;
+  invoiceStatus?: 'unpaid' | 'paid' | null;
 }
 
 export interface PatientOperation {
@@ -199,7 +202,8 @@ export interface PatientOperation {
   operationDate: string;
   startTime: string;
   endTime: string;
-  cost: string;
+  /** Present for admin/staff; omitted for Doctor responses. */
+  cost?: string;
   status: 'scheduled' | 'completed' | 'cancelled';
   notes: string | null;
   doctorId: number;
@@ -213,6 +217,13 @@ export interface PatientDetail extends Patient {
   operations: PatientOperation[];
   invoices: Invoice[];
   consultations: Consultation[];
+}
+
+export interface ClinicalSummaryPayload {
+  version: number;
+  allergies?: string | null;
+  existingConditions?: string | null;
+  medicalHistory?: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -351,7 +362,8 @@ export interface Cabin {
   cabinNumber: string;
   floor: number;
   cabinType: CabinType;
-  dailyRate: string;
+  /** Present for admin/staff; omitted for Doctor responses. */
+  dailyRate?: string;
   status: CabinStatus;
   notes: string | null;
   admissionCount: number;
@@ -401,7 +413,8 @@ export interface Admission {
   cabinNumber: string;
   cabinType: CabinType;
   floor: number;
-  dailyRate: string;
+  /** Present for admin/staff; omitted for Doctor responses. */
+  dailyRate?: string;
   doctorId: number;
   doctorName: string;
   doctorSpecialization: string;
@@ -416,9 +429,10 @@ export interface Admission {
   createdByName: string | null;
   createdAt: string;
   updatedAt: string;
-  invoiceId: number | null;
-  invoiceNumber: string | null;
-  invoiceStatus: 'unpaid' | 'paid' | null;
+  /** Financial links are present for admin/staff and omitted for Doctor responses. */
+  invoiceId?: number | null;
+  invoiceNumber?: string | null;
+  invoiceStatus?: 'unpaid' | 'paid' | null;
 }
 
 export interface AdmissionPayload {
@@ -449,7 +463,8 @@ export interface Operation {
   operationDate: string;
   startTime: string;
   endTime: string;
-  cost: string;
+  /** Present for admin/staff; omitted for Doctor responses. */
+  cost?: string;
   status: OperationStatus;
   notes: string | null;
   createdBy: number | null;

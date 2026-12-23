@@ -23,6 +23,7 @@ import type {
   CreateConsultationPayload,
   AmendConsultationPayload,
   PatientSummary,
+  ClinicalSummaryPayload,
 } from '../types';
 
 export const departmentsApi = {
@@ -124,6 +125,7 @@ export interface PatientPayload {
   allergies?: string | null;
   existingConditions?: string | null;
   medicalHistory?: string | null;
+  expectedClinicalVersion?: number;
 }
 
 export interface PatientPhotoOptions {
@@ -161,6 +163,10 @@ export const patientsApi = {
   async update(id: number, payload: PatientPayload, options: PatientPhotoOptions = {}) {
     const body = options.photo || options.removePhoto ? buildPatientFormData({ ...payload }, options) : payload;
     const { data } = await api.put(`/patients/${id}`, body);
+    return data.data as PatientDetail;
+  },
+  async updateClinicalSummary(id: number, payload: ClinicalSummaryPayload) {
+    const { data } = await api.patch(`/patients/${id}/clinical-summary`, payload);
     return data.data as PatientDetail;
   },
   async archive(id: number) {
@@ -248,7 +254,7 @@ export const operationsApi = {
     return {
       data: data.data as Operation[],
       meta: data.meta as PageMeta & {
-        summary: { scheduled: number; completed: number; cancelled: number; completedValue: string };
+        summary: { scheduled: number; completed: number; cancelled: number; completedValue?: string };
       },
     };
   },

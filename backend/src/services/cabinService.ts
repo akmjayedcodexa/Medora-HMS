@@ -3,6 +3,7 @@ import * as repo from '../repositories/cabinRepository';
 import { AppError } from '../utils/AppError';
 import { normalizeMoney } from '../utils/money';
 import { audit } from './auditService';
+import { stripCabinFinancials } from '../utils/clinicalPrivacy';
 import { CabinStatusInput, CreateCabinInput, ListCabinsQuery, UpdateCabinInput } from '../validators/cabinValidators';
 
 interface Context {
@@ -14,6 +15,9 @@ export async function listCabins(query: ListCabinsQuery, actor?: { role?: 'admin
   let assignedDoctorId: number | undefined;
   if (actor?.role === 'doctor') {
     if (!actor.doctorId) throw AppError.forbidden('Your doctor account is not linked to a clinical profile.', 'DOCTOR_LINK_INVALID');
+    if (query.sortBy === 'dailyRate') {
+      throw AppError.forbidden('Sorting by financial fields is not available to Doctor accounts.', 'FINANCIAL_ACCESS_DENIED');
+    }
     assignedDoctorId = actor.doctorId;
   }
   const result = await repo.listCabins({
@@ -27,7 +31,8 @@ export async function listCabins(query: ListCabinsQuery, actor?: { role?: 'admin
     limit: query.limit,
     offset: (query.page - 1) * query.limit,
   });
-  return { items: result.rows, total: result.total, summary: result.summary };
+  const items = actor?.role === 'doctor' ? result.rows.map((row) => stripCabinFinancials(row)) : result.rows;
+  return { items, total: result.total, summary: result.summary };
 }
 
 export async function getCabin(id: number, db: DbConnection = pool, actor?: { role?: 'admin' | 'staff' | 'doctor'; doctorId?: number | null }) {
@@ -37,6 +42,7 @@ export async function getCabin(id: number, db: DbConnection = pool, actor?: { ro
     if (!actor.doctorId) throw AppError.forbidden('Your doctor account is not linked to a clinical profile.', 'DOCTOR_LINK_INVALID');
     const allowed = await repo.doctorHasCabinAccess(actor.doctorId, id, db);
     if (!allowed) throw AppError.forbidden('You can only view cabin information for your assigned inpatients.', 'CABIN_ACCESS_DENIED');
+    return stripCabinFinancials(cabin);
   }
   return cabin;
 }

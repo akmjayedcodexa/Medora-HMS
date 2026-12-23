@@ -63,7 +63,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // navigation disappears immediately, or sign out if the account is gone.
       authApi
         .me()
-        .then((user) => setUser(user))
+        .then((user) => {
+          clearProtectedPhotoCache();
+          queryClient.clear();
+          setUser(user);
+        })
         .catch(() => clearLocalSession());
     });
     return () => {
@@ -71,10 +75,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setAccountStatusHandler(null);
       setForbiddenHandler(null);
     };
-  }, [clearLocalSession]);
+  }, [clearLocalSession, queryClient]);
 
   const login = useCallback(async (email: string, password: string) => {
     const session = await authApi.login(email, password);
+    clearProtectedPhotoCache();
     setAccessToken(session.accessToken);
     setUser(session.user);
     setStatus('authenticated');

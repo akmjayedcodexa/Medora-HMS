@@ -179,13 +179,16 @@ describe('Universal profile photos', () => {
       .attach('photo', PNG, { filename: 'avatar.png', contentType: 'image/png' });
     expect(uploaded.status).toBe(200);
     const firstPhoto: string = uploaded.body.data.photoPath;
-    expect(firstPhoto).toMatch(/^\/uploads\/users\/user-[0-9a-f-]{36}\.png$/);
+    expect(firstPhoto).toMatch(/^\/uploads\/users\/user-[0-9a-f-]{36}\.jpg$/);
     expect(photoFileExists(USER_PHOTO_DIR, firstPhoto)).toBe(true);
 
     // Authenticated, access-controlled photo endpoint (self or admin).
     const selfPhoto = await request(app).get('/api/users/2/photo').set(auth(staff));
     expect(selfPhoto.status).toBe(200);
-    expect(selfPhoto.headers['content-type']).toMatch(/image\/png/);
+    expect(selfPhoto.headers['content-type']).toMatch(/image\/jpeg/);
+    expect(selfPhoto.headers['cache-control']).toMatch(/private/);
+    expect(selfPhoto.headers['cache-control']).toMatch(/no-store/);
+    expect(selfPhoto.headers['x-content-type-options']).toBe('nosniff');
     expect((await request(app).get('/api/users/2/photo').set(auth(admin))).status).toBe(200);
 
     const other = await request(app)
@@ -298,12 +301,15 @@ describe('Universal profile photos', () => {
       .attach('photo', PNG, { filename: 'patient.png', contentType: 'image/png' });
     expect(uploaded.status).toBe(200);
     const firstPhoto: string = uploaded.body.data.photoPath;
-    expect(firstPhoto).toMatch(/^\/uploads\/patients\/patient-[0-9a-f-]{36}\.png$/);
+    expect(firstPhoto).toMatch(/^\/uploads\/patients\/patient-[0-9a-f-]{36}\.jpg$/);
     expect(photoFileExists(PATIENT_PHOTO_DIR, firstPhoto)).toBe(true);
     expect(uploaded.body.data.allergies).toBe('Penicillin');
 
     // Authenticated staff/admin may view; raw static path is not exposed.
-    expect((await request(app).get(`/api/patients/${patient.id}/photo`).set(auth(staff))).status).toBe(200);
+    const staffPatientPhoto = await request(app).get(`/api/patients/${patient.id}/photo`).set(auth(staff));
+    expect(staffPatientPhoto.status).toBe(200);
+    expect(staffPatientPhoto.headers['cache-control']).toMatch(/private/);
+    expect(staffPatientPhoto.headers['cache-control']).toMatch(/no-store/);
     expect((await request(app).get(`/api/patients/${patient.id}/photo`).set(auth(admin))).status).toBe(200);
     expect((await request(app).get(`/uploads/patients/${path.basename(firstPhoto)}`)).status).toBe(404);
     expect((await request(app).get(`/api/patients/${patient.id}/photo`)).status).toBe(401);
@@ -440,7 +446,7 @@ describe('Doctor role, dashboard and scoped permissions', () => {
     expect((await request(app).get('/api/auth/me').set(auth(doctorToken))).body.data.photoPath).toBe(doctorPhotoPath);
     const linkedPhoto = await request(app).get(`/api/users/${accountId}/photo`).set(auth(admin));
     expect(linkedPhoto.status).toBe(200);
-    expect(linkedPhoto.headers['content-type']).toMatch(/image\/png/);
+    expect(linkedPhoto.headers['content-type']).toMatch(/image\/jpeg/);
 
     // Editing the linked account keeps the Doctor role and synchronizes identity details.
     const roleChange = await request(app)

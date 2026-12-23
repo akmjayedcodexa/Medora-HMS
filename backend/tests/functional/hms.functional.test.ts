@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import request from 'supertest';
+import sharp from 'sharp';
 import { createApp } from '../../src/app';
 import { closePool, pool } from '../../src/config/db';
 import { DOCTOR_PHOTO_DIR } from '../../src/config/uploads';
@@ -586,8 +587,8 @@ describe('Departments and doctors', () => {
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
       'base64',
     );
-    const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]), Buffer.from('JFIF\0'), Buffer.alloc(96, 0x2a)]);
-    const webp = Buffer.concat([Buffer.from('RIFF'), Buffer.from([0x24, 0, 0, 0]), Buffer.from('WEBPVP8 '), Buffer.alloc(48, 0x33)]);
+    const jpeg = await sharp({ create: { width: 64, height: 48, channels: 3, background: { r: 180, g: 90, b: 70 } } }).jpeg().toBuffer();
+    const webp = await sharp({ create: { width: 48, height: 64, channels: 4, background: { r: 40, g: 110, b: 180, alpha: 1 } } }).webp().toBuffer();
 
     const baseFields = {
       fullName: 'Portrait Doctor',
@@ -629,14 +630,17 @@ describe('Departments and doctors', () => {
     const created = await postMultipart(baseFields, { buffer: png, filename: 'me.png', contentType: 'image/png' });
     expect(created.status).toBe(201);
     const doctor = created.body.data;
-    expect(doctor.photoPath).toMatch(/^\/uploads\/doctors\/doctor-[0-9a-f-]{36}\.png$/);
+    expect(doctor.photoPath).toMatch(/^\/uploads\/doctors\/doctor-[0-9a-f-]{36}\.jpg$/);
     expect(doctor.photoPath).not.toContain('me.png');
 
     const served = await request(app).get(doctor.photoPath);
     expect(served.status).toBe(200);
-    expect(served.headers['content-type']).toMatch(/image\/png/);
+    expect(served.headers['content-type']).toMatch(/image\/jpeg/);
     expect(served.headers['x-content-type-options']).toBe('nosniff');
-    expect(Buffer.compare(served.body as Buffer, png)).toBe(0);
+    const servedMeta = await sharp(served.body as Buffer).metadata();
+    expect(servedMeta.format).toBe('jpeg');
+    expect(servedMeta.width).toBe(512);
+    expect(servedMeta.height).toBe(512);
 
     // Invalid uploads are rejected and leave no orphaned files or doctor rows behind.
     const filesBeforeInvalid = fs.readdirSync(DOCTOR_PHOTO_DIR).sort();
@@ -738,8 +742,10 @@ describe('Departments and doctors', () => {
     );
     expect(webpReplaced.status).toBe(200);
     const webpPath = webpReplaced.body.data.photoPath as string;
-    expect(webpPath).toMatch(/\.webp$/);
-    expect((await request(app).get(webpPath)).status).toBe(200);
+    expect(webpPath).toMatch(/\.jpg$/);
+    const webpServed = await request(app).get(webpPath);
+    expect(webpServed.status).toBe(200);
+    expect(webpServed.headers['content-type']).toMatch(/image\/jpeg/);
 
     // Archiving keeps the photo; editing an archived doctor (even with a photo) is blocked and leaves no orphan.
     const archived = await request(app).delete(`/api/doctors/${otherDoctor.id}`).set(auth(token));

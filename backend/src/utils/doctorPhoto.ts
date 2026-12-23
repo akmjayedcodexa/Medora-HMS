@@ -17,7 +17,7 @@ export function detectDoctorPhotoType(buffer: Buffer): DoctorPhotoType | null {
   return detectProfilePhotoType(buffer);
 }
 
-export function validateDoctorPhoto(file: UploadedPhotoFile): DoctorPhotoType {
+export async function validateDoctorPhoto(file: UploadedPhotoFile): Promise<DoctorPhotoType> {
   return validateProfilePhoto(file, 'Doctor photo');
 }
 

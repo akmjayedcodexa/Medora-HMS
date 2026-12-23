@@ -128,6 +128,7 @@ export function PatientFormDrawer({ open, onClose, patient, onSaved }: Props) {
         allergies: values.allergies?.trim() || null,
         existingConditions: values.existingConditions?.trim() || null,
         medicalHistory: values.medicalHistory?.trim() || null,
+        ...(isEdit && patient ? { expectedClinicalVersion: patient.clinicalVersion } : {}),
       };
       const photoOptions = { photo: selectedPhoto, removePhoto: removePhoto && !selectedPhoto };
       return isEdit && patient ? patientsApi.update(patient.id, payload, photoOptions) : patientsApi.create(payload, photoOptions);

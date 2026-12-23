@@ -7,6 +7,7 @@
 SET NAMES utf8mb4;
 SET FOREIGN_KEY_CHECKS = 0;
 
+DROP TABLE IF EXISTS patient_clinical_history;
 DROP TABLE IF EXISTS consultation_revisions;
 DROP TABLE IF EXISTS consultations;
 DROP TABLE IF EXISTS notifications;
@@ -128,6 +129,7 @@ CREATE TABLE patients (
   allergies               VARCHAR(500)    NULL,
   existing_conditions     VARCHAR(1000)   NULL,
   medical_history         VARCHAR(2000)   NULL,
+  clinical_version        INT UNSIGNED    NOT NULL DEFAULT 0,
   status                  ENUM('active', 'admitted', 'discharged', 'archived') NOT NULL DEFAULT 'active',
   archived_at             DATETIME        NULL,
   created_by              BIGINT UNSIGNED NULL,
@@ -410,12 +412,15 @@ CREATE TABLE notifications (
   user_id    BIGINT UNSIGNED NOT NULL,
   type       VARCHAR(40)     NOT NULL,
   title      VARCHAR(150)    NOT NULL,
-  message    VARCHAR(300)    NOT NULL,
-  link       VARCHAR(200)    NULL,
-  is_read    TINYINT(1)      NOT NULL DEFAULT 0,
-  created_at TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  message       VARCHAR(300)    NOT NULL,
+  link          VARCHAR(200)    NULL,
+  resource_type VARCHAR(32)     NULL,
+  resource_id   BIGINT UNSIGNED NULL,
+  is_read       TINYINT(1)      NOT NULL DEFAULT 0,
+  created_at    TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   KEY idx_notifications_user_unread (user_id, is_read, created_at),
+  KEY idx_notifications_resource (resource_type, resource_id),
   CONSTRAINT fk_notifications_user
     FOREIGN KEY (user_id) REFERENCES users (id)
     ON DELETE CASCADE ON UPDATE CASCADE,
@@ -485,5 +490,39 @@ CREATE TABLE consultation_revisions (
     ON DELETE CASCADE ON UPDATE CASCADE,
   CONSTRAINT fk_consultation_revisions_user
     FOREIGN KEY (changed_by) REFERENCES users (id)
+    ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------
+-- 17. patient_clinical_history — traceable clinical-summary changes
+-- ---------------------------------------------------------------------
+CREATE TABLE patient_clinical_history (
+  id                           BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  patient_id                   BIGINT UNSIGNED NOT NULL,
+  version                      INT UNSIGNED    NOT NULL,
+  previous_allergies           VARCHAR(500)    NULL,
+  previous_existing_conditions VARCHAR(1000)   NULL,
+  previous_medical_history     VARCHAR(2000)   NULL,
+  new_allergies                VARCHAR(500)    NULL,
+  new_existing_conditions      VARCHAR(1000)   NULL,
+  new_medical_history          VARCHAR(2000)   NULL,
+  changed_fields               JSON            NOT NULL,
+  changed_by_user_id           BIGINT UNSIGNED NULL,
+  changed_by_role              ENUM('admin', 'doctor') NOT NULL,
+  doctor_id                    BIGINT UNSIGNED NULL,
+  change_source                VARCHAR(40)     NOT NULL DEFAULT 'clinical_summary',
+  changed_at                   TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_patient_clinical_history_version (patient_id, version),
+  KEY idx_patient_clinical_history_user (changed_by_user_id),
+  KEY idx_patient_clinical_history_doctor (doctor_id),
+  CONSTRAINT fk_patient_clinical_history_patient
+    FOREIGN KEY (patient_id) REFERENCES patients (id)
+    ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT fk_patient_clinical_history_user
+    FOREIGN KEY (changed_by_user_id) REFERENCES users (id)
+    ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT fk_patient_clinical_history_doctor
+    FOREIGN KEY (doctor_id) REFERENCES doctors (id)
     ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

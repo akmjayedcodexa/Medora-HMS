@@ -246,6 +246,8 @@ export async function createInvoice(input: CreateInvoiceInput, ctx: Context) {
         message: `Invoice ${invoiceNumber} for ${total} was issued to ${patient.fullName}.`,
         link: `/billing?invoice=${invoiceId}`,
         excludeUserId: ctx.userId,
+        resourceType: 'invoice',
+        resourceId: invoiceId,
       },
       conn,
     );
@@ -334,6 +336,8 @@ export async function payInvoice(id: number, input: PayInvoiceInput, ctx: Contex
         message: `Invoice ${locked.invoiceNumber} was paid in full (${total}, ${PAYMENT_LABEL[input.paymentMethod]}).`,
         link: `/billing?invoice=${id}`,
         excludeUserId: ctx.userId,
+        resourceType: 'invoice',
+        resourceId: id,
       },
       conn,
     );
