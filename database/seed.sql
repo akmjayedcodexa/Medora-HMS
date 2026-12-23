@@ -5,8 +5,9 @@
 -- All dates are relative to CURDATE()/NOW() so the live demonstration
 -- always has "today" appointments, upcoming operations and recent revenue.
 -- Demo accounts (DEVELOPMENT ONLY):
---   admin@medora.health / Admin@12345   (system administrator)
---   staff@medora.health / Staff@12345   (hospital staff)
+--   admin@medora.health / Admin@12345       (system administrator)
+--   staff@medora.health / Staff@12345       (hospital staff)
+--   aisha.rahman@medora.health / Doctor@12345 (doctor, linked to DOC-1001)
 -- Pending demo registration: priya.raman@medora.health / Demo@12345
 -- =====================================================================
 
@@ -66,6 +67,12 @@ INSERT INTO doctors (id, doctor_code, full_name, license_number, department_id, 
 (9, 'DOC-1009', 'Kenji Watanabe', 'LIC-EMER-1009', 6, 'Critical Care Medicine', 'MBBS, MD (Anaesthesiology), EDIC', '/uploads/doctors/demo-DOC-1009.png', 'kenji.watanabe@medora.health', '+86 25 5550 2109', 'available', '2018-08-20', 0, NULL, DATE_SUB(NOW(), INTERVAL 220 DAY), DATE_SUB(NOW(), INTERVAL 220 DAY)),
 (10, 'DOC-1010', 'Ngozi Adeyemi', 'LIC-GENM-1010', 5, 'Geriatric Medicine', 'MBBS, MRCP (UK)', '/uploads/doctors/demo-DOC-1010.png', 'ngozi.adeyemi@medora.health', '+86 25 5550 2110', 'unavailable', '2014-03-03', 0, NULL, DATE_SUB(NOW(), INTERVAL 310 DAY), DATE_SUB(NOW(), INTERVAL 20 DAY)),
 (11, 'DOC-1011', 'Oliver Grant', 'LIC-GENM-1011', 5, 'Internal Medicine', 'MBBS, MD (Internal Medicine)', '/uploads/doctors/demo-DOC-1011.png', 'oliver.grant@medora.health', '+86 25 5550 2111', 'unavailable', '2016-04-04', 1, DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 280 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY));
+
+-- ---------------------------------------------------------------------
+-- Demo Doctor user account (1:1 link to clinical doctor DOC-1001)
+-- ---------------------------------------------------------------------
+INSERT INTO users (id, full_name, email, password_hash, role, status, doctor_id, approved_by, approved_at, token_version, last_login_at, created_at, updated_at) VALUES
+(7, 'Aisha Rahman', 'aisha.rahman@medora.health', '$2a$10$KbU7EWXNB3G/L5hq6eXebejNU3j1tJ.IDRfXpmb/3e7WN7CNlgR4i', 'doctor', 'active', 1, 1, DATE_SUB(NOW(), INTERVAL 75 DAY), 0, DATE_SUB(NOW(), INTERVAL 15 MINUTE), DATE_SUB(NOW(), INTERVAL 86 DAY), DATE_SUB(NOW(), INTERVAL 15 MINUTE));
 
 -- ---------------------------------------------------------------------
 -- Patients (18 fictional records; 6 currently admitted via seed admissions)

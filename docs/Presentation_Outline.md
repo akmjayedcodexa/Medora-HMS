@@ -35,7 +35,7 @@
 2. Terminal A: `cd backend && npm run dev` (port 4000). Verify `http://localhost:4000/api/health`.
 3. Terminal B: `cd frontend && npm run dev` (port 5173). Open `http://localhost:5173` in Chrome at 1440 px or wider.
 4. Have a second tab ready at `http://localhost:4000/api/docs` and one at `http://localhost:5173/billing/1/print`.
-5. Demo admin: `admin@medora.health / Admin@12345`; staff: `staff@medora.health / Staff@12345`.
+5. Demo admin: `admin@medora.health / Admin@12345`; staff: `staff@medora.health / Staff@12345`; doctor: `aisha.rahman@medora.health / Doctor@12345`.
 
 | Time | Step | What to click / show | What to say |
 | --- | --- | --- | --- |

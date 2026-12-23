@@ -217,7 +217,7 @@ Medora-HMS/
 ├── database/
 │   ├── schema.sql                   # 14 InnoDB tables, constraints, indexes
 │   ├── seed.sql                     # fictional demonstration data, relative to CURDATE()
-│   └── migrations/                  # non-destructive SQL migrations (doctor photo column + demo portraits)
+│   └── migrations/                  # non-destructive SQL migrations (profile photos, Doctor role, consultations)
 ├── docs/
 │   ├── diagrams/                    # Mermaid sources (ER, use case, architecture, auth sequence)
 │   │   └── wireframes/              # 5 editable SVG UI wireframes
@@ -298,7 +298,7 @@ Open **http://localhost:5173** and sign in with a development demo account (belo
 
    `db:init` and `db:schema` are **non-destructive by default**: if the configured database already contains tables, they report the table count and change nothing. A destructive reset requires both `--reset` and `--force` (`npm run db:reset -- --force`, from the repository root) and is refused when `NODE_ENV=production` unless `ALLOW_DB_RESET=true` is set deliberately. Demo seeding is refused when `NODE_ENV=production` unless `ALLOW_DEMO_SEED=true` is set. The scripts refuse to touch anything other than the configured development database name (`DB_NAME`) and tests always use the isolated `medora_hms_test` database.
 
-   **Upgrading an existing database (doctor profile photos):** run `npm run db:migrate` (from the repository root or `backend/`). It applies the SQL files in `database/migrations/` that are not yet recorded in `schema_migrations`: `001_add_doctor_photo.sql` adds the nullable `doctors.photo_path` column only if it is missing, and `002_seed_demo_doctor_photos.sql` links the bundled fictional demo portraits to the seeded demo doctors only where `photo_path IS NULL`. No table is dropped or truncated, existing rows and custom photos are preserved, and the command is safe to repeat. Fresh installs via `db:init`, `db:schema` or `schema.sql`/`seed.sql` already include the column and demo paths.
+   **Upgrading an existing database:** run `npm run db:migrate` (from the repository root or `backend/`). It applies the SQL files in `database/migrations/` that are not yet recorded in `schema_migrations`: `001_add_doctor_photo.sql` and `002_seed_demo_doctor_photos.sql` add/link doctor portraits; `003_doctor_role_and_profile_photos.sql` and `004_medical_history_and_consultations.sql` add the Doctor role, profile photos, medical summary fields and consultation tables; `005_seed_demo_doctor_account.sql` adds the development Doctor demo login only when `DOC-1001` has no linked account and the demo email is unused. No table is dropped or truncated, existing rows and custom photos are preserved, and the command is safe to repeat. Fresh installs via `db:init`, `db:schema` or `schema.sql`/`seed.sql` already include the schema, demo doctor photos and seeded Doctor demo account.
 
 5. Or initialize manually with the MySQL client:
 
@@ -416,6 +416,7 @@ npm run preview      # http://localhost:4173
 | --- | --- | --- | --- |
 | System Administrator | `admin@medora.health` | `Admin@12345` | Full access, approvals, audit log |
 | Hospital Staff | `staff@medora.health` | `Staff@12345` | Clinical, scheduling and billing operations |
+| Doctor | `aisha.rahman@medora.health` | `Doctor@12345` | Linked to clinical doctor `DOC-1001`; scoped clinical workspace, assigned patients and consultation notes |
 | Pending staff | `priya.raman@medora.health` | `Demo@12345` | Demonstrates the approval queue (cannot sign in until approved) |
 
 In local dev mode the login page offers a collapsible **Development demo accounts** helper. These credentials are development fixtures — never ship them to a real deployment. Change or remove demo accounts before any real use.
@@ -424,7 +425,7 @@ In local dev mode the login page offers a collapsible **Development demo account
 
 `database/seed.sql` inserts 100% fictional records with dates relative to `CURDATE()`/`NOW()` so the live demo always has "today" appointments, upcoming operations, active admissions and recent payments:
 
-- 6 users (admin, staff, 2 pending, blocked, rejected) · 6 departments · 11 doctors (available, on leave, unavailable, archived), each seeded with an original fictional demo portrait (`backend/uploads/doctors/demo-DOC-*.png`)
+- 7 users (admin, staff, active Doctor linked to `DOC-1001`, 2 pending, blocked, rejected) · 6 departments · 11 doctors (available, on leave, unavailable, archived), each seeded with an original fictional demo portrait (`backend/uploads/doctors/demo-DOC-*.png`)
 - 18 patients, 18 cabins across 3 floors (6 occupied, 10 available, 2 maintenance)
 - 12 admissions (6 active, 6 discharged) · 9 operations · 35 appointments · 14 invoices with 30 charge lines and 9 payments
 - 26 audit entries and 10 real-event notifications

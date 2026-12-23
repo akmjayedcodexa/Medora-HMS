@@ -22,6 +22,7 @@ const showDemo = import.meta.env.DEV && import.meta.env.VITE_SHOW_DEMO_CREDENTIA
 const demoAccounts = [
   { label: 'System administrator', email: 'admin@medora.health', password: 'Admin@12345', detail: 'All modules, account approvals, audit log' },
   { label: 'Hospital staff', email: 'staff@medora.health', password: 'Staff@12345', detail: 'Clinical, scheduling and billing operations' },
+  { label: 'Doctor', email: 'aisha.rahman@medora.health', password: 'Doctor@12345', detail: 'Scoped clinical workspace, assigned patients and consultation notes' },
 ];
 
 export default function LoginPage() {
@@ -151,7 +152,12 @@ export default function LoginPage() {
       </Typography>
 
       {showDemo && (
-        <Box sx={{ mt: 3, pt: 2, borderTop: '1px solid', borderColor: 'divider' }}>
+        <Box
+          sx={{ mt: 3, pt: 2, borderTop: '1px solid', borderColor: 'divider' }}
+          // Keep focus in the form field while using the demo helper so blur validation
+          // does not shift the layout between mousedown and mouseup on these controls.
+          onMouseDown={(event) => event.preventDefault()}
+        >
           <Box
             component="button"
             type="button"

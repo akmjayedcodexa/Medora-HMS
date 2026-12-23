@@ -159,6 +159,7 @@ async function main(): Promise<void> {
       console.log('  ✓ demonstration data loaded');
       console.log('    Admin: admin@medora.health / Admin@12345');
       console.log('    Staff: staff@medora.health / Staff@12345');
+      console.log('    Doctor: aisha.rahman@medora.health / Doctor@12345');
       console.log('    (Development demo accounts only — change or remove them before any real deployment.)');
     }
     console.log(`Database \`${databaseName}\` is ready.`);
@@ -184,6 +185,7 @@ async function createAndPopulate(
     console.log('  ✓ demonstration data loaded');
     console.log('    Admin: admin@medora.health / Admin@12345');
     console.log('    Staff: staff@medora.health / Staff@12345');
+    console.log('    Doctor: aisha.rahman@medora.health / Doctor@12345');
     console.log('    (Development demo accounts only — change or remove them before any real deployment.)');
   }
   console.log(`Database \`${databaseName}\` is ready.`);
