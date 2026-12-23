@@ -1,251 +1,332 @@
-# Test Report — Medora HMS
+# Medora HMS — Software Test Report (D-3)
 
-**Version:** 1.1  
-**Test date:** 21 December 2026 (initial verification) · 22 December 2026 (UI/UX refinement verification)  
-**Tested by:** Automated Jest/Supertest suites executed in the build environment; browser QA executed with Chrome driven by Playwright  
-**Related documents:** [`SRS.md`](SRS.md) · [`System_Design.md`](System_Design.md) · [`README.md`](../README.md)
+**Nanjing University of Information Science & Technology (NUIST)**
 
----
+**Software Project Development Training | Deliverable D-3**
 
-## 1. Test Plan
+**Version:** 2.1 (Reviewed release) | **Application source baseline:** `5cef64b` | **Report date:** 23 December 2026
 
-### 1.1 Scope
+| Team member | Student ID | Role |
+| --- | --- | --- |
+| JAYED A K M | 202353080098 | Team leader |
+| HOSSAIN MD ZUBAIR | 202353080110 | Team member |
+| INSAN ALI | 202353080096 | Team member |
+| AKTER NAHIDA | 202353080027 | Team member |
 
-Testing verifies the mandatory requirements and key quality attributes of Medora HMS:
+## Contents
 
-- authentication, registration, approval, blocking, token refresh/rotation, logout and password change;
-- server-side role-based access control;
-- complete CRUD and safety rules for departments, doctors, patients and cabins;
-- appointment booking/rescheduling/status lifecycle and conflict prevention against other appointments and operations;
-- admission/discharge transactions and concurrent cabin double-allocation prevention;
-- operation scheduling, cross-module conflicts, completion/cancellation;
-- invoice creation with automatic cabin/operation charges, duplicate-billing prevention, exact fixed-precision totals, editing unpaid invoices, payment recording/protection, payment history and printing;
-- dashboard live aggregation on empty and populated data;
-- audit logs, notifications, global search and consistent error handling;
-- production builds, database initialization, responsive UI at 1440, 1280, 820 and 390 px, and end-to-end browser workflows.
+1. Test plan and execution environment
 
-Out of scope: real payment gateway processing, penetration testing, sustained load/stress testing, multi-browser visual regression, email/SMS delivery, and cloud deployment verification.
+2. Execution results and unit testing
 
-### 1.2 Environment
+3. Functional API test cases
 
-| Item | Value |
+4. Frontend regression and browser evidence
+
+5. Defect report and fix status
+
+6. Requirements traceability
+
+7. Reproduction steps and release assessment
+
+8. References and evidence
+
+### Recorded verification at a glance
+
+| Verification | Recorded result |
 | --- | --- |
-| OS | macOS (Apple Silicon, `darwin` arm64), local environment |
-| Node.js / npm | Node 22.23.5 / npm 10.9.9 |
-| MySQL | MySQL 8.4.9 server, InnoDB, `utf8mb4_unicode_ci` |
-| Backend | Express 4.22.3, TypeScript 5.9.3, Jest 29.7.0, ts-jest 29.4.15, Supertest 7.3.2 |
-| Frontend | React 18.3.1, Vite 6.4.6, TypeScript 5.6.3, Material UI 6.5.0, TanStack Query 5.108.9 |
-| Browser QA | System Google Chrome (headless) driven by Playwright (`playwright-core`) |
-| Test database | `medora_hms_test` — dropped/recreated by tests, never the development database |
+| Backend unit tests | 61/61 Pass |
+| Functional API cases | 44/44 Pass (minimum required: 15) |
+| Frontend form-schema regression | 15/15 Pass |
+| Production build | Pass |
+| Manual smoke testing | Planned; not newly executed |
+| Evidence basis | Previously supplied terminal log and final source review |
 
-### 1.3 Test Strategy
+The report documents academic release evidence and remaining limitations. It does not claim production certification or a newly measured test run.
 
-| Level | Tooling | Description |
-| --- | --- | --- |
-| Unit tests | Jest + ts-jest | Pure functions, validators, security helpers, money math, scheduling helpers, JWT, code generators, dashboard range logic. No database. |
-| Functional API tests | Jest + Supertest + test MySQL | 27 end-to-end API scenarios. Schema reset once; all 14 tables truncated before every test and three baseline accounts inserted (admin, staff, pending). Rate limiters are bypassed when `NODE_ENV=test`. |
-| Build verification | `tsc`, Vite | Backend typecheck/build; frontend typecheck/production build. |
-| Browser QA matrix | Playwright | 15 routes × 4 viewport widths, capturing page errors, console errors, failed 5xx responses and horizontal overflow. |
-| Browser workflow tests | Playwright | Real user interactions on seeded data covering main workflows and CRUD actions. |
-| Manual inspection | Screenshots | Visual review of spacing, hierarchy, truncation, alignment and consistency at 1440/1280/820/390 px; a complete UI/UX refinement pass was performed after initial implementation and re-verified on 22 December 2026. |
+## 1. Test plan and execution environment
 
-### 1.4 Entry / Exit Criteria
+Medora HMS is a three-tier hospital administration system for administrators, operational staff and doctors. This report supersedes the earlier 68-test version and describes the final supplied application source at commit 5cef64b. Testing focuses on correct hospital workflows, access control, validation, persistence and build readiness. The test evidence is the project leader’s previously supplied local terminal transcript, not a new execution performed during document preparation [3, 4]. The transcript does not print a Git hash or timestamp; its suite names, test counts and frontend regression command match the final source inventory. The baseline is the latest supplied application archive, not a claim that the current remote GitHub branch was fetched or executed. D-1 and D-2 documentation-only changes do not alter the test definitions.
 
-- **Entry:** schema applies cleanly; dependencies installed from lockfiles; backend and frontend compile.
-- **Exit:** all automated tests pass; no unresolved Critical/High defects; production builds succeed; browser QA shows no console/page errors or layout overflow across tested widths; results recorded accurately below.
+### 1.1 Objectives and scope
 
----
+- Validate normal and invalid registration, authentication, session rotation and account state transitions.
+- Exercise CRUD and lifecycle constraints for departments, clinicians, patients, cabins, appointments, admissions, operations and invoices.
+- Verify doctor-linked care scope, staff clinical privacy, financial redaction, consultation and clinical-summary revision integrity, notifications and photo protection.
+- Check fixed-precision amounts, double allocation and scheduling conflicts, backend errors and audit events.
+- Verify frontend form-schema integration and production compilation. Inspect the supplied local interface captures separately from automated execution.
 
-## 2. Automated Test Results
+### 1.2 Test environment and tools
 
-### 2.1 Summary
+| Item | Configuration / evidence |
+| --- | --- |
+| Execution environment | Project leader’s MacBook Air terminal; OS macOS. Node, npm and MySQL versions are not printed in the final transcript; the Vite build reports 6.4.6. Earlier local setup reported Node v24.18.0, npm 11.16.0 and MySQL 8.4.9 (setup evidence only). |
+| Backend | Express / TypeScript, Jest 29, ts-jest and Supertest; runtime application and real MySQL queries. |
+| Frontend | React, Vite, Zod 4 and React Hook Form resolver integration; Node test runner. |
+| Database | medora_hms_test; test setup forces isolated name, schema recreated and 17 application tables truncated between functional cases. Baseline admin, staff and pending accounts are seeded. Test media uses backend/uploads-test. |
+| Inputs | Synthetic patients, clinicians, staff, invoices and photos; no real clinical records are required. |
+| Evidence | Supplied terminal output in [testing/d3-test-console.txt](testing/d3-test-console.txt); source test definitions and commit history [3, 4]; D-2 screenshots [2]. |
 
-Command executed: `cd backend && npm test` (`jest --runInBand`)
+### 1.3 Strategy, entry and exit criteria
 
-| Project | Suites | Tests | Passed | Failed | Time |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Unit | 6 | 41 | 41 | 0 | — |
-| Functional | 1 | 27 | 27 | 0 | — |
-| **Total** | **7** | **68** | **68** | **0** | **4.802 s** |
+| Level | Approach / acceptance |
+| --- | --- |
+| Backend unit | Helpers, schemas, passwords/JWT, money/time arithmetic, image processing and database-init guards. Target: every test passes. |
+| Functional API | Jest + Supertest with isolated MySQL: request, response, database state, negative paths and selected concurrency. At least 15 cases, record Pass/Fail. |
+| Frontend regression | Node test runner directly checks form schemas through the Zod resolver, including valid and invalid inputs. Target: all 15 pass. |
+| Build | Compile backend with tsc; run frontend typecheck and Vite production bundle. Target: both build stages succeed. |
+| Manual UI | Review screenshot evidence; repeat critical end-to-end journeys on local demo DB before defense; do not treat screenshots as full behavioral proof. |
 
-Requirement check: at least 5 unit tests (41 delivered) and at least 15 functional cases (27 delivered) — **exceeded**. All observed results below are actual outcomes from the final test run on 22 December 2026 (re-run after the UI refinement pass; backend source was not modified).
+Entry: dependencies installed from lockfiles; application configuration available; local MySQL running and permission to create the isolated test database. Exit for recorded automated verification: at least 15 functional and 5 unit tests, zero recorded failures, successful build and documented defects. Final demo sign-off additionally requires local smoke checks. Out of scope: real clinical records, external payment processing, penetration testing, sustained load testing and production deployment certification.
 
-### 2.2 Unit Test Suites
+## 2. Execution results and unit testing
 
-| Suite | Tests | Focus | Result |
-| --- | ---: | --- | --- |
-| `tests/unit/password.test.ts` | 7 | bcrypt hashing/verification, unique salts, strong-password policy, shared policy message, email/phone validators, money schema normalisation and rejection of negatives/over-precision | 7/7 Pass |
-| `tests/unit/money.test.ts` | 7 | integer-cent conversion, exact line totals (`3 × 0.10 = 0.30`, `7 × 19.99 = 139.93`, `5 × 2200 = 11000.00`), sum without drift, normalisation, rejection of negatives/fractions/zero quantities, DECIMAL(12,2) capacity | 7/7 Pass |
-| `tests/unit/schedule.test.ts` | 8 | time parsing/formatting, duration addition with midnight guard, half-open overlap (adjacent slots do not overlap), strict date validation, future-slot comparison, day arithmetic without timezone drift, inclusive cabin-day rule, stay-date range | 8/8 Pass |
-| `tests/unit/authTokens.test.ts` | 5 | access-token signing/verification claims, refresh/access type separation, tampered token rejection with 401 `TOKEN_INVALID`, unique business codes within length limits, strong generated temporary passwords | 5/5 Pass |
-| `tests/unit/scheduling.test.ts` | 6 | time normalisation, end-time computation + overflow 422, clinic/theatre working hours, dashboard default 30-day range, 7d/90d/custom ranges, inverted/over-366-day rejection | 6/6 Pass |
-| `tests/unit/validators.test.ts` | 8 | registration valid/mismatch/role-escalation rejection, password-change constraint, patient emergency contact pairing/DOB, appointment duration/reason, invoice negative/zero/invalid items, doctor license normalisation, admission/doctor `null` optional fields, operation duration/cost | 8/8 Pass |
-| **Total** | **41** | | **41/41 Pass** |
+The supplied console output reports fifteen successful backend suites in two Jest projects, 105 passing tests in 10.689 s, and fifteen successful frontend tests in 2.123 s. The split below is derived by counting the test declarations in the matching suites from the final archive; the combined backend total is directly reported by Jest.
 
-### 2.3 Functional Test Cases (27)
-
-Each case runs against a freshly truncated database and the real Express app. “Observed” summarizes the actual assertions that passed.
-
-| ID | Scenario | Expected result | Observed result | Status |
+| Test group | Suites / files | Executed | Passed | Failed |
 | --- | --- | --- | --- | --- |
-| FT-01 | Register new staff account | `201`; status `pending`, role `staff`; password stored as bcrypt hash; pending login `403 ACCOUNT_PENDING`; admin receives `account_request` notification | All assertions matched; hash prefix `$2a$`/`$2b$`; unread notification contained the email | **Pass** |
-| FT-02 | Invalid registration & duplicate email | Weak password → `422` with field `password`; extra `role` field → `422`; duplicate email → `409 EMAIL_IN_USE` | `422` details contained `password`; privilege field rejected; second registration `409` | **Pass** |
-| FT-03 | Login success, invalid credentials, cookie flags | `200` with access token, user, no password hash; cookie `HttpOnly; SameSite=Strict; Path=/api/auth`; wrong password/unknown email → `401 INVALID_CREDENTIALS` with generic message | Status codes, cookie attributes and response bodies as expected | **Pass** |
-| FT-04 | Refresh rotation, replay, CSRF header | Missing `X-Requested-With` → `403 CSRF_REJECTED`; refresh → `200` new token/cookie; old cookie replay → `401 REFRESH_TOKEN_REVOKED`; rotated cookie works | New cookie differed; replay rejected; subsequent refresh succeeded | **Pass** |
-| FT-05 | JWT protection and logout revocation | No token → `401 AUTH_REQUIRED`; logout without header → `403`; with token+cookie+header → `204`; old access token → `401 TOKEN_REVOKED`; old refresh cookie → `401` | All status codes and error codes observed | **Pass** |
-| FT-06 | Pending/rejected restrictions | Pending login → `403 ACCOUNT_PENDING`; admin rejects → `200 rejected`; login → `403 ACCOUNT_REJECTED` | Observed exact codes/messages | **Pass** |
-| FT-07 | Admin approves pending registration | Staff approval attempt → `403 INSUFFICIENT_ROLE`; admin approve → `200 active`; user login `200` role `staff`; in-app “Account approved” notification; second approval → `409 USER_NOT_PENDING` | All results observed | **Pass** |
-| FT-08 | Server-side RBAC for admin endpoints | Staff `GET /api/users`, `/api/users/1`, `/api/activity-logs` → `403 INSUFFICIENT_ROLE`; admin users list has no password hashes and counts `{pending:1, active:2}`; admin audit includes `auth.login` | All assertions matched | **Pass** |
-| FT-09 | Block/unblock with token invalidation and self-protection | Create active staff → login works; block → old JWT `403 ACCOUNT_BLOCKED`, refresh `403`, login `403`; unblock → old token still `401`, login `200`; admin self-block `409 CANNOT_BLOCK_SELF`; self-demotion `409 CANNOT_CHANGE_OWN_ROLE` | All results observed | **Pass** |
-| FT-10 | Profile update & password-change invalidation | Update name/email `200`; wrong current password `400 INVALID_CURRENT_PASSWORD`; correct change `200`; old token `401`; old password login `401`; new email + new password login `200` | All assertions matched | **Pass** |
-| FT-11 | Department CRUD and in-use protection | Create `201`; duplicate code `409 DEPARTMENT_CODE_IN_USE`; update `200`; search finds updated name; delete unused `204`; delete after doctor created `409 DEPARTMENT_IN_USE` | Observed exact codes/statuses | **Pass** |
-| FT-12 | Doctor creation, duplicate license, filters, update, availability | Create `201` with `DOC-` code; duplicate license `409 LICENSE_IN_USE`; search, department, availability filters and pagination return expected totals; PUT updates name; PATCH availability `on_leave`; detail stats zero | All assertions matched; summary `{total:2, available:1, onLeave:1, archived:0}` | **Pass** |
-| FT-13 | Doctor archive, history preservation, restore | Archive with upcoming appointment `409 DOCTOR_HAS_ACTIVE_ASSIGNMENTS`; cancel appointment; archive `204`; default list excludes, `includeArchived=true` includes archived/unavailable; profile still accessible with appointment count 1; restore `200` available | All results observed | **Pass** |
-| FT-14 | Patient registration, unique IDs, search, update, validation | Create two patients `201` with unique `PT-YYYYMMDD-XXXXXXXX`; search total 2; search by code total 1; pagination sorted; update phone/blood/emergency contact; embedded history arrays empty; future DOB `422` | All assertions matched | **Pass** |
-| FT-15 | Patient archive/restore safeguards | Active admission blocks archive `409 PATIENT_HAS_ACTIVE_RECORDS`; after discharge unpaid invoice blocks `409`; after payment archive `204`; default search excludes, archived filter finds; history (admission/invoice) retained; restore `200 active` | All results observed | **Pass** |
-| FT-16 | Booking conflicts & availability | Book `201` (10:00–10:30); same doctor 10:15 → `409 DOCTOR_SCHEDULE_CONFLICT`; adjacent 10:30 → `201`; same patient overlapping with another doctor → `409 PATIENT_SCHEDULE_CONFLICT`; `on_leave` doctor → `409 DOCTOR_UNAVAILABLE`; past date → `422`; 07:30 booking → `422` | All assertions matched | **Pass** |
-| FT-17 | Reschedule, terminal status, filters/summary | Reschedule into existing slot → `409`; valid reschedule 11:00 for 45 min → `200` end 11:45; complete → `200`; further cancel → `409 APPOINTMENT_FINALIZED`; edit completed → `409`; cancel and no-show work; completed filter total 1 and summary `{completed:1, cancelled:1, noShow:1}` | All results observed | **Pass** |
-| FT-18 | Cabin CRUD, maintenance, deletion | Create `201` (rate `650.00`); duplicate number `409 CABIN_NUMBER_IN_USE`; type/floor/search filter total 1; update to VIP `720.50`; status maintenance `200`; PUT status `occupied` → `422`; delete unused `204`; GET deleted → `404` | All assertions matched | **Pass** |
-| FT-19 | Admission & discharge atomic status changes and cabin protections | Admit `201`; cabin `occupied`, patient `admitted`; same cabin → `409 CABIN_OCCUPIED`; same patient other cabin → `409 PATIENT_ALREADY_ADMITTED`; edit occupied cabin → `409 CABIN_OCCUPIED`; discharge `200` with notes; cabin `available`, patient `discharged`; repeat discharge → `409`; delete with history → `409 CABIN_HAS_HISTORY`; maintenance cabin admission → `409 CABIN_UNAVAILABLE` | All results observed | **Pass** |
-| FT-20 | Concurrent double allocation | Two simultaneous `POST /api/admissions` for different patients and the same cabin: result statuses sorted `[201, 409]`; loser `CABIN_OCCUPIED`; exactly one active admission row; cabin `occupied`; admitted list total 1 | Observed `[201, 409]`, one active admission | **Pass** |
-| FT-21 | Operation conflicts, cross-module appointment conflict, edit/complete/cancel | Schedule 09:00–10:00 `201`; overlapping operation `409 DOCTOR_SCHEDULE_CONFLICT`; appointment 09:45 `409 DOCTOR_SCHEDULE_CONFLICT`; adjacent appointment 10:00 `201`; operation 10:15 `409 DOCTOR_SCHEDULE_CONFLICT`; edit to 11:00–12:30 cost 2600 `200`; complete `200`; cancel completed `409 OPERATION_FINALIZED`; cancel second `200`; completed search total 1, summary `{completed:1, cancelled:1, completedValue:'2600.00'}` | All assertions matched | **Pass** |
-| FT-22 | Automatic charges from discharged admission, exact totals, duplicate prevention | 5-day stay at 450.00 + completed operation 1200.00 within stay + 3 × 0.10 manual → `201`, total `3450.30`, lines cabin `2250.00` (`admission`, source admission), operation `1200.00` (`operation`, source op), manual `0.30`; duplicate admission invoice `409 ADMISSION_ALREADY_INVOICED`; negative charge `422`; empty `422`; zero-value `422` | All totals and codes matched exactly | **Pass** |
-| FT-23 | Edit/pay/protect invoices & payment history | Create 100 + 2×50.50 = `201.00`; update lines to 2×150 + 25.25, due+14, notes → `325.25`; pay by card ref `CARD-TEST-001` → paid, paid `325.25`, balance `0.00`, 1 payment; pay again `409 INVOICE_ALREADY_PAID`; edit `409 INVOICE_PAID_NOT_EDITABLE`; delete `409 INVOICE_PAID_CANNOT_DELETE`; payment history search total 1, collected `325.25`; overdue unpaid invoice → summary `{totalInvoices:2,totalBilled:'405.25',totalCollected:'325.25',totalOutstanding:'80.00',unpaidCount:1,overdueCount:1}`, filters unpaid/overdue/paid each total 1; delete unpaid `204`, GET `404` | All assertions matched | **Pass** |
-| FT-24 | Empty dashboard and live updates | Empty DB: 30 daily points all zero; metrics all zero/`0.00`; appointments, operations, admissions, cabins arrays empty; activity non-empty (login). After creating dept, doctor, 2 patients, cabin, today's appointment, admission, upcoming op, paid invoice 250.50 and unpaid 100.00 → metrics `{totalPatients:2,totalDoctors:1,todaysAppointments:1,admittedPatients:1,availableCabins:0,occupiedCabins:1,upcomingOperations:1,outstandingPayments:'100.00',collectedRevenue:'250.50'}`; last registration count 2, last revenue `250.50`, General cabin occupancy 1/1; 7d range 7 points; inverted range `422` | All assertions matched | **Pass** |
-| FT-25 | Audit trail and admin filtering | Admin creates dept/doctor/patient: `action=doctor.created` total 1 with actor, resource ID, description; search patient name total 1; facets contain auth.login/department.created/doctor.created/patient.created; today's range with `resourceType=doctor` ≥ 1; unknown action returns empty data total 0 | All assertions matched | **Pass** |
-| FT-26 | Notifications read state & global search | Staff actions create ≥ 3 unread admin notifications (New patient registered, New doctor added, Invoice issued); mark one read updates state; staff cannot mark admin notification (`404`); read-all → unread 0; global search finds patient (`link /patients/id`), doctor (`Dr. Searchable Doctor`), invoice; empty query `422` | All assertions matched | **Pass** |
-| FT-27 | Consistent errors | Unknown route `404 ROUTE_NOT_FOUND`; malformed JSON `400 INVALID_JSON`; non-numeric patient ID `400 INVALID_IDENTIFIER`; missing patient `404 NOT_FOUND`; `limit=5000` → `422 VALIDATION_ERROR` | All status codes/codes matched | **Pass** |
+| Backend unit | 11 suites | 61 | 61 | 0 |
+| Backend functional | 4 suites | 44 | 44 | 0 |
+| Frontend regression | 1 file (15 tests) | 15 | 15 | 0 |
+| Total automated | 15 Jest suites + 1 Node test file | 120 | 120 | 0 |
 
-**Functional result: 27 / 27 Pass.**
+Pass rate: 120 / 120 = 100% of the recorded automated cases. The build is a separate verification, not counted as a test. The frontend runner reports zero skipped/cancelled/todo cases. This pass rate is not code coverage. The original transcript contains no coverage report.
 
----
+### 2.1 Backend unit test results
 
-## 3. Build and Artifact Verification
-
-| Check | Command | Observed result | Status |
+| Unit suite (backend/tests/unit) | Cases | Test focus | Result |
 | --- | --- | --- | --- |
-| Backend TypeScript typecheck | `cd backend && npm run typecheck` | Exit 0, no diagnostics | Pass |
-| Backend production build | `cd backend && npm run build` | `tsc` emitted `dist/`; exit 0 | Pass |
-| Database schema + seed initialization | `cd backend && npm run db:init` | Dropped/recreated `medora_hms`; 14 tables; seed loaded; 18 patients, 18 cabins (6 occupied, 10 available, 2 maintenance), 6 active admissions, 6 today's appointments, 14 invoices, 3 scheduled operations | Pass |
-| Swagger spec loading | `GET /api/docs.json` | OpenAPI `3.0.3`, title “Medora HMS API”, 45 paths, 68 operations | Pass |
-| Frontend TypeScript typecheck | `cd frontend && npm run typecheck` | Exit 0, no diagnostics | Pass |
-| Frontend production build | `cd frontend && npm run build` | `tsc --noEmit && vite build`; built in 3.00 s; code-split chunks produced in `dist/` | Pass |
-| Post-refinement regression (22 Dec 2026) | Backend `npm test`; frontend `npm run typecheck` + `npm run build`; `db:init` | 68/68 tests pass (4.802 s); frontend typecheck and build exit 0; dev database re-seeded with pristine demonstration data | Pass |
-| Login / dashboard smoke | Browser + curl | Admin login returns user + JWT + HttpOnly cookie; dashboard `range=30d` returned live seeded metrics (`totalPatients 18`, `totalDoctors 10`, `todaysAppointments 6`, `admittedPatients 6`, `availableCabins 10`, `occupiedCabins 6`, `outstandingPayments "21035.00"`, `collectedRevenue "40395.00"`) | Pass |
+| auditHardening.test.ts | 2 | Migration 005 creates no demo account; explicit doctor setup refuses production without opt-in. | 2/2 Pass |
+| authTokens.test.ts | 5 | Access claims, distinct token types, tamper rejection, unique business codes, temporary password policy. | 5/5 Pass |
+| dbInit.test.ts | 5 | Safe default, force requirement, development reset, protected production reset and demo-seed guard. | 5/5 Pass |
+| doctorPhoto.test.ts | 6 | Image signatures, matching MIME, corrupt/spoofed payloads, 5 MB limit and managed paths. | 6/6 Pass |
+| money.test.ts | 7 | Cents conversion, exact line totals and addition, normalization, invalid values/quantities and DECIMAL limit. | 7/7 Pass |
+| password.test.ts | 8 | Hash/verify, salts, strong and UTF-8 byte-length rules, shared messages, contact and money validators. | 8/8 Pass |
+| profilePhoto.test.ts | 3 | Signature recognition, genuine image decoding and rejection, 512 × 512 JPEG normalization and safe cleanup. | 3/3 Pass |
+| profilePhotoCleanup.test.ts | 3 | Keep referenced/uncertain files; only unreferenced managed media removed; post-commit cleanup failure does not throw. | 3/3 Pass |
+| schedule.test.ts | 8 | Time conversion, duration, half-open overlap, strict dates, future checks and inclusive stay day math. | 8/8 Pass |
+| scheduling.test.ts | 6 | Time formatting, overflow, clinic/theatre windows, 30-day default, presets/custom range validation. | 6/6 Pass |
+| validators.test.ts | 8 | Registration, role escalation, passwords, patient details, scheduling, invoices, identifiers and procedure costs. | 8/8 Pass |
 
----
+## 3. Functional API test cases
 
-## 4. Browser QA and Functional UI Verification
+All 44 functional case declarations in the four source files are mapped below with the relevant scenario and expected assertion outcome, as checked against test source. Pass means the case’s containing suite passed in the supplied 105-test backend run; individual request/response traces were not printed. The expected invalid outcomes (401, 403, 409, 422, etc.) count as successful tests when asserted. The FT identifiers are retained from source. EX, AH and SH identifiers are assigned here for otherwise unnamed extension/hardening cases; their order matches the source files.
 
-Browser QA was run with system Chrome (headless) via Playwright against the Vite dev server (`http://localhost:5173`) proxying to the running API (`http://localhost:4000`). Scripts and capture artifacts are generated from real UI interactions; representative screenshots are stored in `docs/screenshots/`. The matrix, workflow suite, extra workflow suite and screenshot capture were re-run on 22 December 2026 after the UI/UX refinement pass (with selectors updated to the new “Sign in” copy); results below are from those runs.
+### 3.1 Core hospital and account workflows (30)
 
-### 4.1 Responsive QA Matrix
+Source: backend/tests/functional/hms.functional.test.ts.
 
-Routes tested (15): `/`, `/appointments`, `/doctors`, `/patients`, `/cabins`, `/admissions`, `/operations`, `/billing`, `/departments`, `/admin/users`, `/admin/audit-log`, `/profile`, `/patients/1`, `/doctors/1`, `/billing/1/print`.
-
-Viewports tested: 1440 × 1000, 1280 × 900, 820 × 1000 (tablet), 390 × 844 (mobile).
-
-Checks per route/viewport: uncaught page errors; console errors (excluding expected initial `401` refresh when unauthenticated); responses ≥ 500; document horizontal overflow (`scrollWidth > innerWidth + 2`); zero-size visible buttons.
-
-| Viewport | Routes checked | Page errors | Console errors | Server 5xx | Horizontal overflow | Result |
-| --- | ---: | ---: | ---: | ---: | ---: | --- |
-| 1440 px | 15 | 0 | 0 | 0 | 0 | **Pass** |
-| 1280 px | 15 | 0 | 0 | 0 | 0 | **Pass** |
-| 820 px tablet | 15 | 0 | 0 | 0 | 0 | **Pass** |
-| 390 px mobile | 15 | 0 | 0 | 0 | 0 | **Pass** |
-
-Screenshots captured and visually reviewed: `docs/screenshots/01-login-1440.png` … `24-patients-mobile-390.png` (login, dashboard 1440/1280/tablet/mobile, appointments calendar/list/1280, doctor directory/profile, patient directory/profile/mobile, cabins, admissions, operations, billing/1280, invoice detail, invoice print, departments, staff & access, audit log, profile).
-
-Internal table scroll was also checked at 1440 px: the admissions, operations and billing tables fit their card (`scrollWidth === clientWidth === 1146 px` on admissions) with every column and action visible; wider tables scroll horizontally inside their cards at smaller widths.
-
-### 4.2 End-to-End Browser Workflow Verification
-
-The following real UI flows were executed successfully in Chrome at 1440 px (no page errors; no unexpected console errors or 5xx responses):
-
-| Workflow | Steps exercised in the UI | Observed result | Status |
+| Case ID | Action / test input | Expected assertion outcome | Status |
 | --- | --- | --- | --- |
-| Login, session restore & global search | Sign in as admin; reload the page; type “Maya” in header search; select patient result | Reload restored the session from the HttpOnly refresh cookie and stayed on the dashboard; search result opened `/patients/1` with profile heading | Pass |
-| Book appointment | Open Appointments → Book appointment; patient autocomplete “Grace Kim”; select Dr. Arjun Mehta; future date; 10:15; reason “QA browser booking”; submit | Drawer showed estimated end; success toast with generated `APT-…`; calendar moved/highlighted new date | Pass |
-| Appointment list → complete | Switch to List view; search “QA browser booking”; open details; Mark completed; confirm | Row displayed; status changed to Completed; terminal confirmation flow succeeded | Pass |
-| Create → pay → print invoice | Create invoice for Maya Thompson with 2 × ¥125.50 custom line; issue; open Mark as paid; reference `QA-REF-001`; print | Invoice issued for ¥251.00; preview and detail totals matched; payment recorded and detail showed payment + Paid status; print sheet (`/billing/:id/print`) rendered letterhead, line item and payment history | Pass |
-| Register patient | Patients → Register patient; fill demographics, phone/email/address and paired emergency contact; submit | Patient registered with generated code; navigated to new profile showing details and zero counts | Pass |
-| Admit → discharge | From patient profile click Admit patient; drawer prefilled; select CAB-101, Dr. Clara Bennett, reason; confirm; then Discharge with summary | Admission created and status/cabin updated; discharge released CAB-101; discharged tab/search showed stay with discharge summary | Pass |
-| Invoice from admission | Billing → Create invoice for discharged QA patient; link unbilled admission; observe automatic-charge panel; issue | Cabin CAB-101 automatic charge line appeared with exact stay-day × rate total, no duplicate billing | Pass |
-| Admin pages | Open Staff & access (pending queue rendered); open Audit log; search “QA” | Pending queue and audit search results rendered | Pass |
-| Sidebar collapse/expand | Collapse sidebar and expand again | Width measured 72 px collapsed and 244 px expanded after transitions | Pass |
-| Notifications read state | Open bell popover; Mark all read; close; re-check bell label | Unread badge cleared (`aria-label="Notifications"`) | Pass |
-| Approve registration | Staff & access → Approve first pending request; confirm dialog | Pending count decreased from 2 to 1; success toast “Priya Raman was approved.” | Pass |
-| Department create/delete | Add “Rehabilitation Medicine” (`REHB`) via dialog; delete via row action + confirm | Row created in the register then deleted; success toasts shown | Pass |
-| Edit unpaid invoice | Open `INV-2026-0007`; Edit invoice; add line “QA added service” 1 × 45.50; save | Preview updated to ¥320.50; server recalculated and detail showed added line and new total | Pass |
-| Refined drawer/dialog forms | Open appointment, invoice, admission drawers; discharge and department dialogs; invoice detail drawer | All rendered with the refined 6 px geometry, hairline sections and unobstructed footers; no page/console errors | Pass |
+| FT-01 | Register staff; try login before approval; query admin notifications | 201 pending/staff, bcrypt hash, pending sign-in rejected, admin notified | Pass |
+| FT-02 | Submit weak registration, forbidden role and duplicate email | 422 for weak input/role field; duplicate email 409 EMAIL_IN_USE | Pass |
+| FT-03 | Sign in with correct and incorrect credentials; inspect cookie | 200 with token; HttpOnly, SameSite=Strict, Path=/api/auth; bad credentials 401 (Secure flag not tested) | Pass |
+| FT-04 | Refresh token with/without CSRF header; replay old cookie | 200 with rotated cookie; missing CSRF header 403; old cookie 401 REFRESH_TOKEN_REVOKED | Pass |
+| FT-04b | Send two concurrent refresh calls with same cookie | Exactly one 200 and one 401; replay cannot create a second session | Pass |
+| FT-05 | Access private API without token; log out; reuse tokens | 401 without JWT; logout 204; old JWT and refresh cookie 401 | Pass |
+| FT-06 | Attempt login with pending and rejected accounts | 403 for both states; correct account-state errors | Pass |
+| FT-07 | Staff and admin attempt approval of pending request; reapprove | 403 staff; 200 active admin approval and staff login; repeat approval 409 | Pass |
+| FT-08 | Staff attempts admin-only user/audit endpoints; admin lists users | 403 staff; admin list 200 with 3 accounts and no password hash | Pass |
+| FT-09 | Block/unblock staff, reuse sessions, try self-block/demotion | Account blocked, sessions invalidated; admin self-protection; new login after unblock | Pass |
+| FT-10 | Update own profile, wrong and correct password changes | 200 update; wrong current password 400; old token/password 401; new login 200 | Pass |
+| FT-11 | Create/search/edit/delete departments; duplicate and in-use guards | 201 create; 200 edit/search; 204 delete; duplicate code/in-use delete 409 | Pass |
+| FT-12 | Create doctors, duplicate license, search/filter/sort, availability | Correct doctor ID, duplicate rejected, filtered results and availability updated | Pass |
+| FT-13 | Archive doctor with active assignment; cancel then archive/restore | Active assignments block archive; history retained; restored doctor available | Pass |
+| FT-13b | Upload, replace, remove and reload clinician photo; invalid payload | Photo persists, validated size/content; previous file cleanup and removal | Pass |
+| FT-14 | Register patients; search/filter, update and reject invalid DOB | Unique IDs, filtered records, valid update and validation failure on future DOB | Pass |
+| FT-15 | Archive patient with admission then unpaid invoice; settle and restore | Protected records block archive; archive after settlement, history retained | Pass |
+| FT-16 | Book normal/adjacent slots and intersecting appointments | 201 valid/adjacent; 409 schedule conflict or unavailable doctor; 422 past/outside hours | Pass |
+| FT-17 | Reschedule appointments, complete/cancel/no-show, filter statuses | Valid reschedule and transitions; conflicts or edits after terminal state rejected | Pass |
+| FT-18 | Cabin CRUD, floor/type/search, maintenance and deletion | 201 create; 409 duplicate; 422 manual occupied state; correct by-type totals; 204 delete | Pass |
+| FT-18b | Discharge stay and attempt edits to linked unbilled cabin | 409 CABIN_HAS_UNBILLED_STAY; note edit 200; after invoice, rate edit 200 | Pass |
+| FT-19 | Admit and discharge; attempt duplicate, occupied, maintenance and repeat discharge | 201 admit; 409 duplicate/occupied/maintenance; 200 discharge; cabin available; repeat discharge 409 | Pass |
+| FT-20 | Two simultaneous admissions for the same cabin | One 201 and one 409; only one active admission remains | Pass |
+| FT-21 | Schedule operations and intersecting clinic slots; edit/complete/cancel | Valid operation workflow; conflicting schedules rejected | Pass |
+| FT-22 | Generate cabin and completed-operation charges; try duplicate billing | 201 total CNY 3450.30 (2250 + 1200 + 0.30); duplicate admission invoice 409; invalid lines 422 | Pass |
+| FT-23 | Edit unpaid invoice, record payment, try editing paid invoice, view history | 200 paid CNY 325.25; balance 0.00; duplicate pay/edit/delete 409; one payment in history | Pass |
+| FT-24 | Query dashboard before and after operational changes | 200 with zero metrics, then 2 patients, 1 occupied cabin and CNY 250.50 collected; invalid range 422 | Pass |
+| FT-25 | Perform mutations and query admin audit filters | Audit trail stored and searchable, with access restricted to admin | Pass |
+| FT-26 | Trigger notifications, mark read and perform global search | Real events, read-state behavior and searchable authorized results | Pass |
+| FT-27 | Request unknown route, send invalid JSON and invalid ID | 404 missing routes/records; 400 malformed JSON/ID; 422 invalid query; structured errors | Pass |
 
-The development database was re-seeded with `npm run db:init` after browser QA so the delivered local database/screenshots reflect pristine demonstration data.
+### 3.2 Profile photos, doctor role and consultations (5)
 
-### 4.3 UI/UX Refinement Pass (22 December 2026)
+Source: backend/tests/functional/extensions.functional.test.ts.
 
-After initial implementation a full visual and interaction refinement pass was carried out on the frontend only (no backend or API changes):
+| Case ID | Action / test input | Expected assertion outcome | Status |
+| --- | --- | --- | --- |
+| EX-01 | Upload/replace/remove user profile photo; invalid or unauthorized requests | Valid photo lifecycle and authorized media access; invalid payload/access rejected | Pass |
+| EX-02 | Upload, replace and remove patient photo; request it without authorization | Photo validates; old media handled; private image not publicly exposed | Pass |
+| EX-03 | Create linked doctor accounts and attempt duplicate linkage/state changes | Unique doctor linkage, synchronized identity/photo, lockout/self-protection | Pass |
+| EX-04 | Use doctor account for assigned and unrelated records; compare staff/admin | Care-scoped records and allowed actions; unrelated records forbidden; operational roles intact | Pass |
+| EX-05 | Create draft, edit/finalize/amend, try another author or role | Author-only edits, immutable finalized notes, revisions and clinical privacy | Pass |
 
-- **Design language:** replaced the earlier generic card-heavy dashboard styling with a sharper *clinical operations ledger* identity — Manrope/Inter typography, flat 10 px cards with hairline borders, 6 px buttons/inputs, 4 px chips, no resting shadows, no decorative icon tiles or filler copy.
-- **Navigation:** sidebar narrowed and restyled to 244 px expanded / 72 px collapsed on `#0E2438` with a 2 px teal top rule, 4 px nav items and a 2 px active bar; login/register rewritten as a flat navy brand panel with a factual module index and “Sign in” copy.
-- **Dashboard:** navy operational band without decorative backdrop; five KPI cards replaced by one hairline-divided `MetricStrip`; four charts combined into one “Operational analytics” surface; schedule/cabin availability and the watch lists combined into composite surfaces.
-- **Management pages:** each page received a purpose-fit layout — Departments became a single register list; Admissions merged admitted/discharge into one “Stay” column so the table fits 1440 px without scrolling; Billing uses a four-cell financial ledger with a collection-progress row; Admissions/Operations/Appointments/Patients/Doctors/Users/Audit toolbars were merged into their content cards with shorter placeholders; corner radii and spacing tightened across drawers, dialogs, profiles and the print sheet.
-- **Verification:** 15 routes × 4 viewports matrix (0 errors, 0 overflow), all 13 workflow categories in §4.2, drawer/dialog screenshots, and production build were re-run successfully; all defects below were fixed before final capture. QA selectors that referenced the previous card grid and “Sign in to Medora” button label were updated — test-harness maintenance, not product defects.
+### 3.3 Clinical safety, privacy and first hardening pass (6)
 
----
+Source: backend/tests/functional/auditHardening.functional.test.ts.
 
-## 5. Defects Found and Resolution
+| Case ID | Action / test input | Expected assertion outcome | Status |
+| --- | --- | --- | --- |
+| AH-01 | Query/list/read doctor notifications including legacy and unrelated rows | Only own or currently authorized clinical notifications revealed; no legacy bypass | Pass |
+| AH-02 | Request patient/clinical records from staff lists, search and nested histories; test doctor scope | Restricted fields not disclosed to staff; doctor only receives eligible patient data | Pass |
+| AH-03 | Update clinical summary as treating doctor; stale version and invalid/unrelated request | Valid versioned update with audit/history; unauthorized or stale mutation rejected | Pass |
+| AH-04 | Retrieve operations, cabins, admissions and patient history using doctor vs operational roles | Doctor response omits costs/rates/invoice metadata; admin/staff retain permitted finance | Pass |
+| AH-05 | Upload genuine and malformed images; inspect protected photo response | 512 × 512 JPEG, metadata removed, invalid file rejected, private response not cached | Pass |
+| AH-06 | Archive/restore linked doctor; try mismatched consultation links | Archived doctor loses access; restored account eligible; mismatched links rejected | Pass |
 
-| ID | Severity | Description | How detected | Root cause | Fix / verification | Status |
-| --- | --- | --- | --- | --- | --- | --- |
-| DEF-01 | High | `POST /api/doctors` failed with `500` (`Data too long for column 'doctor_code'`) | Functional test FT-12 (doctor creation) | Generated code `DOC-YYYYMMDD-8hex` is 21 characters but column was `VARCHAR(20)` | Widened `doctors.doctor_code` to `VARCHAR(24)` in `schema.sql`; recreated test/dev schema; FT-12 and full suite pass | Fixed & verified |
-| DEF-02 | High | Optional inputs sent as `null` (e.g. empty expected discharge date, optional doctor email) were rejected with `422 Expected string, received null` | Browser QA admission flow; validator review | Shared optional preprocessor only converted blank strings, not `null` | `emptyToUndefined` now normalises `null`/`undefined`/blank; added unit regression assertions for admission/doctor null optionals; browser admission flow and all 68 tests pass | Fixed & verified |
-| DEF-03 | Medium | Manual-lines subtotal preview in the invoice form stayed “—” after entering valid quantity/price | Browser QA screenshot inspection | Preview subscribed via `watch('items')`, which did not re-render on nested field changes | Replaced with `useWatch({ control, name: 'items' })`; verified preview showed ¥251.00 (create) and ¥320.50 (edit) | Fixed & verified |
-| DEF-04 | Medium | Success toasts at bottom-right overlapped drawer footer actions (e.g. Edit / Mark as paid) | Browser QA workflow click instability and screenshot | Snackbar anchored bottom-right over side drawer footer | Moved snackbars to top-center below header; dialog/drawer actions remain unobstructed; workflow passed | Fixed & verified |
-| DEF-05 | Medium | Horizontal overflow at 390 px on dashboard and patient profile (`scrollWidth` 457/576 > 390) | Responsive QA matrix | PageHeader action group could not shrink/wrap within the flex row at narrow widths | Added `maxWidth: '100%'` to header actions so buttons wrap; final matrix shows zero overflow at all widths | Fixed & verified |
-| DEF-06 | Medium | Billing table clipped key columns at 1280 px and invoice numbers wrapped across three lines | 1280 px visual QA | Duplicate “Issued” column (date already shown under invoice number) made table too wide (min-width 1060 within ~960 px content) | Removed duplicate column, tightened cell padding, set nowrap monospaced invoice numbers, `minWidth: 950`; 1280 px screenshot shows all columns/actions fully visible | Fixed & verified |
-| DEF-07 | Low | Duplicate DOM `id="side-drawer-title"` when one drawer was closing while another opened | Browser automation accessibility/selector review | Hardcoded heading id shared across drawer instances | Generated unique id with React `useId()` for `aria-labelledby`; QA flows pass | Fixed & verified |
-| DEF-08 | Low | Invoice detail footer contained two printing actions when paid | Code review/build | Print button rendered both unconditionally and inside status branch | Consolidated: unpaid shows Print invoice + Mark as paid; paid shows single Print receipt | Fixed & verified |
-| DEF-09 | Medium | Admissions table overflowed its card at 1440 px; “Discharge” and action buttons were pushed into horizontal scroll | Visual review of 1440 px screenshots and table `scrollWidth` measurement | Nine columns plus wide date/reason cells exceeded the ~1146 px card width | Merged “Admitted” and “Discharge” into one “Stay” column (admitted date + expected/discharged + stay length), tightened cell padding and action sizes; table now 8 columns, `minWidth 1010`, fits at 1440 px (`scrollWidth = clientWidth = 1146`) and workflows pass | Fixed & verified |
-| DEF-10 | Medium | Dashboard's fifth metric in `MetricStrip` spanned two columns at ≥1200 px, leaving an uneven ledger row | Visual review of dashboard screenshots after component rewrite | `lastSpan.md: 'span 2'` for the odd fifth item also applied at `lg` | Set `lastSpan.lg: 'auto'`; 5 equal columns verified at 1440 px and 1280 px | Fixed & verified |
-| DEF-11 | Low | Filter search placeholders were clipped inside inputs (e.g. “Search patient, code, cabin or doc…”) | Visual review of 1440 px screenshots | Placeholder strings longer than the available input width | Shortened placeholders consistently (e.g. “Search patient, code or cabin”, “Search procedure or patient”, “Search accounts”) and aligned QA selectors; verified in refreshed screenshots | Fixed & verified |
+### 3.4 Second hardening and regression checks (3)
 
-No Critical defects were found. All recorded defects were fixed before final verification. Test-authoring corrections made while writing the suites (e.g. using `resourceType=doctor` for the date-range audit assertion, adjusting the minimum expected unread notification count from 4 to 3, and correcting boundary values in unit assertions) were test-authoring corrections, not product defects.
+Source: backend/tests/functional/secondAuditHardening.functional.test.ts.
 
----
+| Case ID | Action / test input | Expected assertion outcome | Status |
+| --- | --- | --- | --- |
+| SH-01 | Simulate post-commit old-photo cleanup failure during patient/doctor/user/self updates | New committed photo remains readable; old file preserved when cleanup fails | Pass |
+| SH-02 | Inspect operational notes in staff list/detail/nested responses; compare admin/doctor and staff writes | Staff cannot see protected notes or introduce/change them; authorized views preserved | Pass |
+| SH-03 | Reassign appointment/operation to different patient or doctor; retrieve historical notifications | Unrelated old patient context hidden; authorized history preserved | Pass |
 
-## 6. Requirements Traceability (Selected)
+## 4. Frontend regression and browser evidence
 
-| Requirement area | Automated evidence | Browser / manual evidence |
+### 4.1 Form-schema regression tests (15)
+
+The final frontend adds frontend/tests/resolverRegression.test.mjs after switching to Zod 4. The Node test output reports every named test passed. The tests exercise resolver integration with valid and invalid form input, rather than browser interaction or API persistence.
+
+| Case | Schema / integration | Expected result | Status |
+| --- | --- | --- | --- |
+| FE-01 | RegisterPage | Valid registration parsed; rejects short name, bad email, weak/mismatched passwords. | Pass |
+| FE-02 | LoginPage | Valid credentials accepted by schema; blank email/password receive required messages. | Pass |
+| FE-03 | UsersPage create/edit | Create/edit inputs parsed; rejects missing name, invalid email and weak password. | Pass |
+| FE-04 | ProfilePage profile/password | Valid profile/password accepted; rejects invalid fields and same new/current password. | Pass |
+| FE-05 | DepartmentsPage | Accepts valid code/name; rejects malformed code, long description/location and bad phone. | Pass |
+| FE-06 | ClinicalSummaryDrawer | Accepts summary; rejects allergies >500, conditions >1000 and history >2000 chars. | Pass |
+| FE-07 | ConsultationFormDrawer | Valid consultation parsed; rejects missing date, short complaint, long amendment reason. | Pass |
+| FE-08 | DoctorFormDrawer | Accepts clinician fields; rejects invalid licence, department, phone and required fields. | Pass |
+| FE-09 | PatientFormDrawer | Accepts patient fields; rejects invalid contact/address and unmatched emergency contacts. | Pass |
+| FE-10 | AdmitPatientDrawer | Accepts assigned IDs and reason; rejects invalid patient, missing cabin/doctor/reason. | Pass |
+| FE-11 | AppointmentFormDrawer | Accepts future slot and duration 30; rejects missing date, duration 12 and missing reason. | Pass |
+| FE-12 | OperationFormDrawer | Accepts procedure and cost; rejects missing fields, duration 10 and invalid cost. | Pass |
+| FE-13 | CabinFormDrawer | Accepts general cabin/rate; rejects blank number, floor 101 and invalid rate. | Pass |
+| FE-14 | InvoiceFormDrawer with nested items | Accepts valid invoice; nested item errors for short description, quantity 0, 3-decimal price; item quantity coerced. | Pass |
+| FE-15 | Numeric schema coercion | Numeric strings for appointment/operation duration, cabin floor and invoice quantity parse as numbers. | Pass |
+
+### 4.2 Build and execution evidence
+
+| Command | Observed output | Result |
 | --- | --- | --- |
-| Registration, login, pending/approved/rejected, invalid creds | FT-01, FT-02, FT-03, FT-06, FT-07 | Login flow, approval workflow |
-| JWT protection, refresh rotation/replay, CSRF header, logout | FT-04, FT-05 | Session persists on reload (refresh cookie); reload/redirect guard tested |
-| Blocked users denied with previous JWT, self-protection, RBAC | FT-07, FT-08, FT-09 | Staff & access screenshots; admin pages only shown to admin |
-| Profile and password invalidation | FT-10 | Profile screenshot; password form present |
-| Departments complete CRUD + safe delete | FT-11 | Create/delete department workflow |
-| Doctors CRUD, duplicate license, filters, archive/restore | FT-12, FT-13 | Doctors list/profile screenshots; sort/filter controls |
-| Patients CRUD, generated IDs, archive/restore safeguards | FT-14, FT-15 | Register patient, profile tabs/screenshots |
-| Appointments two views, booking/edit/status, conflicts | FT-16, FT-17 | Book + list + complete workflow; calendar/list screenshots |
-| Cabins CRUD, occupancy grid, maintenance, deletion rules | FT-18 (+ FT-19 occupancy) | Cabins 1440 screenshot; grid/filters |
-| Admissions transactions, concurrent double allocation, discharge | FT-19, FT-20 | Admit + discharge workflow from patient profile |
-| Operations scheduling, cross-module conflicts, complete/cancel | FT-21 | Operations screenshot; upcoming view |
-| Billing fixed precision, automatic charges, duplicate prevention | FT-22, FT-23, unit money tests | Create/pay/print, invoice-from-admission, edit invoice workflows |
-| Dashboard real metrics/charts/empty database | FT-24 | Dashboard screenshots at 1440/1280/820/390; empty state covered by test |
-| Audit logs and filtering | FT-25 | Audit log page + search workflow |
-| Notifications and global search | FT-26 | Bell popover, mark-all-read, header search workflow |
-| Error consistency | FT-27 | Form validation error states observed |
-| Responsive UI, no overflow | — | 15 routes × 4 viewports Playwright matrix |
+| npm run test:backend | 15/15 suites, 105/105 tests; 10.689 s | Pass |
+| npm --prefix frontend test | 15/15 tests; 0 fail/skipped/cancelled/todo; 2123.166792 ms | Pass |
+| npm run build | Backend tsc completed; frontend tsc and Vite build completed in 3.17 s (Vite stage). Vite 6.4.6; Rollup annotation warnings in Zod did not fail the build. | Pass |
 
----
+Original evidence [4]: lines 1–30 backend, 31–58 frontend, 59–185 build. The log is preserved byte-for-byte in [testing/d3-test-console.txt](testing/d3-test-console.txt). The run does not establish a coverage percentage, cross-browser behavior, security audit results or production performance. No fresh npm audit was recorded in this transcript. COOKIE_SECURE=false, bcrypt rounds=4 and test-mode rate-limit bypass mean this is not a production security test.
 
-## 7. Testing Limitations
+### 4.3 Actual UI evidence and manual smoke-test plan
 
-1. **Single browser engine:** Browser automation used Chrome (Chromium) only. Firefox and Safari were not automated, though standards-based React/MUI/CSS is used.
-2. **Rate-limit behaviour:** Login, registration and API rate limiters are bypassed when `NODE_ENV=test` to keep functional tests fast and deterministic. The 429 response paths are implemented and reviewed but not asserted by an automated test; they require a separate non-test environment test.
-3. **No load or stress testing:** Concurrency is tested specifically for double cabin allocation and sequential conflict checks; high-volume throughput, pool exhaustion and long-running load are not benchmarked.
-4. **No penetration test:** Security controls follow good practice and were tested functionally (JWT tampering, revocation, RBAC, validation), but no formal third-party penetration test or dependency vulnerability audit was performed.
-5. **Payments are simulated bookkeeping:** Payment recording does not call a real gateway; PCI concerns do not apply because no card data is collected.
-6. **Printing:** The print stylesheet and A4 layout were verified in browser screenshots; physical printer and PDF pagination across all browsers were not tested.
-7. **Granular unit test coverage:** Coverage was not enforced with a numeric threshold; unit tests target pure critical helpers, while services are exercised mainly through functional API tests.
-8. **Timezone/locale:** Tested in a single local timezone with English UI and CNY display; multi-timezone behaviour is not implemented.
-9. **Second team member:** Git commits in this environment are all authored by one identity; genuine second-member contributions and independent test verification must still be added before course submission (see README “Git History & Team Contributions”).
-10. **Cloud deployment:** Not performed; deployment guidance is documented but not verified on a cloud provider.
+D-2 v1.1 contains eight distinct actual UI screens plus an alternate dashboard captured on 23 December 2026: login validation, hospital dashboard, appointments, doctor-scoped patient profile, cabin board, billing, doctor dashboard and staff/access. The login screenshot demonstrates required-field message visibility; the dashboard and profile screenshots show role-specific navigation. These are observed display states, not sufficient evidence for end-to-end interaction tests. The following repeatable smoke checks are recommended for the team’s defense preparation; their execution is not claimed in the current transcript.
+
+| ID | Manual steps | Expected behavior | Status |
+| --- | --- | --- | --- |
+| M-01 | Login as admin, staff and doctor; log out | Correct landing page and role-access limits; wrong credentials show feedback | Not run |
+| M-02 | Register a synthetic patient and inspect its profile | Record appears in list and profile, search finds it | Not run |
+| M-03 | Book future appointment then attempt conflicting slot | Valid booking shows on calendar; overlap visibly rejected | Not run |
+| M-04 | Admit to available cabin, then discharge | Cabin/patient statuses update, history retained | Not run |
+| M-05 | Schedule an operation and check conflicting appointment | Conflict rejected; valid procedure appears in upcoming list | Not run |
+| M-06 | Create test invoice, record full payment, print receipt | Correct amount, Paid status, printable receipt; no real payment | Not run |
+| M-07 | Doctor opens assigned patient and creates test consultation | Authorized patient visible; own draft and finalization; no billing | Not run |
+| M-08 | Admin approves test staff request; inspect audit event | New account activated; mutation recorded | Not run |
+| M-09 | Upload test photo; reload, replace, remove | Avatar updates, persistence and initials fallback | Not run |
+| M-10 | Use 1280 px and 390 px layout; keyboard navigation | Usable navigation and actions; note visual/keyboard issues | Not run |
+
+Use a separate local demo database with fictitious records for manual checks. Do not reset the development database or mistake display screenshots for new test passes. Legacy browser assertions from the older 68-test report are historical only and have not been carried forward as new Pass results.
+
+## 5. Defect report and fix status
+
+Severity convention: High — security/privacy, major workflow or data-integrity failure; Medium — impaired usability, correctness or scalability with a workaround; Low — minor documentation or presentation discrepancy. The following historical issues are based on the original project test/audit documents and Git fix history. Fixed indicates the corresponding change is present in the supplied source; verification cites the relevant passing regression case where one exists. B-12 and B-13 are open source-review findings, not failed runtime tests. Historical bug IDs here are report-local; original reports retain their own identifiers. No new critical defect is asserted, and the absence of failed automated cases is not proof of absence of defects.
+
+Disposition summary: 15 fixed with recorded regression evidence; 1 fix present, security audit pending (B-10); 2 open source-review findings (B-12/B-13).
+
+| ID | Severity | Defect / impact | Fix and verification reference | Status |
+| --- | --- | --- | --- | --- |
+| B-01 | High | Generated doctor code exceeded the original column length and blocked create. | Widened doctors.doctor_code to VARCHAR(24). Schema and FT-12. | Fixed; FT-12 Pass |
+| B-02 | High | Optional null inputs rejected in previous validators. | Normalize empty values; validators.test.ts explicitly tests null doctor/admission optionals. FT-19 validates admission lifecycle. | Fixed; regression Pass |
+| B-03 | High | Concurrent refresh replay could establish multiple sessions. | Atomic refresh-token claim; FT-04b. Commit a3a5129. | Fixed; FT-04b Pass |
+| B-04 | High | Destructive database initialization or unintended production demo seeding. | Safe default, explicit --force/reset guards and opt-in for prod seed; dbInit and auditHardening unit suites. | Fixed; regression Pass |
+| B-05 | High | Doctor care scope and notifications could disclose unrelated records. | Scoped retrieval/notification filtering and patient context; 6c29b87, 8be527f; AH-01, EX-04, SH-03. | Fixed; regression Pass |
+| B-06 | High | Clinical or financial fields could leak to inappropriate roles. | Server DTO privacy rules and protected notes validation; AH-02/AH-04, SH-02; 6c29b87, 8be527f. | Fixed; regression Pass |
+| B-07 | High | Photo cleanup failure after commit risked broken media references. | Post-commit cleanup preserves committed/new file and handles uncertainty; 8be527f, SH-01 and profilePhotoCleanup unit tests. | Fixed; regression Pass |
+| B-08 | High | Profile uploads required stricter decoding and metadata handling. | Decode/normalize image content, strip metadata, protect private images; 6c29b87; AH-05, EX-01/02. | Fixed; regression Pass |
+| B-09 | High | Linked archived doctor access and mismatched consultation associations needed guards. | Check active linked clinician and association ownership; 6c29b87; AH-06. | Fixed; regression Pass |
+| B-10 | High | Dependency audit had reported Zod and React Router issues. | Dependencies upgraded in 7edf5b9; lock/manifests updated. No fresh audit output in this evidence; run npm audit in backend and frontend. | Fix present; audit rerun pending |
+| B-11 | High | Zod 4 resolver incompatibility impaired form validation after dependency upgrade. | Upgrade @hookform/resolvers, adjust schemas; commit 5cef64b; FE-01–15. | Fixed; regression Pass |
+| B-12 | Medium | Invoice payment-method filtering intersects at most 100 invoices matching other filters and 100 payment records; may omit valid rows. | BillingPage.tsx (invoiceParams, methodPaymentsQuery, methodFilteredInvoices). Recommend server-side filter/pagination; demo has 14 invoices. | Open; source review |
+| B-13 | Low | Bundled OpenAPI YAML has 45 paths / 68 operations, versus 80 application operations in D-2. | Update YAML to match implemented routes, parameters and schemas; verify operation inventory. | Open; source review |
+| B-14 | Medium | Cabin by-type total stayed zero even with occupied/available cabins. | getCabinSummary increments total; FT-18 asserts by-type totals; historical AUDIT_REPORT §3. | Fixed; regression Pass |
+| B-15 | High | Changing cabin tariff/type before billing could alter the discharged stay charge. | Block billing field changes for unbilled stays; FT-18b verifies protection and permitted edits. | Fixed; regression Pass |
+| B-16 | Medium | Unblocking an account overwrote original approval metadata. | Preserve original approver/date; FT-09 checks equality after block/unblock. | Fixed; regression Pass |
+| B-17 | Medium | Reading an already-read notification could return 404. | Idempotent read and ownership check; FT-26 asserts repeat 200 and other-user 404. | Fixed; regression Pass |
+| B-18 | High | Passwords exceeding 72 UTF-8 bytes could be truncated by bcrypt. | Byte-length validation; password.test.ts covers multibyte boundary. | Fixed; regression Pass |
+
+## 6. Requirements traceability
+
+The mapping below refers to D-1 SRS v1.2 functional and non-functional requirement identifiers and D-2 v1.1 design domains [1, 2]. Automated tests provide sampled coverage; mapping a requirement does not establish every possible path or prove full acceptance. Items such as print presentation and responsive layout require the additional manual checks.
+
+| Requirement ID | Domain | Automated evidence / supplementary check |
+| --- | --- | --- |
+| FR-01–06; NFR-01–03 | Auth, roles, account/profile | FT-01–10 + FT-04b; EX-01/03/04; FE-01–04; password/authTokens. HTTPS/Secure flag not exercised. |
+| FR-07–09 | Dashboard, analytics, search | FT-24 (30d/7d dashboard), FT-26; EX-04; scheduling unit suite (90d/custom); browser charts not rerun. |
+| FR-10–12; NFR-05 | Clinicians, patients and photos | FT-11–15, FT-13b; EX-01/02/04; AH-05; SH-01; photo units; avatar UI M-09. |
+| FR-13–15; NFR-07 | Scheduling and transitions | FT-16/17/21; EX-04; schedule/scheduling/validators; M-03 |
+| FR-16–19; NFR-07 | Cabins, admission, discharge | FT-18/18b/19/20; EX-04; AH-04; M-04 |
+| FR-20–22 | Operations and assigned context | FT-21; EX-04; AH-04; SH-03; M-05 |
+| FR-23–24; NFR-02/06/07 | Clinical care scope, history, privacy | EX-04/05; AH-02/03/06; SH-02 |
+| FR-25–29; NFR-07 | Billing, money and payment redaction | FT-15/18b/22/23; money suite; AH-04; M-06; B-12 limitation |
+| FR-30–32 | Consultations and author/revision controls | EX-05; AH-06; FE-07; M-07 |
+| FR-33–34 | Notifications and audit | FT-01/07/25/26; AH-01/03; SH-03; M-08 |
+| FR-35; NFR-04/08–10 | UI, feedback, accessibility, errors | FE-01–15, FT-02/27; screenshots support display only. Rate limit, production headers, accessibility and responsive interaction not fully tested; M-01–10 pending. |
+| NFR-11 | Performance | Indexes/pagination source review; B-12 limitation; no latency or load measurement. |
+| NFR-12–13 | Maintainability/setup | Repository structure, dependency locks and successful build; clean teammate install not witnessed. |
+| NFR-14 | Data recovery | dbInit and auditHardening units; backup/restore exercise not performed. |
+| NFR-15 | Testing | 61 unit, 44 API, 15 frontend passes; build succeeded; no measured coverage. |
+| NFR-16 | Git/documentation | D-1/D-2/D-3 and baseline history; genuine contributions and merged remote state checked separately before submission. |
+
+## 7. Reproduction steps and release assessment
+
+### 7.1 Automated verification procedure
+
+Use a clean checkout and a disposable local MySQL instance or a dedicated account authorized only for medora_hms_test. Tests DROP and recreate that database and clear backend/uploads-test; never run against production or valuable records. Test setup reads DB_HOST, DB_PORT, DB_USER and DB_PASSWORD from the process environment before dotenv loads .env. Set them explicitly for the local test server (password entered locally, never committed). With no values supplied, defaults are 127.0.0.1:3306, root and blank password. Do not run db:reset.
+
+```bash
+git rev-parse --short HEAD
+git status --short
+node -v
+npm -v
+mysql --version
+npm --prefix backend ci
+npm --prefix frontend ci
+npm run test:backend
+npm --prefix frontend test
+npm run build
+```
+
+Capture the new transcript, commit hash and timestamp; never commit credentials. Optional security checks: npm --prefix backend audit and npm --prefix frontend audit (requires registry access). Record actual results. Optional isolated runs: npm --prefix backend run test:unit and npm --prefix backend run test:functional produce separate results. npm --prefix backend run test:coverage produces a measured coverage report if needed. Use the same version of the source and dependencies when comparing results; record failures transparently instead of replacing them with prior passing results.
+
+### 7.2 Release assessment and remaining work
+
+Recorded results meet the course minimum: 44 functional and 61 unit cases passed, plus 15 frontend regressions and a successful build. Demo readiness is conditional on repeat smoke checks. Track open findings B-12/B-13 and rerun dependency audit B-10 before claiming no known vulnerabilities.
+
+- No new runtime execution; the log lacks a commit, execution date and coverage measure. Its test inventory matches 5cef64b.
+- No production, performance/load, exhaustive accessibility or multi-browser certification is claimed.
+- The screenshots support UI presence and display state, not transactions or authorization behavior on their own.
+- Before defense, repeat tests and smoke checks with synthetic records; each teammate should explain the tested behavior and fixes.
+
+## 8. References and evidence
+
+[1] NUIST, Software Project Development Training course overview, D-3 deliverables and grading rubric; supplied PDF. D-3 requires a test plan, at least 15 functional test cases with Pass/Fail, unit test results, and bug report with severity and fix status.
+
+[2] Medora HMS Project Team, D-1 Software Requirements Specification v1.2 and D-2 System Design and Development Report v1.1, 23 December 2026. Repository: docs/SRS.md and docs/System_Design.md.
+
+[3] Medora HMS Project Team, application source baseline 5cef64b, repository https://github.com/akmjayedcodexa/Medora-HMS. Source: backend/tests/unit, backend/tests/functional, backend/tests/setup-env.ts, backend/tests/helpers/testDatabase.ts, frontend/tests/resolverRegression.test.mjs, package manifests, database/schema.sql and Git fix history.
+
+[4] Project leader’s supplied terminal transcript, retained verbatim in [testing/d3-test-console.txt](testing/d3-test-console.txt). Reports 105/105 backend, 15/15 frontend tests and a successful build. The output does not include a timestamp or commit command.
+
+[5] Earlier Medora HMS Test_Report.md and AUDIT_REPORT.md from baseline archive: historical defect and initial audit context only, superseded by the current test inventory.
+
+[6] D-2 v1.1 screenshot evidence, docs/diagrams/screenshots, supplied 23 December 2026. Screenshot-based observations are not counted as automated test results.
