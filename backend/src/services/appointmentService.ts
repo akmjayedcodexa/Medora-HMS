@@ -10,6 +10,7 @@ import { notifyOthers } from './notificationService';
 import { requireBookablePatient } from './patientService';
 import { assertSlotAvailable, assertWithinWorkingHours, computeEndTime, normalizeTime, withScheduleLocks } from './schedulingService';
 import { AppointmentBodyInput, ListAppointmentsQuery } from '../validators/appointmentValidators';
+import { assertClinicalNoteWriteAllowed, sanitizeAppointmentForActor } from '../utils/clinicalPrivacy';
 
 interface Context {
   userId: number | null;
@@ -55,7 +56,11 @@ export async function listAppointments(query: ListAppointmentsQuery, actor?: { r
     limit: query.limit,
     offset: (query.page - 1) * query.limit,
   });
-  return { items: result.rows, total: result.total, summary: result.summary };
+  return {
+    items: result.rows.map((row) => sanitizeAppointmentForActor(row, actor)),
+    total: result.total,
+    summary: result.summary,
+  };
 }
 
 export async function getAppointment(id: number, db: DbConnection = pool, actor?: { role?: 'admin' | 'staff' | 'doctor'; doctorId?: number | null }) {
@@ -64,7 +69,7 @@ export async function getAppointment(id: number, db: DbConnection = pool, actor?
   if (actor?.role === 'doctor' && appointment.doctorId !== actor.doctorId) {
     throw AppError.forbidden('You can only view appointments assigned to you.', 'APPOINTMENT_ACCESS_DENIED');
   }
-  return appointment;
+  return sanitizeAppointmentForActor(appointment, actor);
 }
 
 export async function createAppointment(input: AppointmentBodyInput, ctx: Context) {
@@ -72,6 +77,7 @@ export async function createAppointment(input: AppointmentBodyInput, ctx: Contex
   const endTime = computeEndTime(startTime, input.durationMinutes);
   assertWithinWorkingHours(startTime, endTime, CLINIC_OPEN, CLINIC_CLOSE);
   validateFutureSlot(input.appointmentDate, startTime);
+  assertClinicalNoteWriteAllowed(ctx.role, input.notes, null, 'Appointment internal notes');
 
   return withScheduleLocks({ doctorId: input.doctorId, patientId: input.patientId, date: input.appointmentDate }, async (conn) => {
     // Consistent lock order (patient row before doctor row) avoids deadlocks with admissions.
@@ -123,10 +129,11 @@ export async function createAppointment(input: AppointmentBodyInput, ctx: Contex
         doctorId: doctor.id,
         resourceType: 'appointment',
         resourceId: id,
+        patientId: patient.id,
       },
       conn,
     );
-    return getAppointment(id, conn);
+    return getAppointment(id, conn, { role: ctx.role });
   });
 }
 
@@ -148,6 +155,12 @@ export async function updateAppointment(id: number, input: AppointmentBodyInput,
     if (locked.status !== 'scheduled') {
       throw AppError.conflict('Only scheduled appointments can be rescheduled or edited.', 'APPOINTMENT_NOT_EDITABLE');
     }
+    assertClinicalNoteWriteAllowed(ctx.role, input.notes, locked.notes, 'Appointment internal notes');
+    const nextNotes = ctx.role === 'staff'
+      ? locked.notes
+      : input.notes !== undefined
+        ? input.notes
+        : locked.notes;
     // Consistent lock order (patient row before doctor row) avoids deadlocks with admissions.
     const patient = await requireBookablePatient(input.patientId, conn);
     const doctor = await requireSchedulableDoctor(input.doctorId, conn);
@@ -172,7 +185,7 @@ export async function updateAppointment(id: number, input: AppointmentBodyInput,
         startTime,
         endTime,
         reason: input.reason,
-        notes: input.notes ?? null,
+        notes: nextNotes,
       },
       conn,
     );
@@ -187,7 +200,7 @@ export async function updateAppointment(id: number, input: AppointmentBodyInput,
       },
       conn,
     );
-    return getAppointment(id, conn);
+    return getAppointment(id, conn, { role: ctx.role });
   });
 }
 
@@ -232,10 +245,11 @@ export async function changeAppointmentStatus(id: number, status: Exclude<Appoin
           doctorId: detail.doctorId,
           resourceType: 'appointment',
           resourceId: id,
+          patientId: detail.patientId,
         },
         conn,
       );
     }
-    return detail;
+    return sanitizeAppointmentForActor(detail, { role: ctx.role });
   });
 }

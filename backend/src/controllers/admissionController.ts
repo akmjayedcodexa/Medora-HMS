@@ -18,6 +18,7 @@ export async function get(req: Request, res: Response): Promise<void> {
 export async function create(req: Request, res: Response): Promise<void> {
   const admission = await admissionService.admitPatient(req.body as CreateAdmissionInput, {
     userId: req.auth?.id ?? null,
+    role: req.auth?.role,
     ipAddress: clientIp(req),
   });
   sendCreated(res, admission);
@@ -26,6 +27,7 @@ export async function create(req: Request, res: Response): Promise<void> {
 export async function discharge(req: Request, res: Response): Promise<void> {
   const admission = await admissionService.dischargePatient(parseIdParam(req), req.body as DischargeInput, {
     userId: req.auth?.id ?? null,
+    role: req.auth?.role,
     ipAddress: clientIp(req),
   });
   sendSuccess(res, admission);

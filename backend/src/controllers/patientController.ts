@@ -5,7 +5,8 @@ import { clientIp } from '../services/auditService';
 import { parseIdParam } from '../middleware/validate';
 import { buildPageMeta, sendCreated, sendNoContent, sendSuccess } from '../utils/http';
 import { ListPatientsQuery, PatientBodyInput, PatientClinicalSummaryInput } from '../validators/patientValidators';
-import { deleteManagedProfilePhoto, saveProfilePhoto, type UploadedPhotoFile } from '../utils/profilePhoto';
+import { saveProfilePhoto, type UploadedPhotoFile } from '../utils/profilePhoto';
+import { discardUncommittedProfilePhoto } from '../utils/profilePhotoCleanup';
 import { sendStoredProfilePhoto } from '../utils/photoResponse';
 
 function actor(req: Request): patientService.PatientContext {
@@ -35,30 +36,35 @@ export async function photo(req: Request, res: Response): Promise<void> {
 
 export async function create(req: Request, res: Response): Promise<void> {
   const photoPath = req.file ? await saveProfilePhoto('patient', req.file as UploadedPhotoFile) : null;
+  let patient;
   try {
-    const patient = await patientService.createPatient(req.body as PatientBodyInput, actor(req), photoPath);
-    sendCreated(res, patient);
+    patient = await patientService.createPatient(req.body as PatientBodyInput, actor(req), photoPath);
   } catch (error) {
-    if (photoPath) await deleteManagedProfilePhoto('patient', photoPath).catch(() => undefined);
+    // The service transaction did not commit; safely discard the new orphan upload.
+    if (photoPath) await discardUncommittedProfilePhoto('patient', photoPath, 'patient create failure');
     throw error;
   }
+  sendCreated(res, patient);
 }
 
 export async function update(req: Request, res: Response): Promise<void> {
   const id = parseIdParam(req);
   const newPhotoPath = req.file ? await saveProfilePhoto('patient', req.file as UploadedPhotoFile) : null;
+  let patient;
   try {
-    const patient = await patientService.updatePatient(
+    patient = await patientService.updatePatient(
       id,
       req.body as PatientBodyInput & { removePhoto?: boolean; expectedClinicalVersion?: number },
       actor(req),
       newPhotoPath,
     );
-    sendSuccess(res, patient);
   } catch (error) {
-    if (newPhotoPath) await deleteManagedProfilePhoto('patient', newPhotoPath).catch(() => undefined);
+    // Only pre-commit failures reach here: discarded-time cleanup and response
+    // handling inside the service are non-fatal, so the committed photo stays.
+    if (newPhotoPath) await discardUncommittedProfilePhoto('patient', newPhotoPath, 'patient update failure');
     throw error;
   }
+  sendSuccess(res, patient);
 }
 
 export async function updateClinicalSummary(req: Request, res: Response): Promise<void> {

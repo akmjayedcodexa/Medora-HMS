@@ -22,6 +22,8 @@ export async function get(req: Request, res: Response): Promise<void> {
 export async function create(req: Request, res: Response): Promise<void> {
   const appointment = await appointmentService.createAppointment(req.body as AppointmentBodyInput, {
     userId: req.auth?.id ?? null,
+    role: req.auth?.role,
+    doctorId: req.auth?.doctorId ?? null,
     ipAddress: clientIp(req),
   });
   sendCreated(res, appointment);
@@ -30,6 +32,8 @@ export async function create(req: Request, res: Response): Promise<void> {
 export async function update(req: Request, res: Response): Promise<void> {
   const appointment = await appointmentService.updateAppointment(parseIdParam(req), req.body as AppointmentBodyInput, {
     userId: req.auth?.id ?? null,
+    role: req.auth?.role,
+    doctorId: req.auth?.doctorId ?? null,
     ipAddress: clientIp(req),
   });
   sendSuccess(res, appointment);

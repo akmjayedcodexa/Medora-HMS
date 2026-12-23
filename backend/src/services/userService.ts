@@ -21,8 +21,11 @@ import { hashPassword } from '../utils/password';
 import { audit } from './auditService';
 import { notifyUser } from './notificationService';
 import { CreateUserInput, ListUsersQuery, UpdateUserInput } from '../validators/userValidators';
-import { deleteManagedProfilePhoto, saveProfilePhoto, type ProfilePhotoKind, type UploadedPhotoFile } from '../utils/profilePhoto';
-import { deleteManagedProfilePhotoIfUnreferenced } from '../utils/profilePhotoCleanup';
+import { saveProfilePhoto, type ProfilePhotoKind, type UploadedPhotoFile } from '../utils/profilePhoto';
+import {
+  cleanupObsoleteProfilePhoto,
+  discardUncommittedProfilePhoto,
+} from '../utils/profilePhotoCleanup';
 
 interface Context {
   userId: number | null;
@@ -193,7 +196,7 @@ export async function createUser(input: CreateUserInput, ctx: Context, photoFile
     });
     return result;
   } catch (error) {
-    if (savedPhotoPath && savedPhotoKind) await deleteManagedProfilePhoto(savedPhotoKind, savedPhotoPath).catch(() => undefined);
+    if (savedPhotoPath && savedPhotoKind) await discardUncommittedProfilePhoto(savedPhotoKind, savedPhotoPath, 'user create rollback');
     throw error;
   }
 }
@@ -332,10 +335,10 @@ export async function updateUser(id: number, input: UpdateUserInput, ctx: Contex
       if (!updated) throw AppError.notFound('User');
       return toPublicUser(updated);
     });
-    if (cleanup.old) await deleteManagedProfilePhotoIfUnreferenced(cleanup.old.kind, cleanup.old.path).catch(() => undefined);
+    if (cleanup.old) await cleanupObsoleteProfilePhoto(cleanup.old.kind, cleanup.old.path, 'user update');
     return updatedUser;
   } catch (error) {
-    if (savedNewPath && savedKind) await deleteManagedProfilePhoto(savedKind, savedNewPath).catch(() => undefined);
+    if (savedNewPath && savedKind) await discardUncommittedProfilePhoto(savedKind, savedNewPath, 'user update rollback');
     throw error;
   }
 }
@@ -501,10 +504,10 @@ export async function updateOwnPhoto(userId: number, file: UploadedPhotoFile, ct
       });
     });
   } catch (error) {
-    await deleteManagedProfilePhoto(kind, savedPath).catch(() => undefined);
+    await discardUncommittedProfilePhoto(kind, savedPath, 'profile photo rollback');
     throw error;
   }
-  if (cleanup.old) await deleteManagedProfilePhotoIfUnreferenced(cleanup.old.kind, cleanup.old.path).catch(() => undefined);
+  if (cleanup.old) await cleanupObsoleteProfilePhoto(cleanup.old.kind, cleanup.old.path, 'self profile photo update');
   return getCurrentUser(userId);
 }
 
@@ -531,7 +534,7 @@ export async function removeOwnPhoto(userId: number, ctx: { ipAddress?: string |
       ipAddress: ctx.ipAddress,
     });
   });
-  await deleteManagedProfilePhotoIfUnreferenced(kind, currentPath).catch(() => undefined);
+  await cleanupObsoleteProfilePhoto(kind, currentPath, 'self profile photo removal');
   return getCurrentUser(userId);
 }
 

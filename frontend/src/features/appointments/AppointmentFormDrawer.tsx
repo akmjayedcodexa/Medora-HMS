@@ -7,8 +7,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { SideDrawer } from '../../components/common/SideDrawer';
 import { PatientAutocomplete, type PatientOption } from '../../components/forms/PatientAutocomplete';
 import { useToast } from '../../contexts/ToastContext';
+import { useAuth } from '../../contexts/AuthContext';
 import { appointmentsApi, departmentsApi, doctorsApi } from '../../services/clinical';
-import type { Appointment } from '../../types';
+import type { Appointment, AppointmentPayload } from '../../types';
 import { doctorName, durationBetween, formatDuration, todayISO, toTimeInput } from '../../utils/format';
 import { statusLabel } from '../../utils/status';
 import { parseApiError } from '../../utils/errors';
@@ -55,6 +56,8 @@ const durations = [15, 30, 45, 60, 90, 120];
 export function AppointmentFormDrawer({ open, onClose, appointment, presetPatientId, initialDate, onSaved }: Props) {
   const isEdit = Boolean(appointment);
   const toast = useToast();
+  const { user } = useAuth();
+  const canManageClinicalNotes = user?.role !== 'staff';
   const queryClient = useQueryClient();
   const [formError, setFormError] = useState<string | null>(null);
   const [selectedPatient, setSelectedPatient] = useState<PatientOption | null>(null);
@@ -158,15 +161,15 @@ export function AppointmentFormDrawer({ open, onClose, appointment, presetPatien
 
   const mutation = useMutation({
     mutationFn: (values: FormValues) => {
-      const payload = {
+      const payload: AppointmentPayload = {
         patientId: values.patientId,
         doctorId: values.doctorId,
         appointmentDate: values.appointmentDate,
         startTime: values.startTime,
         durationMinutes: values.durationMinutes,
         reason: values.reason.trim(),
-        notes: values.notes?.trim() || null,
       };
+      if (canManageClinicalNotes) payload.notes = values.notes?.trim() || null;
       return isEdit && appointment ? appointmentsApi.update(appointment.id, payload) : appointmentsApi.create(payload);
     },
     onSuccess: async (saved) => {
@@ -329,9 +332,11 @@ export function AppointmentFormDrawer({ open, onClose, appointment, presetPatien
             <Box sx={{ gridColumn: { sm: 'span 2' } }}>
               <TextField label="Reason for visit" required placeholder="e.g. Follow-up cardiology review" error={Boolean(errors.reason)} helperText={errors.reason?.message} {...register('reason')} />
             </Box>
-            <Box sx={{ gridColumn: { sm: 'span 2' } }}>
-              <TextField label="Internal notes" multiline minRows={2.5} placeholder="Optional preparation notes for the clinical team" error={Boolean(errors.notes)} helperText={errors.notes?.message} {...register('notes')} />
-            </Box>
+            {canManageClinicalNotes && (
+              <Box sx={{ gridColumn: { sm: 'span 2' } }}>
+                <TextField label="Internal notes" multiline minRows={2.5} placeholder="Optional preparation notes for the clinical team" error={Boolean(errors.notes)} helperText={errors.notes?.message} {...register('notes')} />
+              </Box>
+            )}
           </Box>
         </Box>
       </Box>

@@ -100,6 +100,21 @@ export const idNameSchema = z.object({
 export const nullableTrimmed = (max: number) =>
   z.preprocess(emptyToUndefined, z.string().trim().max(max).optional().nullable());
 
+/**
+ * Optional clinical note: omitted stays undefined (preserve existing note on
+ * update), while explicit blank or null clears it to null.
+ */
+export const optionalClinicalNote = (max: number) =>
+  z.preprocess((value) => {
+    if (value === undefined) return undefined;
+    if (value === null) return null;
+    if (typeof value === 'string') {
+      const trimmed = value.trim();
+      return trimmed === '' ? null : trimmed;
+    }
+    return value;
+  }, z.string().max(max).nullable().optional());
+
 /** Query schema for date-range endpoints. */
 export const dateRangeQuerySchema = z
   .object({

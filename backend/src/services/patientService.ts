@@ -10,7 +10,7 @@ import { notifyOthers } from './notificationService';
 import { canDoctorAccessPatient, recordPatientAccessDenied } from './careAccessService';
 import { ListPatientsQuery, PatientBodyInput, PatientClinicalSummaryInput } from '../validators/patientValidators';
 import type { UserRole } from '../types/auth';
-import { deleteManagedProfilePhotoIfUnreferenced } from '../utils/profilePhotoCleanup';
+import { cleanupObsoleteProfilePhoto } from '../utils/profilePhotoCleanup';
 import { filterPatientDetailForActor, maskPatientClinicalFields } from '../utils/clinicalPrivacy';
 
 export interface PatientContext {
@@ -158,6 +158,7 @@ export async function createPatient(input: PatientBodyInput, ctx: PatientContext
         excludeUserId: ctx.userId,
         resourceType: 'patient',
         resourceId: id,
+        patientId: id,
       },
       conn,
     );
@@ -278,7 +279,7 @@ export async function updatePatient(
     return { detail, previousPhotoPath: existing.photoPath, nextPhotoPath };
   });
   if (result.previousPhotoPath && result.previousPhotoPath !== result.nextPhotoPath) {
-    await deleteManagedProfilePhotoIfUnreferenced('patient', result.previousPhotoPath);
+    await cleanupObsoleteProfilePhoto('patient', result.previousPhotoPath, 'patient update');
   }
   return result.detail;
 }

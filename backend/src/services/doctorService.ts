@@ -8,7 +8,7 @@ import { todayISO } from '../utils/schedule';
 import { audit } from './auditService';
 import { syncLinkedAccountName } from '../repositories/userRepository';
 import type { UserRole } from '../types/auth';
-import { deleteManagedProfilePhotoIfUnreferenced } from '../utils/profilePhotoCleanup';
+import { cleanupObsoleteProfilePhoto } from '../utils/profilePhotoCleanup';
 import { notifyOthers } from './notificationService';
 import {
   CreateDoctorInput,
@@ -195,7 +195,7 @@ export async function updateDoctor(id: number, input: UpdateDoctorInput, ctx: Co
   // Clean up a replaced/removed upload after the database transaction commits.
   // Seeded demo portraits (demo-*.png) are intentionally preserved on disk.
   if (result.previousPhotoPath && result.previousPhotoPath !== result.nextPhotoPath) {
-    await deleteManagedProfilePhotoIfUnreferenced('doctor', result.previousPhotoPath);
+    await cleanupObsoleteProfilePhoto('doctor', result.previousPhotoPath, 'doctor update');
   }
   return result.doctor;
 }

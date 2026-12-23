@@ -3,7 +3,7 @@ import {
   dateOnlySchema,
   emptyToUndefined,
   moneySchema,
-  nullableTrimmed,
+  optionalClinicalNote,
   optionalDateQuery,
   optionalSearch,
   paginationQuerySchema,
@@ -25,7 +25,7 @@ const operationBaseSchema = z.object({
   startTime: timeSchema,
   durationMinutes: operationDurationField,
   cost: moneySchema,
-  notes: nullableTrimmed(500),
+  notes: optionalClinicalNote(500),
 });
 
 export const createOperationSchema = operationBaseSchema.extend({ durationMinutes: operationDurationField.default(60) }).strict();

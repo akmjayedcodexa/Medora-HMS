@@ -862,7 +862,7 @@ describe('Patients', () => {
     expect(blockedByAdmission.status).toBe(409);
     expect(blockedByAdmission.body.error.code).toBe('PATIENT_HAS_ACTIVE_RECORDS');
 
-    const discharged = await request(app).post(`/api/admissions/${admission.body.data.id}/discharge`).set(auth(token)).send({ dischargeNotes: 'Stable' });
+    const discharged = await request(app).post(`/api/admissions/${admission.body.data.id}/discharge`).set(auth(token)).send({});
     expect(discharged.status).toBe(200);
 
     const invoice = await createInvoice(token, patient.id, [
@@ -1037,7 +1037,6 @@ describe('Appointments', () => {
       startTime: '11:00',
       durationMinutes: 45,
       reason: 'Rescheduled consultation',
-      notes: 'Moved at patient request',
     });
     expect(rescheduled.status).toBe(200);
     expect(rescheduled.body.data).toMatchObject({ startTime: '11:00:00', endTime: '11:45:00', reason: 'Rescheduled consultation' });
@@ -1157,7 +1156,7 @@ describe('Cabins and admissions', () => {
       admissionReason: 'Observation for billing guard',
     });
     expect(admission.status).toBe(201);
-    const discharge = await request(app).post(`/api/admissions/${admission.body.data.id}/discharge`).set(auth(token)).send({ dischargeNotes: 'Stable' });
+    const discharge = await request(app).post(`/api/admissions/${admission.body.data.id}/discharge`).set(auth(token)).send({});
     expect(discharge.status).toBe(200);
 
     const blockedRate = await request(app).put(`/api/cabins/${cabin.id}`).set(auth(token)).send({
@@ -1201,7 +1200,6 @@ describe('Cabins and admissions', () => {
       doctorId: doctor.id,
       expectedDischargeDate: expectedDate,
       admissionReason: 'Post-operative observation',
-      notes: 'Vital signs every four hours',
     });
     expect(admission.status).toBe(201);
     expect(admission.body.data).toMatchObject({
@@ -1249,9 +1247,11 @@ describe('Cabins and admissions', () => {
     const discharged = await request(app)
       .post(`/api/admissions/${admission.body.data.id}/discharge`)
       .set(auth(token))
-      .send({ dischargeNotes: 'Recovered uneventfully; follow-up in one week.' });
+      .send({});
     expect(discharged.status).toBe(200);
-    expect(discharged.body.data).toMatchObject({ status: 'discharged', dischargeNotes: 'Recovered uneventfully; follow-up in one week.' });
+    expect(discharged.body.data).toMatchObject({ status: 'discharged' });
+    expect(discharged.body.data).not.toHaveProperty('notes');
+    expect(discharged.body.data).not.toHaveProperty('dischargeNotes');
     expect(discharged.body.data.dischargedAt).toEqual(expect.any(String));
 
     expect((await request(app).get(`/api/cabins/${cabin.id}`).set(auth(token))).body.data.status).toBe('available');
@@ -1332,7 +1332,6 @@ describe('Operations', () => {
       startTime: '09:00',
       durationMinutes: 60,
       cost: '2450.00',
-      notes: 'Theatre 2',
     });
     expect(scheduled.status).toBe(201);
     expect(scheduled.body.data).toMatchObject({
@@ -1397,7 +1396,6 @@ describe('Operations', () => {
       startTime: '11:00',
       durationMinutes: 90,
       cost: '2600.00',
-      notes: 'Moved to Theatre 3',
     });
     expect(edited.status).toBe(200);
     expect(edited.body.data).toMatchObject({ startTime: '11:00:00', endTime: '12:30:00', cost: '2600.00' });
@@ -1468,7 +1466,7 @@ describe('Billing and invoices', () => {
     // Place the completed operation two days ago, inside the admission stay window.
     await pool.query('UPDATE operations SET operation_date = DATE_SUB(CURDATE(), INTERVAL 2 DAY) WHERE id = ?', [operation.body.data.id]);
 
-    const discharged = await request(app).post(`/api/admissions/${admission.body.data.id}/discharge`).set(auth(token)).send({ dischargeNotes: 'Ready for billing' });
+    const discharged = await request(app).post(`/api/admissions/${admission.body.data.id}/discharge`).set(auth(token)).send({});
     expect(discharged.status).toBe(200);
 
     const created = await createInvoice(

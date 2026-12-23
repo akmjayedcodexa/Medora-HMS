@@ -179,8 +179,9 @@ export interface PatientAdmission {
   dischargedAt: string | null;
   status: 'admitted' | 'discharged';
   admissionReason: string;
-  notes: string | null;
-  dischargeNotes: string | null;
+  /** Clinical notes omitted for non-clinical staff responses. */
+  notes?: string | null;
+  dischargeNotes?: string | null;
   cabinId: number;
   cabinNumber: string;
   cabinType: 'general' | 'vip' | 'icu';
@@ -205,7 +206,8 @@ export interface PatientOperation {
   /** Present for admin/staff; omitted for Doctor responses. */
   cost?: string;
   status: 'scheduled' | 'completed' | 'cancelled';
-  notes: string | null;
+  /** Clinical notes omitted for non-clinical staff responses. */
+  notes?: string | null;
   doctorId: number;
   doctorName: string;
   doctorSpecialization: string;
@@ -334,7 +336,8 @@ export interface Appointment {
   endTime: string;
   status: AppointmentStatus;
   reason: string;
-  notes: string | null;
+  /** Omitted for non-clinical staff responses. */
+  notes?: string | null;
   createdBy: number | null;
   createdByName: string | null;
   createdAt: string;
@@ -423,8 +426,9 @@ export interface Admission {
   dischargedAt: string | null;
   status: 'admitted' | 'discharged';
   admissionReason: string;
-  notes: string | null;
-  dischargeNotes: string | null;
+  /** Clinical notes omitted for non-clinical staff responses. */
+  notes?: string | null;
+  dischargeNotes?: string | null;
   createdBy: number | null;
   createdByName: string | null;
   createdAt: string;
@@ -466,7 +470,8 @@ export interface Operation {
   /** Present for admin/staff; omitted for Doctor responses. */
   cost?: string;
   status: OperationStatus;
-  notes: string | null;
+  /** Clinical notes omitted for non-clinical staff responses. */
+  notes?: string | null;
   createdBy: number | null;
   createdByName: string | null;
   createdAt: string;

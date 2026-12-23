@@ -376,6 +376,8 @@ function DischargeDialog({
   onConfirm: (notes: string | null) => void;
   onClose: () => void;
 }) {
+  const { user } = useAuth();
+  const canManageClinicalNotes = user?.role !== 'staff';
   const [notes, setNotes] = useState('');
 
   useEffect(() => {
@@ -410,22 +412,24 @@ function DischargeDialog({
         <Alert severity="info" sx={{ mb: 2.25 }}>
           Confirming discharge records the current time, marks the stay discharged, changes the patient to discharged and releases cabin {admission.cabinNumber} to available. A final invoice can then be created from Billing.
         </Alert>
-        <TextField
-          label="Discharge summary"
-          multiline
-          minRows={3}
-          placeholder="Optional: outcome, medication changes and follow-up instructions"
-          value={notes}
-          onChange={(event) => setNotes(event.target.value)}
-          inputProps={{ maxLength: 500 }}
-          helperText={`${notes.length}/500 characters · optional`}
-        />
+        {canManageClinicalNotes && (
+          <TextField
+            label="Discharge summary"
+            multiline
+            minRows={3}
+            placeholder="Optional: outcome, medication changes and follow-up instructions"
+            value={notes}
+            onChange={(event) => setNotes(event.target.value)}
+            inputProps={{ maxLength: 500 }}
+            helperText={`${notes.length}/500 characters · optional`}
+          />
+        )}
       </DialogContent>
       <DialogActions>
         <Button color="inherit" onClick={onClose} disabled={loading}>
           Cancel
         </Button>
-        <Button variant="contained" onClick={() => onConfirm(notes.trim() || null)} disabled={loading} startIcon={loading ? <CircularProgress size={14} color="inherit" /> : <LogOut size={15} />}>
+        <Button variant="contained" onClick={() => onConfirm(canManageClinicalNotes ? notes.trim() || null : null)} disabled={loading} startIcon={loading ? <CircularProgress size={14} color="inherit" /> : <LogOut size={15} />}>
           {loading ? 'Discharging…' : 'Confirm discharge'}
         </Button>
       </DialogActions>
@@ -434,7 +438,9 @@ function DischargeDialog({
 }
 
 function AdmissionDetailDrawer({ admission, onClose, onDischarge, canManage = true }: { admission: Admission | null; onClose: () => void; onDischarge: (admission: Admission) => void; canManage?: boolean }) {
+  const { user } = useAuth();
   if (!admission) return null;
+  const canViewClinicalNotes = user?.role !== 'staff';
   return (
     <SideDrawer
       open={Boolean(admission)}
@@ -493,9 +499,13 @@ function AdmissionDetailDrawer({ admission, onClose, onDischarge, canManage = tr
           <DetailItem label="Billable days">{admission.status === 'discharged' ? billableStayDays(admission.admittedAt, admission.dischargedAt) : `${billableStayDays(admission.admittedAt, null)} so far`}</DetailItem>
         )}
         <DetailItem label="Reason for admission" span={2}>{admission.admissionReason}</DetailItem>
-        <DetailItem label="Admission notes" span={2}>{admission.notes || 'No admission notes recorded.'}</DetailItem>
-        {admission.status === 'discharged' && (
-          <DetailItem label="Discharge summary" span={2}>{admission.dischargeNotes || 'No discharge summary recorded.'}</DetailItem>
+        {canViewClinicalNotes && (
+          <>
+            <DetailItem label="Admission notes" span={2}>{admission.notes || 'No admission notes recorded.'}</DetailItem>
+            {admission.status === 'discharged' && (
+              <DetailItem label="Discharge summary" span={2}>{admission.dischargeNotes || 'No discharge summary recorded.'}</DetailItem>
+            )}
+          </>
         )}
         <DetailItem label="Recorded by">{admission.createdByName || 'System'}</DetailItem>
         <DetailItem label="Created at">{formatDateTime(admission.createdAt)}</DetailItem>

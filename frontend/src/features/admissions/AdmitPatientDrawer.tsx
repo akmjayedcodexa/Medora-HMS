@@ -7,8 +7,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { SideDrawer } from '../../components/common/SideDrawer';
 import { PatientAutocomplete, type PatientOption } from '../../components/forms/PatientAutocomplete';
 import { useToast } from '../../contexts/ToastContext';
+import { useAuth } from '../../contexts/AuthContext';
 import { admissionsApi, cabinsApi, doctorsApi } from '../../services/clinical';
-import type { Admission } from '../../types';
+import type { Admission, AdmissionPayload } from '../../types';
 import { cabinTypeLabel, doctorName, todayISO } from '../../utils/format';
 import { formatMoney } from '../../utils/money';
 import { parseApiError } from '../../utils/errors';
@@ -34,6 +35,8 @@ interface Props {
 
 export function AdmitPatientDrawer({ open, onClose, presetPatientId, presetCabinId, onSaved }: Props) {
   const toast = useToast();
+  const { user } = useAuth();
+  const canManageClinicalNotes = user?.role !== 'staff';
   const queryClient = useQueryClient();
   const [formError, setFormError] = useState<string | null>(null);
   const [selectedPatient, setSelectedPatient] = useState<PatientOption | null>(null);
@@ -89,15 +92,17 @@ export function AdmitPatientDrawer({ open, onClose, presetPatientId, presetCabin
   );
 
   const mutation = useMutation({
-    mutationFn: (values: FormValues) =>
-      admissionsApi.create({
+    mutationFn: (values: FormValues) => {
+      const payload: AdmissionPayload = {
         patientId: values.patientId,
         cabinId: values.cabinId,
         doctorId: values.doctorId,
         expectedDischargeDate: values.expectedDischargeDate || null,
         admissionReason: values.admissionReason.trim(),
-        notes: values.notes?.trim() || null,
-      }),
+      };
+      if (canManageClinicalNotes) payload.notes = values.notes?.trim() || null;
+      return admissionsApi.create(payload);
+    },
     onSuccess: async (saved) => {
       await queryClient.invalidateQueries();
       toast.success(`Patient admitted to cabin ${saved.cabinNumber} (${saved.admissionCode}).`);
@@ -244,9 +249,11 @@ export function AdmitPatientDrawer({ open, onClose, presetPatientId, presetCabin
               {...register('expectedDischargeDate')}
             />
             <TextField label="Reason for admission" required placeholder="e.g. Post-operative observation" error={Boolean(errors.admissionReason)} helperText={errors.admissionReason?.message} {...register('admissionReason')} />
-            <Box sx={{ gridColumn: { sm: 'span 2' } }}>
-              <TextField label="Admission notes" multiline minRows={3} placeholder="Optional clinical notes, monitoring instructions or allergies" error={Boolean(errors.notes)} helperText={errors.notes?.message} {...register('notes')} />
-            </Box>
+            {canManageClinicalNotes && (
+              <Box sx={{ gridColumn: { sm: 'span 2' } }}>
+                <TextField label="Admission notes" multiline minRows={3} placeholder="Optional clinical notes, monitoring instructions or allergies" error={Boolean(errors.notes)} helperText={errors.notes?.message} {...register('notes')} />
+              </Box>
+            )}
           </Box>
         </Box>
 

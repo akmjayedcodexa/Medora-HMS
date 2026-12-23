@@ -27,6 +27,8 @@ export interface NotificationInput {
   link?: string | null;
   resourceType?: string | null;
   resourceId?: number | null;
+  /** Original patient context captured when the notification was created. */
+  patientId?: number | null;
 }
 
 export interface NotifyActiveUsersInput {
@@ -41,13 +43,15 @@ export interface NotifyActiveUsersInput {
   doctorId?: number | null;
   resourceType?: string | null;
   resourceId?: number | null;
+  /** Original patient context captured when the notification was created. */
+  patientId?: number | null;
 }
 
 export async function insertNotification(input: NotificationInput, db: DbConnection = pool): Promise<void> {
   await executeStatement(
     db,
-    `INSERT INTO notifications (user_id, type, title, message, link, resource_type, resource_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO notifications (user_id, type, title, message, link, resource_type, resource_id, patient_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       input.userId,
       input.type,
@@ -56,6 +60,7 @@ export async function insertNotification(input: NotificationInput, db: DbConnect
       input.link ?? null,
       input.resourceType ? input.resourceType.slice(0, 32) : null,
       input.resourceId ?? null,
+      input.patientId ?? null,
     ],
   );
 }
@@ -88,10 +93,11 @@ export async function notifyActiveUsers(
     input.link ?? null,
     input.resourceType ? input.resourceType.slice(0, 32) : null,
     input.resourceId ?? null,
+    input.patientId ?? null,
     ...whereParams,
   ];
-  const sql = `INSERT INTO notifications (user_id, type, title, message, link, resource_type, resource_id)
-               SELECT u.id, ?, ?, ?, ?, ?, ? FROM users u
+  const sql = `INSERT INTO notifications (user_id, type, title, message, link, resource_type, resource_id, patient_id)
+               SELECT u.id, ?, ?, ?, ?, ?, ?, ? FROM users u
                WHERE u.status = 'active' AND ${where.join(' AND ')}`;
   await executeStatement(db, sql, params);
 }
@@ -118,6 +124,13 @@ function buildVisibility(recipient: NotificationRecipient, alias = 'n'): { sql: 
     OR (
       ${alias}.resource_type IS NOT NULL
       AND ${alias}.resource_id IS NOT NULL
+      AND ${alias}.patient_id IS NOT NULL
+      AND (
+        EXISTS (SELECT 1 FROM appointments ca WHERE ca.doctor_id = ? AND ca.patient_id = ${alias}.patient_id AND ca.status <> 'cancelled')
+        OR EXISTS (SELECT 1 FROM admissions cadm WHERE cadm.doctor_id = ? AND cadm.patient_id = ${alias}.patient_id)
+        OR EXISTS (SELECT 1 FROM operations cop WHERE cop.doctor_id = ? AND cop.patient_id = ${alias}.patient_id AND cop.status <> 'cancelled')
+        OR EXISTS (SELECT 1 FROM consultations cc WHERE cc.doctor_id = ? AND cc.patient_id = ${alias}.patient_id)
+      )
       AND (
         (${alias}.resource_type = 'appointment'
           AND ${alias}.type IN ('appointment_booked', 'appointment_cancelled', 'appointment_updated', 'appointment_completed')
@@ -134,7 +147,7 @@ function buildVisibility(recipient: NotificationRecipient, alias = 'n'): { sql: 
       )
     )
   )`);
-  params.push(doctorId, doctorId, doctorId, doctorId);
+  params.push(doctorId, doctorId, doctorId, doctorId, doctorId, doctorId, doctorId, doctorId);
   return { sql: base.join(' AND '), params };
 }
 

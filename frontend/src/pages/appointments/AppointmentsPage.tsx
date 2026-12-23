@@ -164,7 +164,9 @@ function AppointmentDetailDrawer({
   onAction: (appointment: Appointment, status: StatusAction) => void;
   canReschedule?: boolean;
 }) {
+  const { user } = useAuth();
   if (!appointment) return null;
+  const canViewClinicalNotes = user?.role !== 'staff';
   const minutes = durationBetween(appointment.startTime, appointment.endTime);
   return (
     <SideDrawer
@@ -231,7 +233,9 @@ function AppointmentDetailDrawer({
 
       <Box sx={{ display: 'grid', gridTemplateColumns: '1fr', gap: 2.25, mt: 2.75 }}>
         <DetailItem label="Reason for visit">{appointment.reason}</DetailItem>
-        <DetailItem label="Internal notes">{appointment.notes || 'No notes recorded.'}</DetailItem>
+        {canViewClinicalNotes && (
+          <DetailItem label="Internal notes">{appointment.notes || 'No notes recorded.'}</DetailItem>
+        )}
         <DetailItem label="Date & time">
           {formatDate(appointment.appointmentDate, 'EEEE, d MMMM yyyy')} · {formatTime(appointment.startTime)} – {formatTime(appointment.endTime)}
           <Box component="span" sx={{ color: 'text.secondary' }}> ({formatDuration(minutes)})</Box>

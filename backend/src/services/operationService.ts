@@ -7,7 +7,7 @@ import { isFutureSlot } from '../utils/schedule';
 import { audit } from './auditService';
 import { requireSchedulableDoctor } from './doctorService';
 import { notifyOthers } from './notificationService';
-import { stripOperationFinancials, stripOperationSummaryForDoctor } from '../utils/clinicalPrivacy';
+import { assertClinicalNoteWriteAllowed, sanitizeOperationForActor, stripOperationSummaryForDoctor } from '../utils/clinicalPrivacy';
 import { requireBookablePatient } from './patientService';
 import { assertSlotAvailable, assertWithinWorkingHours, computeEndTime, normalizeTime, withScheduleLocks } from './schedulingService';
 import { ListOperationsQuery, OperationBodyInput } from '../validators/operationValidators';
@@ -60,12 +60,16 @@ export async function listOperations(query: ListOperationsQuery, actor?: { role?
   });
   if (actor?.role === 'doctor') {
     return {
-      items: result.rows.map((row) => stripOperationFinancials(row)),
+      items: result.rows.map((row) => sanitizeOperationForActor(row, actor)),
       total: result.total,
       summary: stripOperationSummaryForDoctor(result.summary),
     };
   }
-  return { items: result.rows, total: result.total, summary: result.summary };
+  return {
+    items: result.rows.map((row) => sanitizeOperationForActor(row, actor)),
+    total: result.total,
+    summary: result.summary,
+  };
 }
 
 export async function getOperation(id: number, db: DbConnection = pool, actor?: { role?: 'admin' | 'staff' | 'doctor'; doctorId?: number | null }) {
@@ -74,7 +78,7 @@ export async function getOperation(id: number, db: DbConnection = pool, actor?: 
   if (actor?.role === 'doctor' && operation.doctorId !== actor.doctorId) {
     throw AppError.forbidden('You can only view operations assigned to you.', 'OPERATION_ACCESS_DENIED');
   }
-  return actor?.role === 'doctor' ? stripOperationFinancials(operation) : operation;
+  return sanitizeOperationForActor(operation, actor);
 }
 
 export async function createOperation(input: OperationBodyInput, ctx: Context) {
@@ -82,6 +86,7 @@ export async function createOperation(input: OperationBodyInput, ctx: Context) {
   const endTime = computeEndTime(startTime, input.durationMinutes);
   assertWithinWorkingHours(startTime, endTime, THEATRE_OPEN, THEATRE_CLOSE);
   validateFutureSlot(input.operationDate, startTime);
+  assertClinicalNoteWriteAllowed(ctx.role, input.notes, null, 'Operation notes');
 
   return withScheduleLocks({ doctorId: input.doctorId, patientId: input.patientId, date: input.operationDate }, async (conn) => {
     // Consistent lock order (patient row before doctor row) avoids deadlocks with admissions.
@@ -133,10 +138,11 @@ export async function createOperation(input: OperationBodyInput, ctx: Context) {
         doctorId: doctor.id,
         resourceType: 'operation',
         resourceId: id,
+        patientId: patient.id,
       },
       conn,
     );
-    return getOperation(id, conn);
+    return getOperation(id, conn, { role: ctx.role });
   });
 }
 
@@ -158,6 +164,12 @@ export async function updateOperation(id: number, input: OperationBodyInput, ctx
     if (locked.status !== 'scheduled') {
       throw AppError.conflict('Only scheduled operations can be edited.', 'OPERATION_NOT_EDITABLE');
     }
+    assertClinicalNoteWriteAllowed(ctx.role, input.notes, locked.notes, 'Operation notes');
+    const nextNotes = ctx.role === 'staff'
+      ? locked.notes
+      : input.notes !== undefined
+        ? input.notes
+        : locked.notes;
     // Consistent lock order (patient row before doctor row) avoids deadlocks with admissions.
     const patient = await requireBookablePatient(input.patientId, conn);
     const doctor = await requireSchedulableDoctor(input.doctorId, conn);
@@ -182,7 +194,7 @@ export async function updateOperation(id: number, input: OperationBodyInput, ctx
         startTime,
         endTime,
         cost: input.cost,
-        notes: input.notes ?? null,
+        notes: nextNotes,
       },
       conn,
     );
@@ -197,7 +209,7 @@ export async function updateOperation(id: number, input: OperationBodyInput, ctx
       },
       conn,
     );
-    return getOperation(id, conn);
+    return getOperation(id, conn, { role: ctx.role });
   });
 }
 
@@ -237,9 +249,10 @@ export async function changeOperationStatus(id: number, status: Exclude<Operatio
         doctorId: detail.doctorId,
         resourceType: 'operation',
         resourceId: id,
+        patientId: detail.patientId,
       },
       conn,
     );
-    return detail;
+    return sanitizeOperationForActor(detail, { role: ctx.role });
   });
 }

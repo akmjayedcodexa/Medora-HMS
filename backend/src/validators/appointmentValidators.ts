@@ -2,7 +2,7 @@ import { z } from 'zod';
 import {
   dateOnlySchema,
   emptyToUndefined,
-  nullableTrimmed,
+  optionalClinicalNote,
   optionalDateQuery,
   optionalSearch,
   paginationQuerySchema,
@@ -25,7 +25,7 @@ const appointmentBaseSchema = z.object({
   startTime: timeSchema,
   durationMinutes: durationField,
   reason: z.string().trim().min(3, 'Enter a reason for the visit.').max(255),
-  notes: nullableTrimmed(500),
+  notes: optionalClinicalNote(500),
 });
 
 export const createAppointmentSchema = appointmentBaseSchema.extend({ durationMinutes: durationField.default(30) }).strict();

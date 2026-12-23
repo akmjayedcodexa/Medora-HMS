@@ -416,14 +416,19 @@ CREATE TABLE notifications (
   link          VARCHAR(200)    NULL,
   resource_type VARCHAR(32)     NULL,
   resource_id   BIGINT UNSIGNED NULL,
+  patient_id    BIGINT UNSIGNED NULL,
   is_read       TINYINT(1)      NOT NULL DEFAULT 0,
   created_at    TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   KEY idx_notifications_user_unread (user_id, is_read, created_at),
   KEY idx_notifications_resource (resource_type, resource_id),
+  KEY idx_notifications_patient (patient_id),
   CONSTRAINT fk_notifications_user
     FOREIGN KEY (user_id) REFERENCES users (id)
     ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT fk_notifications_patient
+    FOREIGN KEY (patient_id) REFERENCES patients (id)
+    ON DELETE SET NULL ON UPDATE CASCADE,
   CONSTRAINT chk_notifications_read CHECK (is_read IN (0, 1))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

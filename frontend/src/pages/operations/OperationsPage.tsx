@@ -364,7 +364,9 @@ interface OperationDetailDrawerProps {
 }
 
 function OperationDetailDrawer({ operation, doctor, onClose, onEdit, onStatus, canManage = true }: OperationDetailDrawerProps) {
+  const { user } = useAuth();
   if (!operation) return null;
+  const canViewClinicalNotes = user?.role !== 'staff';
   const minutes = Math.max(0, durationBetween(operation.startTime, operation.endTime));
   const scheduled = operation.status === 'scheduled';
   return (
@@ -486,7 +488,9 @@ function OperationDetailDrawer({ operation, doctor, onClose, onEdit, onStatus, c
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>
         <DetailItem label="Recorded by">{operation.createdByName || 'System'}</DetailItem>
         <DetailItem label="Last updated">{formatDateTime(operation.updatedAt)}</DetailItem>
-        <DetailItem label="Pre-operative notes" span={2}>{operation.notes || 'No pre-operative notes recorded.'}</DetailItem>
+        {canViewClinicalNotes && (
+          <DetailItem label="Pre-operative notes" span={2}>{operation.notes || 'No pre-operative notes recorded.'}</DetailItem>
+        )}
       </Box>
     </SideDrawer>
   );

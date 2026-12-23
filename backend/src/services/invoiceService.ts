@@ -248,6 +248,7 @@ export async function createInvoice(input: CreateInvoiceInput, ctx: Context) {
         excludeUserId: ctx.userId,
         resourceType: 'invoice',
         resourceId: invoiceId,
+        patientId: patient.id,
       },
       conn,
     );
@@ -338,6 +339,7 @@ export async function payInvoice(id: number, input: PayInvoiceInput, ctx: Contex
         excludeUserId: ctx.userId,
         resourceType: 'invoice',
         resourceId: id,
+        patientId: locked.patientId,
       },
       conn,
     );

@@ -3,7 +3,8 @@ import * as doctorService from '../services/doctorService';
 import { clientIp } from '../services/auditService';
 import { parseIdParam } from '../middleware/validate';
 import { buildPageMeta, sendCreated, sendNoContent, sendSuccess } from '../utils/http';
-import { deleteManagedDoctorPhoto, saveDoctorPhoto } from '../utils/doctorPhoto';
+import { saveDoctorPhoto } from '../utils/doctorPhoto';
+import { discardUncommittedProfilePhoto } from '../utils/profilePhotoCleanup';
 import {
   CreateDoctorInput,
   DoctorAvailabilityInput,
@@ -25,26 +26,28 @@ export async function create(req: Request, res: Response): Promise<void> {
   const ctx = { userId: req.auth?.id ?? null, ipAddress: clientIp(req) };
   // The multipart parser leaves file bytes in memory until Zod validation has passed.
   const photoPath = req.file ? await saveDoctorPhoto(req.file) : null;
+  let doctor;
   try {
-    const doctor = await doctorService.createDoctor(req.body as CreateDoctorInput, ctx, photoPath);
-    sendCreated(res, doctor);
+    doctor = await doctorService.createDoctor(req.body as CreateDoctorInput, ctx, photoPath);
   } catch (error) {
-    if (photoPath) await deleteManagedDoctorPhoto(photoPath).catch(() => undefined);
+    if (photoPath) await discardUncommittedProfilePhoto('doctor', photoPath, 'doctor create failure');
     throw error;
   }
+  sendCreated(res, doctor);
 }
 
 export async function update(req: Request, res: Response): Promise<void> {
   const id = parseIdParam(req);
   const ctx = { userId: req.auth?.id ?? null, ipAddress: clientIp(req) };
   const newPhotoPath = req.file ? await saveDoctorPhoto(req.file) : null;
+  let doctor;
   try {
-    const doctor = await doctorService.updateDoctor(id, req.body as UpdateDoctorInput, ctx, newPhotoPath);
-    sendSuccess(res, doctor);
+    doctor = await doctorService.updateDoctor(id, req.body as UpdateDoctorInput, ctx, newPhotoPath);
   } catch (error) {
-    if (newPhotoPath) await deleteManagedDoctorPhoto(newPhotoPath).catch(() => undefined);
+    if (newPhotoPath) await discardUncommittedProfilePhoto('doctor', newPhotoPath, 'doctor update failure');
     throw error;
   }
+  sendSuccess(res, doctor);
 }
 
 export async function changeAvailability(req: Request, res: Response): Promise<void> {

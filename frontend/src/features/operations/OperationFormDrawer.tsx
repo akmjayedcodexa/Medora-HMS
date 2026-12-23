@@ -7,8 +7,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { SideDrawer } from '../../components/common/SideDrawer';
 import { PatientAutocomplete, type PatientOption } from '../../components/forms/PatientAutocomplete';
 import { useToast } from '../../contexts/ToastContext';
+import { useAuth } from '../../contexts/AuthContext';
 import { doctorsApi, operationsApi } from '../../services/clinical';
-import type { Operation } from '../../types';
+import type { Operation, OperationPayload } from '../../types';
 import { doctorName, durationBetween, formatDuration, todayISO, toTimeInput } from '../../utils/format';
 import { parseApiError } from '../../utils/errors';
 
@@ -59,6 +60,8 @@ const durationOptions = Array.from({ length: (480 - 30) / 15 + 1 }, (_, index) =
 export function OperationFormDrawer({ open, onClose, operation, presetPatientId, onSaved }: Props) {
   const isEdit = Boolean(operation);
   const toast = useToast();
+  const { user } = useAuth();
+  const canManageClinicalNotes = user?.role !== 'staff';
   const queryClient = useQueryClient();
   const [formError, setFormError] = useState<string | null>(null);
   const [selectedPatient, setSelectedPatient] = useState<PatientOption | null>(null);
@@ -132,7 +135,7 @@ export function OperationFormDrawer({ open, onClose, operation, presetPatientId,
 
   const mutation = useMutation({
     mutationFn: (values: FormValues) => {
-      const payload = {
+      const payload: OperationPayload = {
         patientId: values.patientId,
         doctorId: values.doctorId,
         operationName: values.operationName.trim(),
@@ -140,8 +143,8 @@ export function OperationFormDrawer({ open, onClose, operation, presetPatientId,
         startTime: values.startTime,
         durationMinutes: values.durationMinutes,
         cost: values.cost,
-        notes: values.notes?.trim() || null,
       };
+      if (canManageClinicalNotes) payload.notes = values.notes?.trim() || null;
       return isEdit && operation ? operationsApi.update(operation.id, payload) : operationsApi.create(payload);
     },
     onSuccess: async (saved) => {
@@ -304,9 +307,11 @@ export function OperationFormDrawer({ open, onClose, operation, presetPatientId,
               helperText={errors.cost?.message ?? 'Can be added to an inpatient invoice as an operation charge.'}
               {...register('cost')}
             />
-            <Box sx={{ gridColumn: { sm: 'span 2' } }}>
-              <TextField label="Pre-operative notes" multiline minRows={2.5} placeholder="Optional notes for the theatre team" error={Boolean(errors.notes)} helperText={errors.notes?.message} {...register('notes')} />
-            </Box>
+            {canManageClinicalNotes && (
+              <Box sx={{ gridColumn: { sm: 'span 2' } }}>
+                <TextField label="Pre-operative notes" multiline minRows={2.5} placeholder="Optional notes for the theatre team" error={Boolean(errors.notes)} helperText={errors.notes?.message} {...register('notes')} />
+              </Box>
+            )}
           </Box>
         </Box>
       </Box>

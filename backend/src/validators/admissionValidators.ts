@@ -2,7 +2,7 @@ import { z } from 'zod';
 import {
   dateOnlySchema,
   emptyToUndefined,
-  nullableTrimmed,
+  optionalClinicalNote,
   optionalDateQuery,
   optionalSearch,
   paginationQuerySchema,
@@ -15,13 +15,13 @@ export const createAdmissionSchema = z
     doctorId: z.coerce.number().int().positive('Select an attending doctor.'),
     expectedDischargeDate: z.preprocess(emptyToUndefined, dateOnlySchema.optional()),
     admissionReason: z.string().trim().min(3, 'Enter the reason for admission.').max(255),
-    notes: nullableTrimmed(500),
+    notes: optionalClinicalNote(500),
   })
   .strict();
 
 export const dischargeSchema = z
   .object({
-    dischargeNotes: nullableTrimmed(500),
+    dischargeNotes: optionalClinicalNote(500),
   })
   .strict();
 

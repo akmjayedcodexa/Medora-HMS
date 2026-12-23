@@ -8,11 +8,12 @@ import { todayISO } from '../utils/schedule';
 import { audit } from './auditService';
 import { requireSchedulableDoctor } from './doctorService';
 import { notifyOthers } from './notificationService';
-import { stripAdmissionFinancials } from '../utils/clinicalPrivacy';
+import { assertClinicalNoteWriteAllowed, sanitizeAdmissionForActor } from '../utils/clinicalPrivacy';
 import { CreateAdmissionInput, DischargeInput, ListAdmissionsQuery } from '../validators/admissionValidators';
 
 interface Context {
   userId: number | null;
+  role?: 'admin' | 'staff' | 'doctor';
   ipAddress?: string | null;
 }
 
@@ -38,7 +39,7 @@ export async function listAdmissions(query: ListAdmissionsQuery, actor?: { role?
     limit: query.limit,
     offset: (query.page - 1) * query.limit,
   });
-  const items = actor?.role === 'doctor' ? result.rows.map((row) => stripAdmissionFinancials(row)) : result.rows;
+  const items = result.rows.map((row) => sanitizeAdmissionForActor(row, actor));
   return { items, total: result.total, summary: result.summary };
 }
 
@@ -48,7 +49,7 @@ export async function getAdmission(id: number, db: DbConnection = pool, actor?: 
   if (actor?.role === 'doctor' && admission.doctorId !== actor.doctorId) {
     throw AppError.forbidden('You can only view admissions assigned to you.', 'ADMISSION_ACCESS_DENIED');
   }
-  return actor?.role === 'doctor' ? stripAdmissionFinancials(admission) : admission;
+  return sanitizeAdmissionForActor(admission, actor);
 }
 
 /**
@@ -66,6 +67,7 @@ export async function admitPatient(input: CreateAdmissionInput, ctx: Context) {
       ]);
     }
   }
+  assertClinicalNoteWriteAllowed(ctx.role, input.notes, null, 'Admission notes');
 
   return withTransaction(async (conn) => {
     // 1. Lock the patient row first (also serialises admissions for this patient).
@@ -138,10 +140,11 @@ export async function admitPatient(input: CreateAdmissionInput, ctx: Context) {
         doctorId: doctor.id,
         resourceType: 'admission',
         resourceId: id,
+        patientId: patient.id,
       },
       conn,
     );
-    return getAdmission(id, conn);
+    return getAdmission(id, conn, { role: ctx.role });
   });
 }
 
@@ -155,6 +158,7 @@ export async function dischargePatient(id: number, input: DischargeInput, ctx: C
   if (base.status === 'discharged') {
     throw AppError.conflict('This patient has already been discharged.', 'ADMISSION_ALREADY_DISCHARGED');
   }
+  assertClinicalNoteWriteAllowed(ctx.role, input.dischargeNotes, null, 'Discharge summary');
 
   return withTransaction(async (conn) => {
     const patient = await patientRepo.findPatientForUpdate(base.patientId, conn);
@@ -190,9 +194,10 @@ export async function dischargePatient(id: number, input: DischargeInput, ctx: C
         doctorId: locked.doctorId,
         resourceType: 'admission',
         resourceId: id,
+        patientId: locked.patientId,
       },
       conn,
     );
-    return getAdmission(id, conn);
+    return getAdmission(id, conn, { role: ctx.role });
   });
 }
