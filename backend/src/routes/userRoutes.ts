@@ -1,10 +1,12 @@
 import { Router } from 'express';
 import * as controller from '../controllers/userController';
-import { authenticate, requireRole } from '../middleware/auth';
+import { authenticate, requireRecentAuth, requireRole } from '../middleware/auth';
 import { validateBody, validateQuery } from '../middleware/validate';
 import { asyncHandler } from '../utils/http';
 import { userPhotoUpload } from '../middleware/upload';
 import { createUserSchema, listUsersQuerySchema, updateUserSchemaWithPhoto } from '../validators/userValidators';
+import { currentPasswordConfirmationSchema, emailChangeRequestSchema } from '../validators/authValidators';
+import { sensitiveActionLimiter } from '../middleware/rateLimiters';
 
 const router = Router();
 
@@ -22,5 +24,21 @@ router.post('/:id/approve', asyncHandler(controller.approve));
 router.post('/:id/reject', asyncHandler(controller.reject));
 router.post('/:id/block', asyncHandler(controller.block));
 router.post('/:id/unblock', asyncHandler(controller.unblock));
+router.post('/:id/email', sensitiveActionLimiter, validateBody(emailChangeRequestSchema), asyncHandler(controller.changeEmail));
+router.post('/:id/revoke-sessions', sensitiveActionLimiter, asyncHandler(controller.revokeSessions));
+router.post(
+  '/:id/reset-password',
+  sensitiveActionLimiter,
+  requireRecentAuth(),
+  validateBody(currentPasswordConfirmationSchema),
+  asyncHandler(controller.resetPassword),
+);
+router.post(
+  '/:id/mfa/reset',
+  sensitiveActionLimiter,
+  requireRecentAuth(),
+  validateBody(currentPasswordConfirmationSchema),
+  asyncHandler(controller.resetMfa),
+);
 
 export default router;

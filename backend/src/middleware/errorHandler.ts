@@ -3,6 +3,7 @@ import { ZodError } from 'zod';
 import { AppError } from '../utils/AppError';
 import { env } from '../config/env';
 import { validationDetails } from '../utils/http';
+import { logger } from '../utils/logger';
 
 interface MysqlError extends Error {
   code?: string;
@@ -14,7 +15,10 @@ interface MysqlError extends Error {
 export function notFoundHandler(req: Request, res: Response): void {
   res.status(404).json({
     success: false,
-    error: { code: 'ROUTE_NOT_FOUND', message: `No API route matches ${req.method} ${req.originalUrl}.` },
+    error: {
+      code: 'ROUTE_NOT_FOUND',
+      message: env.isProduction ? 'The requested API endpoint was not found.' : `No API route matches ${req.method} ${req.originalUrl}.`,
+    },
   });
 }
 
@@ -94,15 +98,17 @@ export function errorHandler(error: unknown, req: Request, res: Response, _next:
     return;
   }
 
-  // Anything else is unexpected: log the full error for developers, return a safe 500.
-  // eslint-disable-next-line no-console
-  console.error(`[error] ${req.method} ${req.originalUrl}`, error);
+  // Anything else is unexpected: log the full error server-side, return a safe 500.
+  logger.error('http.unhandled_error', {
+    method: req.method,
+    path: req.originalUrl.split('?')[0],
+    error: error instanceof Error ? error : new Error('Unknown server error'),
+  });
   res.status(500).json({
     success: false,
     error: {
       code: 'INTERNAL_SERVER_ERROR',
       message: 'An unexpected error occurred. Please try again later.',
-      ...(env.isProduction ? {} : {}),
     },
   });
 }

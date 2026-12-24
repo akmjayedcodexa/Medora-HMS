@@ -1,0 +1,30 @@
+-- Medora HMS — example least-privilege MySQL account setup.
+-- Replace placeholders locally; never commit real passwords.
+-- Run as a DBA/root only during provisioning:
+--   mysql -uroot < deploy/mysql/medora-runtime-user.sql.example
+--
+-- Two accounts are recommended:
+--   1. runtime account used by the Express API: SELECT, INSERT, UPDATE, DELETE only.
+--   2. migration/provisioning account used offline: DDL + schema_migrations access.
+-- The production backend must never run as MySQL root.
+
+CREATE DATABASE IF NOT EXISTS `medora_hms`
+  CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- Runtime account (adjust host to the API server/private network address).
+CREATE USER IF NOT EXISTS 'medora_app'@'10.0.0.%' IDENTIFIED BY 'REPLACE_WITH_A_LONG_RANDOM_PASSWORD';
+GRANT SELECT, INSERT, UPDATE, DELETE ON `medora_hms`.* TO 'medora_app'@'10.0.0.%';
+
+-- Migration account (use interactively for db:schema/db:migrate; keep credentials separate).
+CREATE USER IF NOT EXISTS 'medora_migrator'@'10.0.0.%' IDENTIFIED BY 'REPLACE_WITH_ANOTHER_LONG_RANDOM_PASSWORD';
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, DROP, INDEX, REFERENCES
+  ON `medora_hms`.* TO 'medora_migrator'@'10.0.0.%';
+
+-- Optional database TLS reminder:
+-- Require TLS for both accounts on MySQL 8+:
+--   ALTER USER 'medora_app'@'10.0.0.%' REQUIRE SSL;
+--   ALTER USER 'medora_migrator'@'10.0.0.%' REQUIRE SSL;
+-- Then set DB_SSL=true (and DB_SSL_CA_PATH if using a private CA) for the API.
+-- Restrict port 3306 with the VPS firewall/cloud security group to the API host only.
+
+FLUSH PRIVILEGES;

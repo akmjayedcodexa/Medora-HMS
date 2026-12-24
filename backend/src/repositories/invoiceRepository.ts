@@ -156,6 +156,7 @@ export interface ListInvoicesFilters {
   search?: string;
   status?: 'unpaid' | 'paid' | 'overdue';
   patientId?: number;
+  paymentMethod?: PaymentMethod;
   from?: string;
   to?: string;
   sortBy?: string;
@@ -189,6 +190,10 @@ export async function listInvoices(
   if (filters.patientId) {
     where.push('inv.patient_id = ?');
     params.push(filters.patientId);
+  }
+  if (filters.paymentMethod) {
+    where.push('EXISTS (SELECT 1 FROM invoice_payments ip WHERE ip.invoice_id = inv.id AND ip.payment_method = ?)');
+    params.push(filters.paymentMethod);
   }
   if (filters.from) {
     where.push('inv.issued_date >= ?');

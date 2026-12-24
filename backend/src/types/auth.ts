@@ -1,4 +1,6 @@
 export type UserRole = 'admin' | 'staff' | 'doctor';
+import type { AuthMethod } from '../utils/jwt';
+
 export type UserStatus = 'pending' | 'active' | 'blocked' | 'rejected';
 
 export interface AuthUser {
@@ -11,6 +13,12 @@ export interface AuthUser {
   tokenVersion: number;
   jti: string;
   tokenExpiresAt: number;
+  issuedAt: number;
+  authTime: number;
+  amr: AuthMethod[];
+  mfaAt: number | null;
+  mustChangePassword: boolean;
+  mfaEnabled: boolean;
 }
 
 export interface UserPublic {
@@ -28,4 +36,7 @@ export interface UserPublic {
   approvedAt: string | null;
   lastLoginAt: string | null;
   createdAt: string;
+  mustChangePassword: boolean;
+  mfaEnabled: boolean;
+  mfaEnrolledAt: string | null;
 }

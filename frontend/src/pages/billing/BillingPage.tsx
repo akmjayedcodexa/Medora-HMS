@@ -563,10 +563,11 @@ export default function BillingPage() {
   const invoiceParams = {
     search: search || undefined,
     status: effectiveStatus || undefined,
+    paymentMethod: methodFilterValue || undefined,
     from: from || undefined,
     to: to || undefined,
-    page: methodFilterValue ? 1 : page + 1,
-    limit: methodFilterValue ? 100 : PAGE_SIZE,
+    page: page + 1,
+    limit: PAGE_SIZE,
     sortBy,
     sortOrder,
   };
@@ -574,15 +575,6 @@ export default function BillingPage() {
   const invoicesQuery = useQuery({
     queryKey: ['invoices', invoiceParams, methodFilterValue],
     queryFn: () => invoicesApi.list(invoiceParams),
-  });
-
-  // Payment method filtering is resolved client-side over real payment records
-  // because the invoice list endpoint exposes status/date/search filters only.
-  const methodPaymentsQuery = useQuery({
-    queryKey: ['invoices', 'method-payments', methodFilterValue],
-    queryFn: () => invoicesApi.payments({ method: methodFilterValue, page: 1, limit: 100, sortOrder: 'desc' }),
-    enabled: Boolean(methodFilterValue),
-    staleTime: 15_000,
   });
 
   const summaryQuery = useQuery({
@@ -691,25 +683,22 @@ export default function BillingPage() {
     },
   });
 
-  // Client-side pagination slice when filtering by payment method
   const rawInvoices = invoicesQuery.data?.data ?? [];
-  const methodInvoiceIds = new Set((methodPaymentsQuery.data?.data ?? []).map((payment) => payment.invoiceId));
-  const methodFilteredInvoices = methodFilterValue ? rawInvoices.filter((invoice) => methodInvoiceIds.has(invoice.id)) : rawInvoices;
-  const total = methodFilterValue ? methodFilteredInvoices.length : (invoicesQuery.data?.meta.total ?? 0);
+  const total = invoicesQuery.data?.meta.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const displayPage = Math.min(page, totalPages - 1);
-  const invoices = methodFilterValue ? methodFilteredInvoices.slice(displayPage * PAGE_SIZE, (displayPage + 1) * PAGE_SIZE) : rawInvoices;
-  const invoiceLoading = invoicesQuery.isPending || (Boolean(methodFilterValue) && methodPaymentsQuery.isPending);
-  const invoiceError = invoicesQuery.isError || (Boolean(methodFilterValue) && methodPaymentsQuery.isError);
-  const invoiceErrorMessage = invoicesQuery.isError ? getErrorMessage(invoicesQuery.error) : methodPaymentsQuery.isError ? getErrorMessage(methodPaymentsQuery.error) : '';
+  const invoices = rawInvoices;
+  const invoiceLoading = invoicesQuery.isPending;
+  const invoiceError = invoicesQuery.isError;
+  const invoiceErrorMessage = invoicesQuery.isError ? getErrorMessage(invoicesQuery.error) : '';
   const rangeStart = total > 0 ? displayPage * PAGE_SIZE + 1 : 0;
   const rangeEnd = Math.min((displayPage + 1) * PAGE_SIZE, total);
 
   useEffect(() => {
-    if (invoicesQuery.isSuccess && (!methodFilterValue || methodPaymentsQuery.isSuccess) && page > totalPages - 1) {
+    if (invoicesQuery.isSuccess && page > totalPages - 1) {
       setPage(Math.max(0, totalPages - 1));
     }
-  }, [invoicesQuery.isSuccess, methodPaymentsQuery.isSuccess, methodFilterValue, page, totalPages]);
+  }, [invoicesQuery.isSuccess, page, totalPages]);
 
   const hasInvoiceFilters = Boolean(searchInput || from || to || invoiceFilter);
 
@@ -1216,7 +1205,7 @@ export default function BillingPage() {
 
         {invoiceError ? (
           <Box sx={{ borderTop: '1px solid #EDF2F7' }}>
-            <ErrorState title="Invoices could not be loaded" message={invoiceErrorMessage} onRetry={() => { invoicesQuery.refetch(); if (methodFilterValue) methodPaymentsQuery.refetch(); }} />
+            <ErrorState title="Invoices could not be loaded" message={invoiceErrorMessage} onRetry={() => { invoicesQuery.refetch(); }} />
           </Box>
         ) : invoiceLoading ? (
           <>

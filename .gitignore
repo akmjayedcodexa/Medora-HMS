@@ -13,8 +13,9 @@ coverage/
 # Environment files (never commit secrets)
 .env
 .env.local
-.env.*.local
+.env.*
 !.env.example
+!.env.*.example
 
 # Logs
 logs/
@@ -40,12 +41,22 @@ Thumbs.db
 .vscode/*
 !.vscode/extensions.json
 
-# Local database dumps
+# Local database dumps and backup artifacts
 *.sql.gz
 *.dump
+backups/
+*.enc
+.env.recovery
 
 # Runtime doctor photo uploads (demo-*.png portraits are tracked)
 backend/uploads/doctors/doctor-*
 backend/uploads/patients/
 backend/uploads/users/
 backend/uploads-test/
+
+# Clean release packages and temporary security material
+release/
+*.pem
+*.key
+*.tar.gz
+*.tgz

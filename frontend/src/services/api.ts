@@ -112,7 +112,15 @@ api.interceptors.response.use(
       sessionExpiredHandler?.();
     } else if (error.response?.status === 403 && original && !isAuthEndpoint) {
       const code = (error.response.data as { error?: { code?: string } } | undefined)?.error?.code;
-      if (code === 'ACCOUNT_BLOCKED' || code === 'ACCOUNT_PENDING' || code === 'ACCOUNT_REJECTED') {
+      if (
+        code === 'ACCOUNT_BLOCKED' ||
+        code === 'ACCOUNT_PENDING' ||
+        code === 'ACCOUNT_REJECTED' ||
+        code === 'PASSWORD_CHANGE_REQUIRED' ||
+        code === 'MFA_ENROLLMENT_REQUIRED' ||
+        code === 'MFA_REQUIRED' ||
+        code === 'SESSION_INVALIDATED'
+      ) {
         setAccessToken(null);
         accountStatusHandler?.();
       } else if (code === 'INSUFFICIENT_ROLE') {

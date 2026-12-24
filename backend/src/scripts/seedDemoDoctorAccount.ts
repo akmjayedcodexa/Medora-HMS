@@ -41,6 +41,13 @@ export function demoSeedGuard(
 }
 
 async function main(): Promise<void> {
+  // Hard production guard: demonstration credentials are never created by this
+  // CLI in production, regardless of staging compatibility flags.
+  if (env.isProduction) {
+    console.error('Refusing to create a demonstration Doctor account while NODE_ENV=production.');
+    process.exitCode = 1;
+    return;
+  }
   const guard = demoSeedGuard(env.nodeEnv, process.env.ALLOW_DEMO_SEED);
   if (!guard.allowed) {
     console.error(guard.message);

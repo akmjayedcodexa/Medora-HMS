@@ -9,6 +9,10 @@ const REPO_ROOT = path.resolve(__dirname, '../../..');
 const TEST_DB = env.db.testName;
 
 const TABLES = [
+  'auth_challenges',
+  'email_change_tokens',
+  'user_mfa_recovery_codes',
+  'password_reset_tokens',
   'patient_clinical_history',
   'consultation_revisions',
   'consultations',

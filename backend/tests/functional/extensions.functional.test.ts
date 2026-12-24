@@ -458,9 +458,22 @@ describe('Doctor role, dashboard and scoped permissions', () => {
     const edited = await request(app)
       .put(`/api/users/${accountId}`)
       .set(auth(admin))
-      .send({ fullName: 'Dr Renamed Clinician', email: 'doctor.renamed@medora.health', role: 'doctor' });
+      .send({ fullName: 'Dr Renamed Clinician', email: 'doctor.account@medora.health', role: 'doctor' });
     expect(edited.status).toBe(200);
-    expect(edited.body.data.email).toBe('doctor.renamed@medora.health');
+    expect(edited.body.data.fullName).toContain('Dr Renamed Clinician');
+    // Email changes use the dedicated password-verified workflow while email delivery is disabled.
+    const emailRejectedOnGenericUpdate = await request(app)
+      .put(`/api/users/${accountId}`)
+      .set(auth(admin))
+      .send({ fullName: 'Dr Renamed Clinician', email: 'doctor.renamed@medora.health', role: 'doctor' });
+    expect(emailRejectedOnGenericUpdate.status).toBe(409);
+    expect(emailRejectedOnGenericUpdate.body.error.code).toBe('EMAIL_CHANGE_REQUIRES_DEDICATED_FLOW');
+    const editedEmail = await request(app)
+      .post(`/api/users/${accountId}/email`)
+      .set(auth(admin))
+      .send({ newEmail: 'doctor.renamed@medora.health', currentPassword: TEST_PASSWORDS.admin });
+    expect(editedEmail.status).toBe(200);
+    expect(editedEmail.body.data.email).toBe('doctor.renamed@medora.health');
     const doctorAfterEdit = (await request(app).get(`/api/doctors/${doctor.id}`).set(auth(admin))).body.data;
     expect(doctorAfterEdit.email).toBe('doctor.renamed@medora.health');
 

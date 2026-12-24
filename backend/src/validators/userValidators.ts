@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   emailSchema,
   emptyToUndefined,
+  optionalMfaCodeSchema,
   optionalSearch,
   paginationQuerySchema,
   passwordSchema,
@@ -32,6 +33,8 @@ export const updateUserSchema = z
     fullName: requiredName,
     email: emailSchema,
     role: z.enum(['admin', 'staff', 'doctor']),
+    currentPassword: z.preprocess(emptyToUndefined, z.string().min(1).max(128).optional()),
+    mfaCode: optionalMfaCodeSchema,
   })
   .strict();
 

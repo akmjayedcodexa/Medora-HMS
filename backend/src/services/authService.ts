@@ -1,41 +1,67 @@
 import { withTransaction } from '../config/db';
+import { isMfaRequiredForRole, isRegistrationEnabled } from '../config/env';
 import {
   findUserByEmail,
   findUserById,
+  findUserByIdForUpdate,
   incrementTokenVersion,
   insertUser,
   toPublicUser,
   touchLastLogin,
   updateLinkedDoctorIdentity,
-  updateUserPassword,
+  updateUserPasswordState,
   updateUserProfileRow,
   UserRow,
 } from '../repositories/userRepository';
 import { claimTokenRevocation, isTokenRevoked, removeExpiredTokens, revokeToken } from '../repositories/tokenRepository';
+import { createAuthChallenge, invalidateUserChallenges } from '../repositories/authChallengeRepository';
+import { invalidatePasswordResetTokensForUser } from '../repositories/passwordResetRepository';
+import { invalidateEmailChangeTokensForUser } from '../repositories/emailChangeRepository';
 import { AppError } from '../utils/AppError';
 import { generateTokenId } from '../utils/codes';
 import { hashPassword, verifyPassword } from '../utils/password';
 import {
   claimsToExpiryDate,
-  signAccessToken,
-  signRefreshToken,
+  hasMfaAssurance,
+  signRestrictedToken,
   TokenClaims,
   verifyAccessToken,
   verifyRefreshToken,
+  type AuthMethod,
+  type SessionSecurityContext,
 } from '../utils/jwt';
 import { audit } from './auditService';
 import { notifyOthers, notifyUser } from './notificationService';
-import { ChangePasswordInput, LoginInput, RegisterInput, UpdateProfileInput } from '../validators/authValidators';
+import {
+  buildPasswordChangeAccessToken,
+  buildPasswordChangeRefreshToken,
+  buildSession,
+  type AuthSession,
+} from './sessionService';
+import { verifyMfaStepUpCode } from './mfaService';
+import {
+  ChangePasswordInput,
+  ChangeRequiredPasswordInput,
+  LoginInput,
+  RegisterInput,
+  UpdateProfileInput,
+} from '../validators/authValidators';
+import type { DbConnection } from '../config/db';
+
+export type { AuthSession };
 
 interface RequestMeta {
   ipAddress?: string | null;
 }
 
-export interface AuthSession {
-  user: ReturnType<typeof toPublicUser>;
-  accessToken: string;
-  refreshToken: string;
-  refreshExpiresAt: Date;
+export type LoginResult =
+  | AuthSession
+  | (AuthSession & { passwordChangeRequired: true })
+  | { mfaRequired: true; challengeToken: string; expiresAt: string }
+  | { mfaEnrollmentRequired: true; enrollmentToken: string; expiresAt: string };
+
+function epochSeconds(): number {
+  return Math.floor(Date.now() / 1000);
 }
 
 function accountDisplayName(user: UserRow): string {
@@ -57,19 +83,43 @@ function assertActiveAccount(user: UserRow): void {
   }
 }
 
-async function buildSession(user: UserRow): Promise<AuthSession> {
-  const subject = { id: user.id, role: user.role, tokenVersion: user.tokenVersion };
-  const access = signAccessToken(subject, generateTokenId());
-  const refresh = signRefreshToken(subject, generateTokenId());
-  return {
-    user: toPublicUser(user),
-    accessToken: access.token,
-    refreshToken: refresh.token,
-    refreshExpiresAt: refresh.expiresAt,
-  };
+async function auditFailedLogin(user: UserRow | null, email: string, reason: string, meta: RequestMeta): Promise<void> {
+  await audit({
+    userId: user?.id ?? null,
+    action: 'auth.login_failed',
+    resourceType: 'auth',
+    resourceId: user?.id ?? null,
+    description: `Failed sign-in attempt for ${email} (${reason})`,
+    ipAddress: meta.ipAddress ?? null,
+  });
+}
+
+async function issueChallenge(
+  conn: DbConnection,
+  user: UserRow,
+  type: 'mfa_login' | 'mfa_enrollment',
+  expiresInSeconds: number,
+  security: SessionSecurityContext,
+): Promise<{ token: string; expiresAt: Date }> {
+  const jti = generateTokenId();
+  const signed = signRestrictedToken(
+    type,
+    { id: user.id, role: user.role, tokenVersion: user.tokenVersion },
+    jti,
+    expiresInSeconds,
+    security,
+  );
+  await createAuthChallenge({ jti, userId: user.id, purpose: type, expiresAt: signed.expiresAt }, conn);
+  return { token: signed.token, expiresAt: signed.expiresAt };
 }
 
 export async function register(input: RegisterInput, meta: RequestMeta = {}): Promise<{ id: number; fullName: string; email: string; status: string }> {
+  if (!isRegistrationEnabled()) {
+    throw AppError.forbidden(
+      'Public staff registration is disabled. Contact a system administrator to have an account created.',
+      'REGISTRATION_DISABLED',
+    );
+  }
   const existing = await findUserByEmail(input.email);
   if (existing) {
     throw AppError.conflict('An account with this email address already exists.', 'EMAIL_IN_USE');
@@ -109,34 +159,110 @@ export async function register(input: RegisterInput, meta: RequestMeta = {}): Pr
   });
 }
 
-export async function login(input: LoginInput, meta: RequestMeta = {}): Promise<AuthSession> {
+export async function login(input: LoginInput, meta: RequestMeta = {}): Promise<LoginResult> {
   const user = await findUserByEmail(input.email);
   // Perform a bcrypt comparison even for unknown emails to keep timing uniform.
   const passwordOk = user
     ? await verifyPassword(input.password, user.passwordHash)
-    : await verifyPassword(input.password, '$2a$12$C6UzMDM.H6dfI/f/IKcEe.9xC5FqX1fJ5a5q5xh5r5r5r5r5r5r5r');
+    : await verifyPassword(input.password, '$2a$12$C6UzMDM.H6dfI/f/IKcEe.9xC5FqX1fJ5a5q5xh5r5r5r5r5r5r5r5r');
   if (!user || !passwordOk) {
+    await auditFailedLogin(user, input.email, 'invalid credentials', meta);
     throw new AppError(401, 'INVALID_CREDENTIALS', 'Invalid email address or password.');
   }
-  assertActiveAccount(user);
 
-  const session = await buildSession(user);
-  await withTransaction(async (conn) => {
-    await touchLastLogin(user.id, conn);
-    await removeExpiredTokens(conn);
-    await audit(
-      {
-        userId: user.id,
-        action: 'auth.login',
-        resourceType: 'auth',
-        resourceId: user.id,
-        description: `${accountDisplayName(user)} signed in successfully`,
-        ipAddress: meta.ipAddress ?? null,
-      },
-      conn,
-    );
-  });
-  return session;
+  let failureReason = 'account not active';
+  try {
+    return await withTransaction(async (conn) => {
+      const locked = await findUserByIdForUpdate(user.id, conn);
+      if (!locked || locked.passwordHash !== user.passwordHash) {
+        failureReason = 'invalid credentials';
+        throw new AppError(401, 'INVALID_CREDENTIALS', 'Invalid email address or password.');
+      }
+      assertActiveAccount(locked);
+      const now = epochSeconds();
+      const passwordSecurity: SessionSecurityContext = { authTime: now, amr: ['password'], mfaAt: null };
+
+      // Temporary passwords get only the narrowly scoped password-change token.
+      if (Boolean(locked.mustChangePassword)) {
+        const accessToken = buildPasswordChangeAccessToken(locked, passwordSecurity);
+        const refresh = buildPasswordChangeRefreshToken(locked, passwordSecurity);
+        await audit(
+          {
+            userId: locked.id,
+            action: 'auth.password_change_required',
+            resourceType: 'auth',
+            resourceId: locked.id,
+            description: `${accountDisplayName(locked)} must change their temporary password before signing in`,
+            ipAddress: meta.ipAddress ?? null,
+          },
+          conn,
+        );
+        return {
+          user: toPublicUser(locked),
+          accessToken,
+          refreshToken: refresh.token,
+          refreshExpiresAt: refresh.expiresAt,
+          passwordChangeRequired: true as const,
+        };
+      }
+
+      if (Boolean(locked.mfaEnabled)) {
+        const challenge = await issueChallenge(conn, locked, 'mfa_login', 5 * 60, passwordSecurity);
+        await audit(
+          {
+            userId: locked.id,
+            action: 'auth.mfa_challenge_issued',
+            resourceType: 'auth',
+            resourceId: locked.id,
+            description: `MFA verification required for ${accountDisplayName(locked)}`,
+            ipAddress: meta.ipAddress ?? null,
+          },
+          conn,
+        );
+        return { mfaRequired: true as const, challengeToken: challenge.token, expiresAt: challenge.expiresAt.toISOString() };
+      }
+
+      if (isMfaRequiredForRole(locked.role)) {
+        const challenge = await issueChallenge(conn, locked, 'mfa_enrollment', 10 * 60, passwordSecurity);
+        await audit(
+          {
+            userId: locked.id,
+            action: 'auth.mfa_enrollment_required',
+            resourceType: 'auth',
+            resourceId: locked.id,
+            description: `MFA enrollment required for ${accountDisplayName(locked)}`,
+            ipAddress: meta.ipAddress ?? null,
+          },
+          conn,
+        );
+        return { mfaEnrollmentRequired: true as const, enrollmentToken: challenge.token, expiresAt: challenge.expiresAt.toISOString() };
+      }
+
+      const session = buildSession(locked, passwordSecurity);
+      await touchLastLogin(locked.id, conn);
+      await removeExpiredTokens(conn);
+      await audit(
+        {
+          userId: locked.id,
+          action: 'auth.login',
+          resourceType: 'auth',
+          resourceId: locked.id,
+          description: `${accountDisplayName(locked)} signed in successfully`,
+          ipAddress: meta.ipAddress ?? null,
+        },
+        conn,
+      );
+      return session;
+    });
+  } catch (error) {
+    if (
+      error instanceof AppError &&
+      ['INVALID_CREDENTIALS', 'ACCOUNT_PENDING', 'ACCOUNT_REJECTED', 'ACCOUNT_BLOCKED', 'DOCTOR_PROFILE_UNAVAILABLE'].includes(error.code)
+    ) {
+      await auditFailedLogin(user, input.email, failureReason, meta);
+    }
+    throw error;
+  }
 }
 
 export async function refreshSession(rawRefreshToken: string | undefined): Promise<AuthSession> {
@@ -147,17 +273,31 @@ export async function refreshSession(rawRefreshToken: string | undefined): Promi
   if (await isTokenRevoked(claims.jti)) {
     throw AppError.unauthorized('Your session has ended. Please sign in again.', 'REFRESH_TOKEN_REVOKED');
   }
-  const user = await findUserById(Number(claims.sub));
-  if (!user) throw AppError.unauthorized('This account no longer exists.', 'ACCOUNT_NOT_FOUND');
-  assertActiveAccount(user);
-  if (user.tokenVersion !== claims.tv) {
-    throw AppError.unauthorized('Your session is no longer valid. Please sign in again.', 'SESSION_INVALIDATED');
-  }
 
-  // Rotate the refresh token. The previous jti is claimed atomically inside
-  // the transaction: if a concurrent request already used this token, the
-  // INSERT IGNORE affects zero rows and this replay is rejected.
+  // Rotate atomically and verify state/assurance inside the same transaction so
+  // concurrent security changes cannot produce a session from stale state.
   return withTransaction(async (conn) => {
+    const user = await findUserByIdForUpdate(Number(claims.sub), conn);
+    if (!user) throw AppError.unauthorized('This account no longer exists.', 'ACCOUNT_NOT_FOUND');
+    assertActiveAccount(user);
+    if (user.tokenVersion !== claims.tv) {
+      throw AppError.unauthorized('Your session is no longer valid. Please sign in again.', 'SESSION_INVALIDATED');
+    }
+    if (Boolean(user.mustChangePassword)) {
+      throw AppError.forbidden('You must change your temporary password before continuing.', 'PASSWORD_CHANGE_REQUIRED');
+    }
+    const mfaAssurance = hasMfaAssurance(claims.amr);
+    if (Boolean(user.mfaEnabled) && !mfaAssurance) {
+      throw AppError.forbidden('Multi-factor authentication verification is required for this session.', 'MFA_REQUIRED');
+    }
+    if (isMfaRequiredForRole(user.role)) {
+      if (!Boolean(user.mfaEnabled)) {
+        throw AppError.forbidden('Multi-factor authentication enrollment is required for your account.', 'MFA_ENROLLMENT_REQUIRED');
+      }
+      if (!mfaAssurance) {
+        throw AppError.forbidden('Multi-factor authentication verification is required for this session.', 'MFA_REQUIRED');
+      }
+    }
     const claimed = await claimTokenRevocation(
       { jti: claims.jti, userId: user.id, tokenType: 'refresh', expiresAt: claimsToExpiryDate(claims) },
       conn,
@@ -165,7 +305,12 @@ export async function refreshSession(rawRefreshToken: string | undefined): Promi
     if (!claimed) {
       throw AppError.unauthorized('Your session has ended. Please sign in again.', 'REFRESH_TOKEN_REVOKED');
     }
-    const session = await buildSession(user);
+    // Preserve real authentication/MFA times; refresh is never fresh authentication.
+    const session = buildSession(user, {
+      authTime: claims.authTime,
+      amr: claims.amr as AuthMethod[],
+      mfaAt: claims.mfaAt ?? null,
+    });
     await removeExpiredTokens(conn);
     return session;
   });
@@ -224,17 +369,23 @@ export async function getCurrentUser(userId: number): Promise<ReturnType<typeof 
   return toPublicUser(user);
 }
 
+/**
+ * Update ordinary non-security profile fields only. Email changes are a
+ * separate step-up/verification workflow (requestOwnEmailChange / admin path).
+ */
 export async function updateOwnProfile(userId: number, input: UpdateProfileInput, meta: RequestMeta = {}): Promise<ReturnType<typeof toPublicUser>> {
   const user = await findUserById(userId);
   if (!user) throw AppError.notFound('User');
-  const existing = await findUserByEmail(input.email);
-  if (existing && existing.id !== userId) {
-    throw AppError.conflict('An account with this email address already exists.', 'EMAIL_IN_USE');
+  if (input.email !== user.email) {
+    throw AppError.conflict(
+      'Email address changes require password and MFA verification through the dedicated email-change workflow.',
+      'EMAIL_CHANGE_REQUIRES_SEPARATE_FLOW',
+    );
   }
   await withTransaction(async (conn) => {
-    await updateUserProfileRow(userId, { fullName: input.fullName, email: input.email }, conn);
+    await updateUserProfileRow(userId, { fullName: input.fullName, email: user.email }, conn);
     if (user.doctorId) {
-      await updateLinkedDoctorIdentity(user.doctorId, { fullName: input.fullName, email: input.email }, conn);
+      await updateLinkedDoctorIdentity(user.doctorId, { fullName: input.fullName, email: user.email }, conn);
     }
     await audit(
       {
@@ -251,17 +402,33 @@ export async function updateOwnProfile(userId: number, input: UpdateProfileInput
   return getCurrentUser(userId);
 }
 
-export async function changeOwnPassword(userId: number, input: ChangePasswordInput, meta: RequestMeta = {}): Promise<void> {
-  const user = await findUserById(userId);
-  if (!user) throw AppError.notFound('User');
-  const matches = await verifyPassword(input.currentPassword, user.passwordHash);
-  if (!matches) {
-    throw new AppError(400, 'INVALID_CURRENT_PASSWORD', 'Your current password is incorrect.');
-  }
-  const newHash = await hashPassword(input.newPassword);
+export async function changeOwnPassword(
+  userId: number,
+  input: ChangePasswordInput,
+  meta: RequestMeta = {},
+  expectedTokenVersion?: number,
+): Promise<void> {
   await withTransaction(async (conn) => {
-    await updateUserPassword(userId, newHash, conn);
+    const user = await findUserByIdForUpdate(userId, conn);
+    if (!user) throw AppError.notFound('User');
+    if (expectedTokenVersion !== undefined && user.tokenVersion !== expectedTokenVersion) {
+      throw AppError.unauthorized('Your session is no longer valid. Please sign in again.', 'SESSION_INVALIDATED');
+    }
+    const matches = await verifyPassword(input.currentPassword, user.passwordHash);
+    if (!matches) {
+      throw new AppError(400, 'INVALID_CURRENT_PASSWORD', 'Your current password is incorrect.');
+    }
+    if (Boolean(user.mfaEnabled)) {
+      await verifyMfaStepUpCode(user, input.mfaCode, conn);
+    } else if (input.mfaCode) {
+      throw AppError.badRequest('MFA is not enabled for this account.', 'MFA_NOT_ENABLED');
+    }
+    const newHash = await hashPassword(input.newPassword);
+    await updateUserPasswordState(userId, newHash, false, conn);
     await incrementTokenVersion(userId, conn);
+    await invalidatePasswordResetTokensForUser(userId, conn);
+    await invalidateEmailChangeTokensForUser(userId, conn);
+    await invalidateUserChallenges(userId, conn);
     await audit(
       {
         userId,
@@ -269,6 +436,68 @@ export async function changeOwnPassword(userId: number, input: ChangePasswordInp
         resourceType: 'user',
         resourceId: userId,
         description: `${accountDisplayName(user)} changed their password; all sessions were invalidated`,
+        ipAddress: meta.ipAddress ?? null,
+      },
+      conn,
+    );
+  });
+}
+
+/** Complete the mandatory first-login password change using a scoped access token. */
+export async function changeRequiredPassword(
+  userId: number,
+  input: ChangeRequiredPasswordInput,
+  meta: RequestMeta = {},
+): Promise<void> {
+  await withTransaction(async (conn) => {
+    const user = await findUserByIdForUpdate(userId, conn);
+    if (!user) throw AppError.notFound('User');
+    if (!Boolean(user.mustChangePassword)) {
+      throw AppError.unauthorized('This password-change session is no longer valid. Please sign in again.', 'AUTH_CHALLENGE_INVALID');
+    }
+    const matches = await verifyPassword(input.currentPassword, user.passwordHash);
+    if (!matches) {
+      throw new AppError(400, 'INVALID_CURRENT_PASSWORD', 'Your temporary password is incorrect.');
+    }
+    if (input.currentPassword === input.newPassword) {
+      throw AppError.unprocessable('Please correct the highlighted fields.', [
+        { field: 'newPassword', message: 'New password must differ from the temporary password.' },
+      ]);
+    }
+    const newHash = await hashPassword(input.newPassword);
+    await updateUserPasswordState(user.id, newHash, false, conn);
+    await incrementTokenVersion(user.id, conn);
+    await invalidatePasswordResetTokensForUser(user.id, conn);
+    await invalidateEmailChangeTokensForUser(user.id, conn);
+    await invalidateUserChallenges(user.id, conn);
+    await audit(
+      {
+        userId: user.id,
+        action: 'auth.temporary_password_changed',
+        resourceType: 'user',
+        resourceId: user.id,
+        description: `${accountDisplayName(user)} changed their temporary password; all earlier sessions were invalidated`,
+        ipAddress: meta.ipAddress ?? null,
+      },
+      conn,
+    );
+  });
+}
+
+/** Revoke every active session for the signed-in user (increments token_version). */
+export async function revokeAllOwnSessions(userId: number, meta: RequestMeta = {}): Promise<void> {
+  await withTransaction(async (conn) => {
+    const user = await findUserByIdForUpdate(userId, conn);
+    if (!user) throw AppError.notFound('User');
+    await incrementTokenVersion(userId, conn);
+    await invalidateUserChallenges(userId, conn);
+    await audit(
+      {
+        userId,
+        action: 'auth.sessions_revoked',
+        resourceType: 'auth',
+        resourceId: userId,
+        description: `${accountDisplayName(user)} revoked all active sessions`,
         ipAddress: meta.ipAddress ?? null,
       },
       conn,

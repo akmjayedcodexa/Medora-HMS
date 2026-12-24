@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Alert, Box, Button, IconButton, InputAdornment, Link, TextField, Typography } from '@mui/material';
+import { useEffect, useState } from 'react';
+import { Alert, Box, Button, CircularProgress, IconButton, InputAdornment, Link, TextField, Typography } from '@mui/material';
 import { Check, Eye, EyeOff, Mail, UserRound, Lock, ArrowRight, CheckCircle2, X } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -45,6 +45,22 @@ export default function RegisterPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState<{ fullName: string; email: string } | null>(null);
+  const [registrationState, setRegistrationState] = useState<'loading' | 'enabled' | 'disabled'>('loading');
+
+  useEffect(() => {
+    let active = true;
+    authApi
+      .getConfig()
+      .then((config) => {
+        if (active) setRegistrationState(config.registrationEnabled ? 'enabled' : 'disabled');
+      })
+      .catch(() => {
+        if (active) setRegistrationState('disabled');
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const {
     register,
@@ -76,6 +92,37 @@ export default function RegisterPage() {
       }
     }
   };
+
+  if (registrationState === 'loading') {
+    return (
+      <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1.5, py: 4 }}>
+        <CircularProgress size={22} />
+        <Typography variant="body2" sx={{ color: 'text.secondary' }}>Checking registration availability…</Typography>
+      </Box>
+    );
+  }
+
+  if (registrationState === 'disabled') {
+    return (
+      <Box>
+        <Typography component="div" sx={{ color: '#0B7A70', fontFamily: '"Manrope Variable", Manrope, sans-serif', fontSize: '0.65625rem', fontWeight: 700, letterSpacing: '0.13em', textTransform: 'uppercase', mb: 0.8 }}>
+          Staff registration
+        </Typography>
+        <Typography variant="h2" component="h1" sx={{ fontSize: { xs: '1.65rem', sm: '1.875rem' }, mb: 0.75 }}>
+          Access by administrator invitation
+        </Typography>
+        <Typography variant="body2" sx={{ color: 'text.secondary', mb: 2.5, lineHeight: 1.6 }}>
+          Public staff registration is disabled for this Medora HMS deployment. Contact your hospital administrator to have an account created securely.
+        </Typography>
+        <Alert severity="info" sx={{ mb: 2.5 }}>
+          Existing staff can sign in with the credentials provided by their administrator.
+        </Alert>
+        <Button variant="contained" size="large" fullWidth endIcon={<ArrowRight size={16} />} onClick={() => navigate('/login', { replace: true })} sx={{ justifyContent: 'space-between', pl: 2.25, pr: 1.75 }}>
+          Back to sign in
+        </Button>
+      </Box>
+    );
+  }
 
   if (submitted) {
     return (

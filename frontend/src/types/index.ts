@@ -32,11 +32,38 @@ export interface UserPublic {
   approvedAt: string | null;
   lastLoginAt: string | null;
   createdAt: string;
+  mustChangePassword: boolean;
+  mfaEnabled: boolean;
+  mfaEnrolledAt: string | null;
 }
 
 export interface AuthResponse {
   user: UserPublic;
   accessToken: string;
+  passwordChangeRequired?: boolean;
+}
+
+export interface DemoAccountHint {
+  label: string;
+  email: string;
+  password: string;
+  detail: string;
+}
+
+export interface AuthConfigResponse {
+  registrationEnabled: boolean;
+  emailPasswordRecoveryEnabled: boolean;
+}
+
+export type LoginResponse =
+  | AuthResponse
+  | { mfaRequired: true; challengeToken: string; expiresAt: string }
+  | { mfaEnrollmentRequired: true; enrollmentToken: string; expiresAt: string };
+
+export interface MfaSetupResponse {
+  manualKey: string;
+  otpauthUrl: string;
+  qrCodeDataUrl: string;
 }
 
 export interface UserListMeta extends PageMeta {

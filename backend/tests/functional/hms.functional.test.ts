@@ -403,12 +403,20 @@ describe('Authentication and account security', () => {
     const login = await loginAs('staff@medora.health', TEST_PASSWORDS.staff);
     const token = login.body.data.accessToken;
 
-    const updated = await request(app).put('/api/profile').set(auth(token)).send({
+    // Ordinary profile fields update on the current email; changing email requires the dedicated verified workflow.
+    const emailChangeRejected = await request(app).put('/api/profile').set(auth(token)).send({
       fullName: 'Marcus Chen-Updated',
       email: 'marcus.updated@medora.health',
     });
+    expect(emailChangeRejected.status).toBe(409);
+    expect(emailChangeRejected.body.error.code).toBe('EMAIL_CHANGE_REQUIRES_SEPARATE_FLOW');
+
+    const updated = await request(app).put('/api/profile').set(auth(token)).send({
+      fullName: 'Marcus Chen-Updated',
+      email: 'staff@medora.health',
+    });
     expect(updated.status).toBe(200);
-    expect(updated.body.data).toMatchObject({ fullName: 'Marcus Chen-Updated', email: 'marcus.updated@medora.health' });
+    expect(updated.body.data).toMatchObject({ fullName: 'Marcus Chen-Updated', email: 'staff@medora.health' });
 
     const wrongCurrent = await request(app).patch('/api/profile/password').set(auth(token)).send({
       currentPassword: 'NotMyPassword@1',
@@ -426,8 +434,8 @@ describe('Authentication and account security', () => {
     expect(changed.status).toBe(200);
 
     expect((await request(app).get('/api/auth/me').set(auth(token))).status).toBe(401);
-    expect((await loginAs('marcus.updated@medora.health', TEST_PASSWORDS.staff)).status).toBe(401);
-    expect((await loginAs('marcus.updated@medora.health', 'NewStaff@12345')).status).toBe(200);
+    expect((await loginAs('staff@medora.health', TEST_PASSWORDS.staff)).status).toBe(401);
+    expect((await loginAs('staff@medora.health', 'NewStaff@12345')).status).toBe(200);
   });
 });
 

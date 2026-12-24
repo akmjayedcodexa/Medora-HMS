@@ -2,7 +2,7 @@ import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, 
 import { useQueryClient } from '@tanstack/react-query';
 import { authApi } from '../services/auth';
 import { restoreSession, setAccessToken, setAccountStatusHandler, setForbiddenHandler, setSessionExpiredHandler } from '../services/api';
-import type { UserPublic } from '../types';
+import type { AuthResponse, LoginResponse, UserPublic } from '../types';
 import { clearProtectedPhotoCache } from '../utils/protectedPhotos';
 
 type AuthStatus = 'loading' | 'authenticated' | 'unauthenticated';
@@ -13,7 +13,8 @@ interface AuthContextValue {
   isAuthenticated: boolean;
   isAdmin: boolean;
   isDoctor: boolean;
-  login: (email: string, password: string) => Promise<UserPublic>;
+  login: (email: string, password: string) => Promise<LoginResponse>;
+  completeAuthentication: (session: AuthResponse) => UserPublic;
   logout: () => Promise<void>;
   clearSession: () => void;
   updateUser: (user: UserPublic) => void;
@@ -33,6 +34,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setStatus('unauthenticated');
     queryClient.clear();
   }, [queryClient]);
+
+  const completeAuthentication = useCallback(
+    (session: AuthResponse) => {
+      clearProtectedPhotoCache();
+      setAccessToken(session.accessToken);
+      setUser(session.user);
+      setStatus('authenticated');
+      return session.user;
+    },
+    [],
+  );
 
   // Attempt to restore the session from the HttpOnly refresh cookie on load.
   useEffect(() => {
@@ -77,14 +89,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [clearLocalSession, queryClient]);
 
-  const login = useCallback(async (email: string, password: string) => {
-    const session = await authApi.login(email, password);
-    clearProtectedPhotoCache();
-    setAccessToken(session.accessToken);
-    setUser(session.user);
-    setStatus('authenticated');
-    return session.user;
-  }, []);
+  const login = useCallback(
+    async (email: string, password: string) => {
+      const result = await authApi.login(email, password);
+      if ('accessToken' in result) {
+        if (result.passwordChangeRequired) {
+          // Narrowly scoped token: only the password-change endpoint accepts it.
+          setAccessToken(result.accessToken);
+        } else {
+          completeAuthentication(result);
+        }
+      }
+      return result;
+    },
+    [completeAuthentication],
+  );
 
   const logout = useCallback(async () => {
     try {
@@ -104,11 +123,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isAdmin: user?.role === 'admin',
       isDoctor: user?.role === 'doctor',
       login,
+      completeAuthentication,
       logout,
       clearSession: clearLocalSession,
       updateUser: (next: UserPublic) => setUser(next),
     }),
-    [user, status, login, logout, clearLocalSession],
+    [user, status, login, completeAuthentication, logout, clearLocalSession],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
@@ -116,6 +136,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
 export function useAuth(): AuthContextValue {
   const context = useContext(AuthContext);
-  if (!context) throw new Error('useAuth must be used inside an AuthProvider');
+  if (!context) throw new Error('useAuth must be used inside AuthProvider');
   return context;
 }

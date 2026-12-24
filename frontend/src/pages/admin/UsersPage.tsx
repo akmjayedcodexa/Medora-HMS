@@ -38,7 +38,11 @@ import {
   ClipboardCopy,
   Clock,
   Eye,
+  KeyRound,
   LockKeyhole,
+  LogOut,
+  Mail,
+  RefreshCw,
   MoreVertical,
   Pencil,
   Plus,
@@ -65,13 +69,14 @@ import { Link as RouterLink } from 'react-router-dom';
 import { useDebouncedValue, useDocumentTitle } from '../../hooks';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../contexts/ToastContext';
-import { usersApi } from '../../services/auth';
+import { authApi, usersApi } from '../../services/auth';
 import { doctorsApi } from '../../services/clinical';
 import type { UserPublic, UserRole, UserStatus } from '../../types';
 import { doctorName, formatDateTime, parseDateValue, titleCase } from '../../utils/format';
 import { getErrorMessage, parseApiError } from '../../utils/errors';
 
 type AccountAction = 'approve' | 'reject' | 'block' | 'unblock';
+type SecurityAction = 'reset-password' | 'reset-mfa' | 'change-email' | 'revoke-sessions';
 type DirectoryTab = 'accounts' | 'roles';
 
 /* ------------------------------------------------------------------ */
@@ -791,6 +796,8 @@ function EditAccountDialog({ user, onClose, onSaved }: { user: UserPublic | null
   const [formError, setFormError] = useState<string | null>(null);
   const [selectedPhoto, setSelectedPhoto] = useState<File | null>(null);
   const [removePhoto, setRemovePhoto] = useState(false);
+  const [adminPassword, setAdminPassword] = useState('');
+  const [adminMfaCode, setAdminMfaCode] = useState('');
   const isSelf = Boolean(user && currentUser && user.id === currentUser.id);
   const linkedDoctor = Boolean(user?.doctorId);
   const roleLocked = isSelf || linkedDoctor;
@@ -799,14 +806,19 @@ function EditAccountDialog({ user, onClose, onSaved }: { user: UserPublic | null
     handleSubmit,
     reset,
     setError,
+    watch,
     formState: { errors },
   } = useForm<EditValues>({ resolver: zodResolver(editSchema), defaultValues: { fullName: '', email: '', role: 'staff' }, mode: 'onTouched' });
+  const selectedRole = watch('role');
+  const requiresRoleStepUp = Boolean(user && selectedRole !== user.role);
 
   useEffect(() => {
     if (user) {
       setFormError(null);
       setSelectedPhoto(null);
       setRemovePhoto(false);
+      setAdminPassword('');
+      setAdminMfaCode('');
       reset({ fullName: user.fullName, email: user.email, role: user.role });
     }
   }, [user, reset]);
@@ -815,7 +827,12 @@ function EditAccountDialog({ user, onClose, onSaved }: { user: UserPublic | null
     mutationFn: (values: EditValues) =>
       usersApi.update(
         user!.id,
-        { fullName: values.fullName.trim(), email: values.email.trim(), role: values.role },
+        {
+          fullName: values.fullName.trim(),
+          email: values.email.trim(),
+          role: values.role,
+          ...(requiresRoleStepUp ? { currentPassword: adminPassword, mfaCode: currentUser?.mfaEnabled ? adminMfaCode.trim() : undefined } : {}),
+        },
         { photo: selectedPhoto, removePhoto: removePhoto && !selectedPhoto },
       ),
     onSuccess: async (updated) => {
@@ -844,7 +861,20 @@ function EditAccountDialog({ user, onClose, onSaved }: { user: UserPublic | null
   return (
     <Dialog open={Boolean(user)} onClose={mutation.isPending ? undefined : onClose} maxWidth="xs" fullWidth PaperProps={{ className: 'modal-paper' }} aria-labelledby="edit-account-title">
       <DialogTitle id="edit-account-title">Edit account</DialogTitle>
-      <Box component="form" noValidate onSubmit={handleSubmit((values) => { setFormError(null); mutation.mutate(values); })}>
+      <Box component="form" noValidate onSubmit={handleSubmit((values) => {
+        setFormError(null);
+        if (requiresRoleStepUp) {
+          if (!adminPassword) {
+            setFormError('Enter your administrator password to change an account role.');
+            return;
+          }
+          if (currentUser?.mfaEnabled && !/^\d{6}$/.test(adminMfaCode.trim())) {
+            setFormError('Enter the 6-digit code from your authenticator app to change an account role.');
+            return;
+          }
+        }
+        mutation.mutate(values);
+      })}>
         <DialogContent sx={{ pt: 1.25 }}>
           {formError && (
             <Alert severity="error" sx={{ mb: 2 }} onClose={() => setFormError(null)}>
@@ -874,12 +904,36 @@ function EditAccountDialog({ user, onClose, onSaved }: { user: UserPublic | null
               helperText={errors.fullName?.message ?? (linkedDoctor ? 'Managed from the linked clinical doctor profile.' : undefined)}
               {...register('fullName')}
             />
-            <TextField label="Work email" type="email" required error={Boolean(errors.email)} helperText={errors.email?.message} {...register('email')} />
+            <TextField label="Work email" type="email" required disabled error={Boolean(errors.email)} helperText={errors.email?.message ?? 'Use the Change email account action to update a work email.'} {...register('email')} />
             <TextField select label="Role" required disabled={roleLocked} error={Boolean(errors.role)} helperText={errors.role?.message ?? roleHelper} {...register('role')}>
               {linkedDoctor && <MenuItem value="doctor">Doctor</MenuItem>}
               {!linkedDoctor && <MenuItem value="staff">Hospital staff</MenuItem>}
               {!linkedDoctor && <MenuItem value="admin">System administrator</MenuItem>}
             </TextField>
+            {requiresRoleStepUp && (
+              <>
+                <TextField
+                  label="Your administrator password"
+                  type="password"
+                  autoComplete="current-password"
+                  required
+                  value={adminPassword}
+                  onChange={(event) => setAdminPassword(event.target.value)}
+                  helperText="Re-enter your password to confirm this sensitive role change."
+                />
+                {currentUser?.mfaEnabled && (
+                  <TextField
+                    label="Authenticator code"
+                    autoComplete="one-time-code"
+                    required
+                    placeholder="000000"
+                    inputProps={{ inputMode: 'numeric', pattern: '[0-9]*', maxLength: 6 }}
+                    value={adminMfaCode}
+                    onChange={(event) => setAdminMfaCode(event.target.value)}
+                  />
+                )}
+              </>
+            )}
           </Box>
         </DialogContent>
         <DialogActions>
@@ -914,7 +968,7 @@ function TemporaryPasswordDialog({ info, onClose }: { info: { email: string; pas
       </DialogTitle>
       <DialogContent>
         <Alert severity="warning" sx={{ mb: 2 }}>
-          This temporary password is shown only once. Copy it now and share it securely with the account holder.
+          This temporary password is shown only once. Copy it now and share it securely with the account holder. They must change it at first sign-in before opening the workspace.
         </Alert>
         <Box sx={{ p: 2, borderRadius: '6px', backgroundColor: '#16324F', color: '#FFFFFF', fontFamily: 'monospace', fontSize: '0.8125rem', lineHeight: 1.8 }}>
           <div>Email: {info.email}</div>
@@ -924,6 +978,164 @@ function TemporaryPasswordDialog({ info, onClose }: { info: { email: string; pas
       <DialogActions>
         <Button color="inherit" onClick={onClose}>Close</Button>
         <Button variant="contained" startIcon={<ClipboardCopy size={15} />} onClick={copy}>Copy credentials</Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+function AccountSecurityDialog({
+  target,
+  onClose,
+  onTemporaryPassword,
+}: {
+  target: { user: UserPublic; action: SecurityAction } | null;
+  onClose: () => void;
+  onTemporaryPassword: (info: { email: string; password: string }) => void;
+}) {
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const { user: currentUser } = useAuth();
+  const [adminPassword, setAdminPassword] = useState('');
+  const [adminMfaCode, setAdminMfaCode] = useState('');
+  const [newEmail, setNewEmail] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const action = target?.action;
+  const isSessions = action === 'revoke-sessions';
+  const needsPassword = !isSessions;
+  const needsMfa = Boolean(currentUser?.mfaEnabled) && !isSessions;
+
+  useEffect(() => {
+    setAdminPassword('');
+    setAdminMfaCode('');
+    setNewEmail('');
+    setError(null);
+  }, [target?.user.id, target?.action]);
+
+  const closeDialog = () => {
+    if (mutation.isPending) return;
+    setError(null);
+    setAdminPassword('');
+    setAdminMfaCode('');
+    setNewEmail('');
+    onClose();
+  };
+
+  const mutation = useMutation({
+    mutationFn: async () => {
+      if (!target) throw new Error('No account selected.');
+      const mfaCode = currentUser?.mfaEnabled ? adminMfaCode.trim() : undefined;
+      if (target.action === 'reset-password') return usersApi.resetPassword(target.user.id, adminPassword, mfaCode);
+      if (target.action === 'reset-mfa') return usersApi.resetMfa(target.user.id, adminPassword, mfaCode);
+      if (target.action === 'change-email') return usersApi.changeEmail(target.user.id, { newEmail: newEmail.trim().toLowerCase(), currentPassword: adminPassword, mfaCode });
+      return usersApi.revokeSessions(target.user.id);
+    },
+    onSuccess: async (result) => {
+      if (!target) return;
+      if (target.action === 'reset-password' && 'temporaryPassword' in result) {
+        onTemporaryPassword({ email: target.user.email, password: result.temporaryPassword });
+        toast.success(`A temporary password was issued for ${target.user.fullName}.`);
+      } else if (target.action === 'reset-mfa') {
+        toast.success(`MFA was reset for ${target.user.fullName}. Their active sessions were revoked.`);
+      } else if (target.action === 'change-email') {
+        toast.success(`Email address updated for ${target.user.fullName}. Their active sessions were revoked.`);
+      } else {
+        toast.success(`Active sessions were revoked for ${target.user.fullName}.`);
+      }
+      await queryClient.invalidateQueries();
+      onClose();
+    },
+    onError: (err) => {
+      const parsed = parseApiError(err);
+      setError(parsed.code === 'INVALID_ADMIN_PASSWORD' ? 'Your administrator password is incorrect.' : parsed.message);
+    },
+  });
+
+  const open = Boolean(target);
+  const title = action === 'reset-password'
+    ? 'Issue a temporary password'
+    : action === 'reset-mfa'
+      ? 'Reset MFA enrollment'
+      : action === 'change-email'
+        ? 'Change account email'
+        : 'Revoke active sessions?';
+  const confirmLabel = action === 'reset-password'
+    ? 'Issue temporary password'
+    : action === 'reset-mfa'
+      ? 'Reset MFA'
+      : action === 'change-email'
+        ? 'Change email'
+        : 'Revoke sessions';
+  const description = action === 'reset-password'
+    ? `A new one-time temporary password will be generated for ${target?.user.fullName}. All active sessions will be revoked and the account holder must change the password at first sign-in.`
+    : action === 'reset-mfa'
+      ? `MFA and recovery codes will be cleared for ${target?.user.fullName}, and all active sessions will be revoked. They must enroll again at next sign-in.`
+      : action === 'change-email'
+        ? `This controlled administrator-assisted change is available only while email delivery is disabled. It updates ${target?.user.fullName}'s sign-in email (and linked doctor email), invalidates pending recovery links and revokes all sessions.`
+        : `Every active session and refresh token for ${target?.user.fullName} will be invalidated immediately. They can sign in again with their existing credentials.`;
+  const missingMfa = needsMfa && !/^\d{6}$/.test(adminMfaCode.trim());
+  const disabledConfirm = mutation.isPending || (needsPassword && !adminPassword) || missingMfa || (action === 'change-email' && !newEmail.trim());
+
+  return (
+    <Dialog open={open} onClose={closeDialog} maxWidth="xs" fullWidth PaperProps={{ className: 'modal-paper' }}>
+      <DialogTitle>{title}</DialogTitle>
+      <DialogContent>
+        {error && (
+          <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>
+            {error}
+          </Alert>
+        )}
+        <Typography variant="body2" sx={{ color: 'text.secondary', lineHeight: 1.65, mb: needsPassword ? 2 : 0 }}>
+          {description}
+        </Typography>
+        {needsPassword && (
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+            {action === 'change-email' && (
+              <TextField
+                label="New work email"
+                type="email"
+                autoComplete="email"
+                autoFocus
+                fullWidth
+                value={newEmail}
+                onChange={(event) => setNewEmail(event.target.value)}
+              />
+            )}
+            <TextField
+              label="Your administrator password"
+              type="password"
+              autoComplete="current-password"
+              autoFocus={action !== 'change-email'}
+              fullWidth
+              value={adminPassword}
+              onChange={(event) => setAdminPassword(event.target.value)}
+              helperText="Re-enter your password to confirm this security-sensitive action."
+              error={Boolean(error)}
+            />
+            {needsMfa && (
+              <TextField
+                label="Authenticator code"
+                autoComplete="one-time-code"
+                fullWidth
+                placeholder="000000"
+                inputProps={{ inputMode: 'numeric', pattern: '[0-9]*', maxLength: 6 }}
+                value={adminMfaCode}
+                onChange={(event) => setAdminMfaCode(event.target.value)}
+                helperText="Required because MFA is enabled on your administrator account."
+              />
+            )}
+          </Box>
+        )}
+      </DialogContent>
+      <DialogActions>
+        <Button color="inherit" disabled={mutation.isPending} onClick={closeDialog}>Cancel</Button>
+        <Button
+          variant="contained"
+          color={action === 'revoke-sessions' || action === 'change-email' ? 'primary' : 'error'}
+          disabled={disabledConfirm}
+          onClick={() => { setError(null); mutation.mutate(); }}
+        >
+          {mutation.isPending ? 'Working…' : confirmLabel}
+        </Button>
       </DialogActions>
     </Dialog>
   );
@@ -1141,6 +1353,7 @@ export default function UsersPage() {
   const [detailUser, setDetailUser] = useState<UserPublic | null>(null);
   const [actionMenu, setActionMenu] = useState<{ anchorEl: HTMLElement; user: UserPublic } | null>(null);
   const [actionTarget, setActionTarget] = useState<{ user: UserPublic; action: AccountAction } | null>(null);
+  const [securityTarget, setSecurityTarget] = useState<{ user: UserPublic; action: SecurityAction } | null>(null);
   const [tempCredentials, setTempCredentials] = useState<{ email: string; password: string } | null>(null);
 
   const params = {
@@ -1157,6 +1370,13 @@ export default function UsersPage() {
     queryFn: () => usersApi.list(params),
     placeholderData: keepPreviousData,
   });
+
+  const authConfigQuery = useQuery({
+    queryKey: ['auth-config'],
+    queryFn: () => authApi.getConfig(),
+    staleTime: 60_000,
+  });
+  const emailRecoveryEnabled = Boolean(authConfigQuery.data?.emailPasswordRecoveryEnabled);
 
   const rolesQuery = useQuery({
     queryKey: ['users', 'role-totals'],
@@ -1442,6 +1662,65 @@ export default function UsersPage() {
         </MenuItem>,
       );
     } else if (menuUser.status === 'active') {
+      actionMenuItems.push(<Divider key="security-divider" sx={{ my: '4px', borderColor: '#EDF2F7' }} />);
+      if (!menuSelf) {
+        actionMenuItems.push(
+          <MenuItem
+            key="reset-password"
+            onClick={() => {
+              const target = menuUser;
+              closeActionMenu();
+              setSecurityTarget({ user: target, action: 'reset-password' });
+            }}
+            sx={menuItemSx}
+          >
+            <KeyRound size={15} /> Reset password
+          </MenuItem>,
+        );
+        if (menuUser.mfaEnabled) {
+          actionMenuItems.push(
+            <MenuItem
+              key="reset-mfa"
+              onClick={() => {
+                const target = menuUser;
+                closeActionMenu();
+                setSecurityTarget({ user: target, action: 'reset-mfa' });
+              }}
+              sx={menuItemSx}
+            >
+              <RefreshCw size={15} /> Reset MFA
+            </MenuItem>,
+          );
+        }
+        if (!emailRecoveryEnabled) {
+          actionMenuItems.push(
+            <MenuItem
+              key="change-email"
+              onClick={() => {
+                const target = menuUser;
+                closeActionMenu();
+                setSecurityTarget({ user: target, action: 'change-email' });
+              }}
+              sx={menuItemSx}
+            >
+              <Mail size={15} /> Change email
+            </MenuItem>,
+          );
+        }
+        actionMenuItems.push(
+          <MenuItem
+            key="revoke-sessions"
+            onClick={() => {
+              const target = menuUser;
+              closeActionMenu();
+              setSecurityTarget({ user: target, action: 'revoke-sessions' });
+            }}
+            sx={menuItemSx}
+          >
+            <LogOut size={15} /> Revoke sessions
+          </MenuItem>,
+        );
+      }
       actionMenuItems.push(
         <Divider key="divider" sx={{ my: '4px', borderColor: '#EDF2F7' }} />,
         <MenuItem
@@ -2081,6 +2360,7 @@ export default function UsersPage() {
         onSaved={(updated) => setDetailUser((current) => (current && current.id === updated.id ? updated : current))}
       />
       <TemporaryPasswordDialog info={tempCredentials} onClose={() => setTempCredentials(null)} />
+      <AccountSecurityDialog target={securityTarget} onClose={() => setSecurityTarget(null)} onTemporaryPassword={(info) => setTempCredentials(info)} />
 
       <ConfirmDialog
         open={Boolean(actionTarget)}
