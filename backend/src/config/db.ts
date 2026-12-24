@@ -1,5 +1,6 @@
 import mysql, { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { env } from './env';
+import { mysqlConnectionSecurityOptions } from './mysqlConnection';
 
 /**
  * Shared MySQL pool. DATE/DATETIME/TIMESTAMP values are returned as strings
@@ -12,6 +13,7 @@ export const pool: Pool = mysql.createPool({
   user: env.db.user,
   password: env.db.password,
   database: env.isTest ? env.db.testName : env.db.name,
+  ...mysqlConnectionSecurityOptions(),
   waitForConnections: true,
   connectionLimit: env.isTest ? 5 : 12,
   queueLimit: 0,

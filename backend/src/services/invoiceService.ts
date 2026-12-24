@@ -87,6 +87,7 @@ export async function listInvoices(query: ListInvoicesQuery) {
     search: query.search,
     status: query.status,
     patientId: query.patientId,
+    paymentMethod: query.paymentMethod,
     from: query.from,
     to: query.to,
     sortBy: query.sortBy,

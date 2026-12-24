@@ -18,6 +18,13 @@ export interface UserRow extends RowDataPacket {
   doctorPhotoPath: string | null;
   doctorArchived: number | null;
   tokenVersion: number;
+  mustChangePassword: number;
+  mfaEnabled: number;
+  mfaSecretEncrypted: string | null;
+  mfaPendingSecretEncrypted: string | null;
+  mfaPendingCreatedAt: string | null;
+  mfaEnrolledAt: string | null;
+  mfaLastUsedStep: number | null;
   approvedBy: number | null;
   approvedAt: string | null;
   lastLoginAt: string | null;
@@ -30,7 +37,11 @@ const USER_COLUMNS = `
   u.role, u.status, u.photo_path AS photoPath,
   u.doctor_id AS doctorId, doc.full_name AS doctorName, doc.doctor_code AS doctorCode,
   doc.specialization AS doctorSpecialization, doc.photo_path AS doctorPhotoPath, doc.is_archived AS doctorArchived,
-  u.token_version AS tokenVersion, u.approved_by AS approvedBy,
+  u.token_version AS tokenVersion, u.must_change_password AS mustChangePassword,
+  u.mfa_enabled AS mfaEnabled, u.mfa_secret_encrypted AS mfaSecretEncrypted,
+  u.mfa_pending_secret_encrypted AS mfaPendingSecretEncrypted,
+  u.mfa_pending_created_at AS mfaPendingCreatedAt, u.mfa_enrolled_at AS mfaEnrolledAt,
+  u.mfa_last_used_step AS mfaLastUsedStep, u.approved_by AS approvedBy,
   u.approved_at AS approvedAt, u.last_login_at AS lastLoginAt,
   u.created_at AS createdAt, u.updated_at AS updatedAt
 `;
@@ -75,13 +86,14 @@ export async function insertUser(
     approvedBy?: number | null;
     doctorId?: number | null;
     photoPath?: string | null;
+    mustChangePassword?: boolean;
   },
   db: DbConnection = pool,
 ): Promise<number> {
   const result = await executeStatement(
     db,
-    `INSERT INTO users (full_name, email, password_hash, role, status, photo_path, doctor_id, approved_by, approved_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO users (full_name, email, password_hash, role, status, photo_path, doctor_id, approved_by, approved_at, must_change_password)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       data.fullName,
       data.email,
@@ -92,9 +104,18 @@ export async function insertUser(
       data.doctorId ?? null,
       data.approvedBy ?? null,
       data.status === 'active' && data.approvedBy ? new Date() : null,
+      data.mustChangePassword ? 1 : 0,
     ],
   );
   return result.insertId;
+}
+
+export async function updateUserEmail(id: number, email: string, db: DbConnection = pool): Promise<void> {
+  await executeStatement(db, 'UPDATE users SET email = ? WHERE id = ?', [email, id]);
+}
+
+export async function updateLinkedDoctorEmail(doctorId: number, email: string, db: DbConnection = pool): Promise<void> {
+  await executeStatement(db, 'UPDATE doctors SET email = ? WHERE id = ?', [email, doctorId]);
 }
 
 export async function updateUserProfileRow(
@@ -107,6 +128,79 @@ export async function updateUserProfileRow(
 
 export async function updateUserPassword(id: number, passwordHash: string, db: DbConnection = pool): Promise<void> {
   await executeStatement(db, 'UPDATE users SET password_hash = ? WHERE id = ?', [passwordHash, id]);
+}
+
+/** Set a new password and first-login requirement atomically. Caller bumps token_version separately. */
+export async function updateUserPasswordState(
+  id: number,
+  passwordHash: string,
+  mustChangePassword: boolean,
+  db: DbConnection = pool,
+): Promise<void> {
+  await executeStatement(db, 'UPDATE users SET password_hash = ?, must_change_password = ? WHERE id = ?', [
+    passwordHash,
+    mustChangePassword ? 1 : 0,
+    id,
+  ]);
+}
+
+export async function updateUserMfaPendingSecret(
+  id: number,
+  encryptedSecret: string | null,
+  db: DbConnection = pool,
+): Promise<void> {
+  await executeStatement(
+    db,
+    'UPDATE users SET mfa_pending_secret_encrypted = ?, mfa_pending_created_at = CASE WHEN ? IS NULL THEN NULL ELSE NOW() END WHERE id = ?',
+    [encryptedSecret, encryptedSecret, id],
+  );
+}
+
+export async function activateUserMfa(
+  id: number,
+  encryptedSecret: string,
+  lastUsedStep: number | null,
+  db: DbConnection = pool,
+): Promise<void> {
+  await executeStatement(
+    db,
+    `UPDATE users
+     SET mfa_enabled = 1,
+         mfa_secret_encrypted = ?,
+         mfa_pending_secret_encrypted = NULL,
+         mfa_pending_created_at = NULL,
+         mfa_enrolled_at = NOW(),
+         mfa_last_used_step = COALESCE(?, mfa_last_used_step)
+     WHERE id = ?`,
+    [encryptedSecret, lastUsedStep, id],
+  );
+}
+
+/** Atomically advance the user's last accepted TOTP time step (replay protection). */
+export async function claimMfaTimeStep(id: number, timeStep: number, db: DbConnection = pool): Promise<boolean> {
+  const result = await executeStatement(
+    db,
+    `UPDATE users
+     SET mfa_last_used_step = ?
+     WHERE id = ? AND (mfa_last_used_step IS NULL OR mfa_last_used_step < ?)`,
+    [timeStep, id, timeStep],
+  );
+  return result.affectedRows > 0;
+}
+
+export async function clearUserMfa(id: number, db: DbConnection = pool): Promise<void> {
+  await executeStatement(
+    db,
+    `UPDATE users
+     SET mfa_enabled = 0,
+         mfa_secret_encrypted = NULL,
+         mfa_pending_secret_encrypted = NULL,
+         mfa_pending_created_at = NULL,
+         mfa_enrolled_at = NULL,
+         mfa_last_used_step = NULL
+     WHERE id = ?`,
+    [id],
+  );
 }
 
 export async function updateUserPhoto(id: number, photoPath: string | null, db: DbConnection = pool): Promise<void> {
@@ -278,5 +372,8 @@ export function toPublicUser(row: UserRow): UserPublic {
     approvedAt: row.approvedAt,
     lastLoginAt: row.lastLoginAt,
     createdAt: row.createdAt,
+    mustChangePassword: Boolean(row.mustChangePassword),
+    mfaEnabled: Boolean(row.mfaEnabled),
+    mfaEnrolledAt: row.mfaEnrolledAt,
   };
 }

@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import mysql from 'mysql2/promise';
 import { env } from '../config/env';
+import { mysqlConnectionSecurityOptions } from '../config/mysqlConnection';
 
 export interface InitCliOptions {
   withSeed: boolean;
@@ -37,8 +38,8 @@ export function resolveInitOptions(
       ok: false,
       message:
         'Refusing to load demonstration data while NODE_ENV=production.\n' +
-        'Demo accounts use well-known passwords. Use `npm run db:schema` and create the first administrator with `npm run create-admin -- ...`.\n' +
-        'Set ALLOW_DEMO_SEED=true only for a non-public staging environment if you really need the demo data.',
+        'Demo accounts use well-known passwords and are never seeded by the production CLI.\n' +
+        'Use `npm run db:schema` and create the first administrator with `npm run create-admin -- ...`.',
     };
   }
   if (!options.reset) return { ok: true, options };
@@ -94,6 +95,12 @@ async function main(): Promise<void> {
   }
   const { withSeed, reset } = decision.options;
   const force = decision.options.force;
+  // Hard production guard for the real CLI: demo seeding is never performed in
+  // production, even if a legacy ALLOW_DEMO_SEED=true override is present.
+  if (env.isProduction && withSeed) {
+    console.error('Refusing to load demonstration data while NODE_ENV=production. Use db:schema and create the first administrator with create-admin.');
+    process.exit(1);
+  }
 
   const schemaPath = path.resolve(__dirname, '../../../database/schema.sql');
   const seedPath = path.resolve(__dirname, '../../../database/seed.sql');
@@ -107,6 +114,7 @@ async function main(): Promise<void> {
     password: env.db.password,
     multipleStatements: true,
     charset: 'utf8mb4',
+    ...mysqlConnectionSecurityOptions(),
   });
 
   try {
@@ -153,7 +161,7 @@ async function main(): Promise<void> {
     }
     await connection.query(`USE \`${databaseName}\``);
     await connection.query(schemaSql);
-    console.log('  ✓ schema applied (14 tables, InnoDB, foreign keys)');
+    console.log('  ✓ schema applied (InnoDB, foreign keys)');
     if (seedSql) {
       await connection.query(seedSql);
       console.log('  ✓ demonstration data loaded');
@@ -179,7 +187,7 @@ async function createAndPopulate(
   );
   await connection.query(`USE \`${databaseName}\``);
   await connection.query(schemaSql);
-  console.log('  ✓ schema applied (14 tables, InnoDB, foreign keys)');
+  console.log('  ✓ schema applied (InnoDB, foreign keys)');
   if (seedSql) {
     await connection.query(seedSql);
     console.log('  ✓ demonstration data loaded');

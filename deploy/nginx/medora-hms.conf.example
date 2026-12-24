@@ -1,0 +1,110 @@
+# Medora HMS — example production Nginx configuration.
+# Replace hms.example.org and certificate paths with your own values.
+# Copy as /etc/nginx/sites-available/medora-hms and symlink into sites-enabled.
+# Compatible with Nginx 1.18+ and a single Express API process on 127.0.0.1:4000.
+# Production API should bind to 127.0.0.1 (API_HOST default) or a private/container interface only.
+
+limit_req_zone $binary_remote_addr zone=medora_api_zone:10m rate=30r/s;
+
+# Access log format deliberately omits query strings, Referer, Authorization and Cookie headers
+# so password-reset/email tokens and session material can never reach access logs.
+log_format medora_sanitized '$remote_addr - $remote_user [$time_local] "$request_method $uri $server_protocol" $status $body_bytes_sent "$http_user_agent"';
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name hms.example.org;
+
+    # ACME HTTP-01 challenge for certificate issuance/renewal can live here.
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
+    server_name hms.example.org;
+
+    ssl_certificate     /etc/letsencrypt/live/hms.example.org/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/hms.example.org/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_prefer_server_ciphers off;
+    ssl_session_timeout 1d;
+    ssl_session_cache shared:MedoraTLS:10m;
+    ssl_session_tickets off;
+    server_tokens off;
+
+    # Security headers are defined in one shared snippet so locations that add
+    # their own headers can include it and keep the full header set.
+    include /etc/nginx/snippets/medora-security-headers.conf;
+
+    root /var/www/medora-hms/frontend/dist;
+    index index.html;
+
+    # Allows profile-photo multipart uploads (backend enforces a 5 MB file limit).
+    client_max_body_size 6m;
+    client_body_timeout 30s;
+
+    access_log /var/log/nginx/medora-hms.access.log medora_sanitized;
+    error_log  /var/log/nginx/medora-hms.error.log warn;
+
+    # Never expose hidden files, environment files, keys, dumps or logs.
+    location ~ /\.(?!well-known) {
+        deny all;
+    }
+
+    location ~* \.(env|pem|key|p12|pfx|sql|sql\.gz|dump|log|bak|tmp|swp)$ {
+        deny all;
+    }
+
+    # Hashed Vite assets can be cached aggressively; HTML entry stays fresh.
+    location ^~ /assets/ {
+        try_files $uri =404;
+        expires 1y;
+        access_log off;
+    }
+
+    location = /index.html {
+        include /etc/nginx/snippets/medora-security-headers.conf;
+        add_header Cache-Control "no-store, max-age=0, must-revalidate" always;
+    }
+
+    # Same-origin API. The backend also enforces CORS, CSRF header checks,
+    # rate limiting and cache-control: no-store on all authenticated responses.
+    location ^~ /api/ {
+        limit_req zone=medora_api_zone burst=60 nodelay;
+        proxy_pass http://127.0.0.1:4000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        # Single trusted proxy: overwrite rather than append untrusted client values.
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Connection "";
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 30s;
+        proxy_send_timeout 30s;
+    }
+
+    # Professional doctor directory images are served by the backend's managed
+    # upload handler (never by direct Nginx filesystem exposure). Patient and
+    # staff photos are only available through authenticated /api/.../photo routes.
+    location ^~ /uploads/ {
+        proxy_pass http://127.0.0.1:4000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # React Router SPA fallback.
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}

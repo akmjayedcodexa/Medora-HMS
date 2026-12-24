@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import mysql from 'mysql2/promise';
 import { env } from '../config/env';
+import { mysqlConnectionSecurityOptions } from '../config/mysqlConnection';
 
 /**
  * Non-destructive migration runner.
@@ -33,6 +34,7 @@ async function main(): Promise<void> {
     database: databaseName,
     multipleStatements: true,
     charset: 'utf8mb4',
+    ...mysqlConnectionSecurityOptions(),
   });
 
   try {

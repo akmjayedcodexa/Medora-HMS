@@ -55,6 +55,7 @@ export const listInvoicesQuerySchema = paginationQuerySchema(100, 10)
     search: optionalSearch,
     status: z.preprocess(emptyToUndefined, z.enum(['unpaid', 'paid', 'overdue']).optional()),
     patientId: optionalPositiveInt,
+    paymentMethod: z.preprocess(emptyToUndefined, z.enum(paymentMethods).optional()),
     from: optionalDateQuery,
     to: optionalDateQuery,
   })

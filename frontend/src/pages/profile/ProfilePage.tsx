@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Alert, Box, Button, Card, CircularProgress, Divider, TextField, Typography } from '@mui/material';
-import { Check, KeyRound, Lock, Mail, Save, ShieldCheck, Stethoscope, UserRound } from 'lucide-react';
+import { Alert, Box, Button, Card, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Divider, TextField, Typography } from '@mui/material';
+import { Check, Copy, Download, KeyRound, Lock, LogOut, Mail, RefreshCw, Save, ShieldCheck, Stethoscope, UserRound } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -12,13 +12,16 @@ import { StatusChip } from '../../components/common/StatusChip';
 import { DetailItem } from '../../components/common/DetailItem';
 import { ProfileAvatar } from '../../components/common/ProfileAvatar';
 import { ProfilePhotoPicker } from '../../components/common/ProfilePhotoPicker';
+import { ConfirmDialog } from '../../components/common/ConfirmDialog';
+import { MfaSetupInstructions, RecoveryCodesList } from '../../components/common/MfaSetupInstructions';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../contexts/ToastContext';
 import { useDocumentTitle } from '../../hooks';
-import { profileApi } from '../../services/auth';
+import { authApi, profileApi } from '../../services/auth';
 import { formatDateTime } from '../../utils/format';
 import { accountRoleLabel, shortRoleLabel } from '../../utils/roles';
 import { parseApiError } from '../../utils/errors';
+import type { MfaSetupResponse } from '../../types';
 
 export const profileSchema = z.object({
   fullName: z.string().trim().min(2, 'Enter your full name.').max(120, 'Name is too long.'),
@@ -32,6 +35,7 @@ export const passwordSchema = z
     currentPassword: z.string().min(1, 'Enter your current password.'),
     newPassword: z.string().min(8, 'Use at least 8 characters.').max(72, 'Password must be 72 characters or fewer.').regex(strongPassword, 'Include uppercase, lowercase, a number and a special character.'),
     confirmPassword: z.string().min(1, 'Confirm your new password.'),
+    mfaCode: z.string().trim().max(6).optional(),
   })
   .refine((values) => values.newPassword === values.confirmPassword, { path: ['confirmPassword'], message: 'Passwords do not match.' })
   .refine((values) => values.newPassword !== values.currentPassword, { path: ['newPassword'], message: 'New password must differ from the current password.' });
@@ -39,7 +43,7 @@ type PasswordValues = z.infer<typeof passwordSchema>;
 
 export default function ProfilePage() {
   useDocumentTitle('My profile');
-  const { user, updateUser, clearSession } = useAuth();
+  const { user, updateUser, completeAuthentication, clearSession } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -49,9 +53,31 @@ export default function ProfilePage() {
   const [removePhoto, setRemovePhoto] = useState(false);
   const [photoSaving, setPhotoSaving] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
+  const [mfaSetup, setMfaSetup] = useState<MfaSetupResponse | null>(null);
+  const [mfaSetupCode, setMfaSetupCode] = useState('');
+  const [mfaSetupError, setMfaSetupError] = useState<string | null>(null);
+  const [mfaSetupBusy, setMfaSetupBusy] = useState(false);
+  const [mfaSetupPromptOpen, setMfaSetupPromptOpen] = useState(false);
+  const [mfaSetupPassword, setMfaSetupPassword] = useState('');
+  const [mfaEnablePassword, setMfaEnablePassword] = useState('');
+  const [emailRecoveryEnabled, setEmailRecoveryEnabled] = useState(false);
+  const [emailDialogOpen, setEmailDialogOpen] = useState(false);
+  const [emailDialogNewEmail, setEmailDialogNewEmail] = useState('');
+  const [emailDialogPassword, setEmailDialogPassword] = useState('');
+  const [emailDialogCode, setEmailDialogCode] = useState('');
+  const [emailDialogError, setEmailDialogError] = useState<string | null>(null);
+  const [emailDialogBusy, setEmailDialogBusy] = useState(false);
+  const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
+  const [mfaDialog, setMfaDialog] = useState<'disable' | 'regenerate' | null>(null);
+  const [mfaActionPassword, setMfaActionPassword] = useState('');
+  const [mfaActionCode, setMfaActionCode] = useState('');
+  const [mfaActionError, setMfaActionError] = useState<string | null>(null);
+  const [mfaActionBusy, setMfaActionBusy] = useState(false);
+  const [revokeConfirm, setRevokeConfirm] = useState(false);
+  const [revokeBusy, setRevokeBusy] = useState(false);
 
   const profileForm = useForm<ProfileValues>({ resolver: zodResolver(profileSchema), defaultValues: { fullName: '', email: '' }, mode: 'onTouched' });
-  const passwordForm = useForm<PasswordValues>({ resolver: zodResolver(passwordSchema), defaultValues: { currentPassword: '', newPassword: '', confirmPassword: '' }, mode: 'onTouched' });
+  const passwordForm = useForm<PasswordValues>({ resolver: zodResolver(passwordSchema), defaultValues: { currentPassword: '', newPassword: '', confirmPassword: '', mfaCode: '' }, mode: 'onTouched' });
 
   useEffect(() => {
     if (user) profileForm.reset({ fullName: user.fullName, email: user.email });
@@ -61,12 +87,31 @@ export default function ProfilePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
 
+  useEffect(() => {
+    let active = true;
+    authApi.getConfig().then((config) => { if (active) setEmailRecoveryEnabled(Boolean(config.emailPasswordRecoveryEnabled)); }).catch(() => { if (active) setEmailRecoveryEnabled(false); });
+    return () => { active = false; };
+  }, []);
+
   if (!user) return null;
 
   const onProfileSubmit = async (values: ProfileValues) => {
     setProfileError(null);
+    const nextEmail = values.email.trim().toLowerCase();
+    if (nextEmail !== user.email.toLowerCase()) {
+      if (!emailRecoveryEnabled) {
+        setProfileError('Work email changes require administrator assistance while email delivery is disabled. Contact a system administrator.');
+        return;
+      }
+      setEmailDialogNewEmail(nextEmail);
+      setEmailDialogPassword('');
+      setEmailDialogCode('');
+      setEmailDialogError(null);
+      setEmailDialogOpen(true);
+      return;
+    }
     try {
-      const updated = await profileApi.update({ fullName: values.fullName.trim(), email: values.email.trim() });
+      const updated = await profileApi.update({ fullName: values.fullName.trim(), email: user.email });
       updateUser(updated);
       profileForm.reset({ fullName: updated.fullName, email: updated.email });
       await queryClient.invalidateQueries({ queryKey: ['notifications'] });
@@ -80,10 +125,54 @@ export default function ProfilePage() {
     }
   };
 
+  const submitEmailChange = async () => {
+    setEmailDialogError(null);
+    const nextEmail = emailDialogNewEmail.trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(nextEmail)) {
+      setEmailDialogError('Enter a valid email address.');
+      return;
+    }
+    if (!emailDialogPassword) {
+      setEmailDialogError('Enter your current password.');
+      return;
+    }
+    if (user.mfaEnabled && !/^\d{6}$/.test(emailDialogCode.trim())) {
+      setEmailDialogError('Enter the 6-digit code from your authenticator app.');
+      return;
+    }
+    setEmailDialogBusy(true);
+    try {
+      const result = await profileApi.requestEmailChange({
+        newEmail: nextEmail,
+        currentPassword: emailDialogPassword,
+        ...(user.mfaEnabled ? { mfaCode: emailDialogCode.trim() } : {}),
+      });
+      setEmailDialogOpen(false);
+      setEmailDialogPassword('');
+      setEmailDialogCode('');
+      profileForm.reset({ fullName: profileForm.getValues('fullName'), email: user.email });
+      toast.success(result.message);
+    } catch (error) {
+      const parsed = parseApiError(error);
+      setEmailDialogError(parsed.code === 'INVALID_CURRENT_PASSWORD' ? 'Your current password is incorrect.' : parsed.message);
+    } finally {
+      setEmailDialogBusy(false);
+    }
+  };
+
   const onPasswordSubmit = async (values: PasswordValues) => {
     setPasswordError(null);
+    if (user.mfaEnabled && !/^\d{6}$/.test((values.mfaCode ?? '').trim())) {
+      passwordForm.setError('mfaCode', { type: 'manual', message: 'Enter the 6-digit code from your authenticator app.' });
+      return;
+    }
     try {
-      await profileApi.changePassword(values);
+      await profileApi.changePassword({
+        currentPassword: values.currentPassword,
+        newPassword: values.newPassword,
+        confirmPassword: values.confirmPassword,
+        ...(user.mfaEnabled ? { mfaCode: (values.mfaCode ?? '').trim() } : {}),
+      });
       toast.success('Password changed. Please sign in again with your new password.');
       clearSession();
       navigate('/login', { replace: true });
@@ -94,11 +183,146 @@ export default function ProfilePage() {
         passwordForm.setError('currentPassword', { type: 'server', message: 'Your current password is incorrect.' });
       }
       for (const detail of parsed.details) {
-        if (detail.field === 'currentPassword' || detail.field === 'newPassword' || detail.field === 'confirmPassword') {
+        if (detail.field === 'currentPassword' || detail.field === 'newPassword' || detail.field === 'confirmPassword' || detail.field === 'mfaCode') {
           passwordForm.setError(detail.field, { type: 'server', message: detail.message });
         }
       }
     }
+  };
+
+  const beginMfaSetup = () => {
+    setMfaSetupError(null);
+    setMfaSetupPassword('');
+    setMfaSetupPromptOpen(true);
+  };
+
+  const submitMfaSetupPassword = async () => {
+    setMfaSetupError(null);
+    if (!mfaSetupPassword) {
+      setMfaSetupError('Enter your current password.');
+      return;
+    }
+    setMfaSetupBusy(true);
+    try {
+      const setup = await profileApi.startMfaSetup(mfaSetupPassword);
+      setMfaSetup(setup);
+      setMfaSetupCode('');
+      setMfaEnablePassword('');
+      setMfaSetupPassword('');
+      setMfaSetupPromptOpen(false);
+    } catch (error) {
+      const parsed = parseApiError(error);
+      setMfaSetupError(parsed.code === 'INVALID_CURRENT_PASSWORD' ? 'Your current password is incorrect.' : parsed.message);
+    } finally {
+      setMfaSetupBusy(false);
+    }
+  };
+
+  const enableMfa = async () => {
+    setMfaSetupError(null);
+    if (!mfaEnablePassword) {
+      setMfaSetupError('Enter your current password.');
+      return;
+    }
+    if (!/^\d{6}$/.test(mfaSetupCode.trim())) {
+      setMfaSetupError('Enter the 6-digit code from your authenticator app.');
+      return;
+    }
+    setMfaSetupBusy(true);
+    try {
+      const result = await profileApi.enableMfa({ currentPassword: mfaEnablePassword, code: mfaSetupCode.trim() });
+      completeAuthentication({ user: result.user, accessToken: result.accessToken });
+      setMfaSetup(null);
+      setMfaSetupCode('');
+      setMfaEnablePassword('');
+      setRecoveryCodes(result.recoveryCodes);
+      await queryClient.invalidateQueries();
+      toast.success('Two-factor authentication enabled. You have been issued a fresh verified session.');
+    } catch (error) {
+      setMfaSetupError(parseApiError(error).message);
+    } finally {
+      setMfaSetupBusy(false);
+    }
+  };
+
+  const openMfaDialog = (kind: 'disable' | 'regenerate') => {
+    setMfaDialog(kind);
+    setMfaActionPassword('');
+    setMfaActionCode('');
+    setMfaActionError(null);
+  };
+
+  const submitMfaDialog = async () => {
+    if (!mfaDialog) return;
+    setMfaActionError(null);
+    if (!mfaActionPassword) {
+      setMfaActionError('Enter your current password.');
+      return;
+    }
+    if (!/^\d{6}$/.test(mfaActionCode.trim())) {
+      setMfaActionError('Enter the 6-digit code from your authenticator app.');
+      return;
+    }
+    setMfaActionBusy(true);
+    try {
+      if (mfaDialog === 'disable') {
+        await profileApi.disableMfa({ currentPassword: mfaActionPassword, code: mfaActionCode.trim() });
+        setMfaDialog(null);
+        toast.success('Two-factor authentication disabled. Please sign in again.');
+        clearSession();
+        navigate('/login', { replace: true });
+      } else {
+        const result = await profileApi.regenerateRecoveryCodes({ currentPassword: mfaActionPassword, code: mfaActionCode.trim() });
+        setRecoveryCodes(result.recoveryCodes);
+        setMfaDialog(null);
+        toast.success('New recovery codes generated. Store them securely.');
+      }
+    } catch (error) {
+      const parsed = parseApiError(error);
+      setMfaActionError(parsed.message);
+      if (parsed.code === 'INVALID_CURRENT_PASSWORD') {
+        setMfaActionError('Your current password is incorrect.');
+      }
+    } finally {
+      setMfaActionBusy(false);
+    }
+  };
+
+  const revokeAllSessions = async () => {
+    setRevokeBusy(true);
+    try {
+      await profileApi.revokeSessions();
+      setRevokeConfirm(false);
+      clearSession();
+      toast.success('All active sessions were revoked. Please sign in again.');
+      navigate('/login', { replace: true });
+    } catch (error) {
+      setRevokeConfirm(false);
+      toast.error(parseApiError(error).message);
+    } finally {
+      setRevokeBusy(false);
+    }
+  };
+
+  const copyRecoveryCodes = async () => {
+    if (!recoveryCodes) return;
+    try {
+      await navigator.clipboard.writeText(recoveryCodes.join('\n'));
+      toast.success('Recovery codes copied.');
+    } catch {
+      toast.error('Could not copy automatically. Select the codes to copy them manually.');
+    }
+  };
+
+  const downloadRecoveryCodes = () => {
+    if (!recoveryCodes) return;
+    const blob = new Blob([`Medora HMS MFA recovery codes\n\n${recoveryCodes.join('\n')}\n`], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'medora-recovery-codes.txt';
+    link.click();
+    URL.revokeObjectURL(url);
   };
 
   const savePhoto = async () => {
@@ -236,7 +460,7 @@ export default function ProfilePage() {
                   type="email"
                   required
                   error={Boolean(profileForm.formState.errors.email)}
-                  helperText={profileForm.formState.errors.email?.message}
+                  helperText={profileForm.formState.errors.email?.message ?? (emailRecoveryEnabled ? 'Changing email requires password/MFA confirmation and verification.' : 'Contact an administrator to change your work email.')}
                   InputProps={{ startAdornment: <Mail size={15} style={{ color: '#64748B', marginRight: 8 }} /> }}
                   {...profileForm.register('email')}
                 />
@@ -284,6 +508,17 @@ export default function ProfilePage() {
                   {...passwordForm.register('confirmPassword')}
                 />
               </Box>
+              {user.mfaEnabled && (
+                <TextField
+                  label="Authenticator code"
+                  autoComplete="one-time-code"
+                  placeholder="Required because MFA is enabled"
+                  inputProps={{ inputMode: 'numeric', pattern: '[0-9]*', maxLength: 6 }}
+                  error={Boolean(passwordForm.formState.errors.mfaCode)}
+                  helperText={passwordForm.formState.errors.mfaCode?.message}
+                  {...passwordForm.register('mfaCode')}
+                />
+              )}
               <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
                 <Button type="submit" variant="contained" disabled={passwordForm.formState.isSubmitting} startIcon={passwordForm.formState.isSubmitting ? <CircularProgress size={14} color="inherit" /> : <KeyRound size={15} />}>
                   {passwordForm.formState.isSubmitting ? 'Updating…' : 'Change password'}
@@ -291,8 +526,185 @@ export default function ProfilePage() {
               </Box>
             </Box>
           </Panel>
+
+          <Panel title="Two-factor authentication & sessions" subtitle="Protect sign-in with an authenticator app and manage active sessions." icon={<ShieldCheck size={16} />} action={<Box component="span" sx={{ px: 1, py: 0.3, borderRadius: '4px', fontSize: '0.68rem', fontWeight: 700, backgroundColor: user.mfaEnabled ? '#DDF7E5' : '#F1F5F9', color: user.mfaEnabled ? '#177A3D' : '#64748B' }}>{user.mfaEnabled ? 'MFA enabled' : 'MFA not enabled'}</Box>}>
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.75 }}>
+              {recoveryCodes && (
+                <Alert severity="warning" onClose={() => setRecoveryCodes(null)}>
+                  <Typography variant="body2" sx={{ fontWeight: 700, mb: 0.75 }}>Save your new recovery codes — they will not be shown again.</Typography>
+                  <RecoveryCodesList codes={recoveryCodes} />
+                  <Box sx={{ display: 'flex', gap: 1, mt: 1, flexWrap: 'wrap' }}>
+                    <Button type="button" size="small" variant="outlined" startIcon={<Copy size={14} />} onClick={copyRecoveryCodes}>Copy codes</Button>
+                    <Button type="button" size="small" variant="outlined" startIcon={<Download size={14} />} onClick={downloadRecoveryCodes}>Download</Button>
+                  </Box>
+                </Alert>
+              )}
+
+              {mfaSetupError && (
+                <Alert severity="error" onClose={() => setMfaSetupError(null)}>
+                  {mfaSetupError}
+                </Alert>
+              )}
+
+              {!user.mfaEnabled && !mfaSetup && (
+                <>
+                  <Typography variant="body2" sx={{ color: 'text.secondary', lineHeight: 1.65 }}>
+                    Add a second verification step with any TOTP authenticator app. Administrators are required to enroll in production; enrollment is optional for staff and doctors unless configured by the hospital.
+                  </Typography>
+                  <Box sx={{ display: 'flex', justifyContent: 'flex-start' }}>
+                    <Button type="button" variant="contained" size="small" startIcon={<ShieldCheck size={14} />} onClick={beginMfaSetup}>
+                      Set up authenticator app
+                    </Button>
+                  </Box>
+                </>
+              )}
+
+              {!user.mfaEnabled && mfaSetup && (
+                <>
+                  <MfaSetupInstructions setup={mfaSetup} />
+                  <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: 1.25, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                    <Button type="button" color="inherit" disabled={mfaSetupBusy} onClick={() => { setMfaSetup(null); setMfaSetupCode(''); setMfaEnablePassword(''); setMfaSetupError(null); }}>Cancel</Button>
+                    <TextField
+                      label="Current password"
+                      type="password"
+                      autoComplete="current-password"
+                      size="small"
+                      value={mfaEnablePassword}
+                      onChange={(event) => setMfaEnablePassword(event.target.value)}
+                      sx={{ width: { xs: '100%', sm: 190 } }}
+                    />
+                    <TextField
+                      label="Verification code"
+                      size="small"
+                      autoComplete="one-time-code"
+                      placeholder="000000"
+                      inputProps={{ inputMode: 'numeric', pattern: '[0-9]*', maxLength: 6 }}
+                      value={mfaSetupCode}
+                      onChange={(event) => setMfaSetupCode(event.target.value)}
+                      sx={{ width: { xs: '100%', sm: 190 } }}
+                    />
+                    <Button type="button" variant="contained" disabled={mfaSetupBusy} startIcon={mfaSetupBusy ? <CircularProgress size={13} color="inherit" /> : <Check size={14} />} onClick={enableMfa}>
+                      {mfaSetupBusy ? 'Enabling…' : 'Enable MFA'}
+                    </Button>
+                  </Box>
+                </>
+              )}
+
+              {user.mfaEnabled && (
+                <>
+                  <Typography variant="body2" sx={{ color: 'text.secondary', lineHeight: 1.65 }}>
+                    Authenticator app protections are active{user.mfaEnrolledAt ? ` since ${formatDateTime(user.mfaEnrolledAt, 'd MMM yyyy')}` : ''}. Disabling MFA or regenerating recovery codes requires your password and a current authenticator code.
+                  </Typography>
+                  <Box sx={{ display: 'flex', gap: 1.25, flexWrap: 'wrap' }}>
+                    <Button type="button" variant="outlined" size="small" startIcon={<RefreshCw size={14} />} onClick={() => openMfaDialog('regenerate')}>Regenerate recovery codes</Button>
+                    <Button type="button" variant="outlined" color="error" size="small" startIcon={<ShieldCheck size={14} />} onClick={() => openMfaDialog('disable')}>Disable MFA</Button>
+                  </Box>
+                </>
+              )}
+
+              <Divider />
+              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap' }}>
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography variant="body2" sx={{ fontWeight: 700 }}>Active sessions</Typography>
+                  <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', mt: 0.25 }}>
+                    Sign out every browser session and invalidate issued access and refresh tokens.
+                  </Typography>
+                </Box>
+                <Button type="button" variant="outlined" size="small" startIcon={<LogOut size={14} />} onClick={() => setRevokeConfirm(true)}>Sign out all sessions</Button>
+              </Box>
+            </Box>
+          </Panel>
         </Box>
       </Box>
+
+      <Dialog open={mfaSetupPromptOpen} onClose={mfaSetupBusy ? undefined : () => setMfaSetupPromptOpen(false)} maxWidth="xs" fullWidth PaperProps={{ className: 'modal-paper' }}>
+        <DialogTitle>Confirm your password to begin MFA setup</DialogTitle>
+        <DialogContent>
+          {mfaSetupError && (
+            <Alert severity="error" sx={{ mb: 2 }} onClose={() => setMfaSetupError(null)}>
+              {mfaSetupError}
+            </Alert>
+          )}
+          <Typography variant="body2" sx={{ color: 'text.secondary', mb: 2 }}>
+            Re-enter your current password before viewing the authenticator setup key. The setup secret expires after 10 minutes.
+          </Typography>
+          <TextField
+            label="Current password"
+            type="password"
+            autoComplete="current-password"
+            autoFocus
+            fullWidth
+            value={mfaSetupPassword}
+            onChange={(event) => setMfaSetupPassword(event.target.value)}
+          />
+        </DialogContent>
+        <DialogActions>
+          <Button color="inherit" disabled={mfaSetupBusy} onClick={() => { setMfaSetupPromptOpen(false); setMfaSetupPassword(''); setMfaSetupError(null); }}>Cancel</Button>
+          <Button variant="contained" disabled={mfaSetupBusy} onClick={submitMfaSetupPassword}>{mfaSetupBusy ? 'Checking…' : 'Continue'}</Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={emailDialogOpen} onClose={emailDialogBusy ? undefined : () => { setEmailDialogOpen(false); profileForm.reset({ fullName: profileForm.getValues('fullName'), email: user.email }); }} maxWidth="xs" fullWidth PaperProps={{ className: 'modal-paper' }}>
+        <DialogTitle>Change work email</DialogTitle>
+        <DialogContent>
+          {emailDialogError && (
+            <Alert severity="error" sx={{ mb: 2 }} onClose={() => setEmailDialogError(null)}>
+              {emailDialogError}
+            </Alert>
+          )}
+          <Typography variant="body2" sx={{ color: 'text.secondary', mb: 2 }}>
+            We will send a single-use verification link to the new address. Your current email remains active until you open that link, and all sessions will be revoked after confirmation.
+          </Typography>
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+            <TextField label="New work email" type="email" autoComplete="email" autoFocus value={emailDialogNewEmail} onChange={(event) => setEmailDialogNewEmail(event.target.value)} />
+            <TextField label="Current password" type="password" autoComplete="current-password" value={emailDialogPassword} onChange={(event) => setEmailDialogPassword(event.target.value)} />
+            {user.mfaEnabled && (
+              <TextField label="Authenticator code" autoComplete="one-time-code" placeholder="000000" inputProps={{ inputMode: 'numeric', pattern: '[0-9]*', maxLength: 6 }} value={emailDialogCode} onChange={(event) => setEmailDialogCode(event.target.value)} />
+            )}
+          </Box>
+        </DialogContent>
+        <DialogActions>
+          <Button color="inherit" disabled={emailDialogBusy} onClick={() => { setEmailDialogOpen(false); setEmailDialogPassword(''); setEmailDialogCode(''); setEmailDialogError(null); profileForm.reset({ fullName: profileForm.getValues('fullName'), email: user.email }); }}>Cancel</Button>
+          <Button variant="contained" disabled={emailDialogBusy} onClick={submitEmailChange}>{emailDialogBusy ? 'Sending…' : 'Send verification link'}</Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={Boolean(mfaDialog)} onClose={mfaActionBusy ? undefined : () => setMfaDialog(null)} maxWidth="xs" fullWidth PaperProps={{ className: 'modal-paper' }}>
+        <DialogTitle>{mfaDialog === 'disable' ? 'Disable two-factor authentication?' : 'Regenerate recovery codes'}</DialogTitle>
+        <DialogContent>
+          {mfaActionError && (
+            <Alert severity="error" sx={{ mb: 2 }} onClose={() => setMfaActionError(null)}>
+              {mfaActionError}
+            </Alert>
+          )}
+          <Typography variant="body2" sx={{ color: 'text.secondary', mb: 2 }}>
+            {mfaDialog === 'disable'
+              ? 'Confirm your password and a current authenticator code. All sessions will be signed out. If MFA is required for your role, this action will be refused.'
+              : 'Confirm your password and a current authenticator code. Existing recovery codes will stop working immediately.'}
+          </Typography>
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+            <TextField label="Current password" type="password" autoComplete="current-password" value={mfaActionPassword} onChange={(event) => setMfaActionPassword(event.target.value)} size="small" />
+            <TextField label="Authenticator code" autoComplete="one-time-code" placeholder="000000" inputProps={{ inputMode: 'numeric', pattern: '[0-9]*', maxLength: 6 }} value={mfaActionCode} onChange={(event) => setMfaActionCode(event.target.value)} size="small" />
+          </Box>
+        </DialogContent>
+        <DialogActions>
+          <Button color="inherit" onClick={() => setMfaDialog(null)} disabled={mfaActionBusy}>Cancel</Button>
+          <Button variant="contained" color={mfaDialog === 'disable' ? 'error' : 'primary'} onClick={submitMfaDialog} disabled={mfaActionBusy}>
+            {mfaActionBusy ? 'Working…' : mfaDialog === 'disable' ? 'Disable MFA' : 'Regenerate codes'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <ConfirmDialog
+        open={revokeConfirm}
+        title="Sign out all sessions?"
+        description="Every active browser session for your account, including this one, will be signed out and must sign in again."
+        confirmLabel="Sign out all sessions"
+        destructive
+        loading={revokeBusy}
+        onConfirm={revokeAllSessions}
+        onClose={() => setRevokeConfirm(false)}
+      />
     </Box>
   );
 }

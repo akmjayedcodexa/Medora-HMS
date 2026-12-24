@@ -7,6 +7,10 @@
 SET NAMES utf8mb4;
 SET FOREIGN_KEY_CHECKS = 0;
 
+DROP TABLE IF EXISTS email_change_tokens;
+DROP TABLE IF EXISTS user_mfa_recovery_codes;
+DROP TABLE IF EXISTS password_reset_tokens;
+DROP TABLE IF EXISTS auth_challenges;
 DROP TABLE IF EXISTS patient_clinical_history;
 DROP TABLE IF EXISTS consultation_revisions;
 DROP TABLE IF EXISTS consultations;
@@ -40,6 +44,13 @@ CREATE TABLE users (
   photo_path    VARCHAR(255)    NULL,
   doctor_id     BIGINT UNSIGNED NULL,
   token_version INT UNSIGNED    NOT NULL DEFAULT 0,
+  must_change_password TINYINT(1) NOT NULL DEFAULT 0,
+  mfa_enabled TINYINT(1) NOT NULL DEFAULT 0,
+  mfa_secret_encrypted TEXT NULL,
+  mfa_pending_secret_encrypted TEXT NULL,
+  mfa_pending_created_at DATETIME NULL,
+  mfa_enrolled_at DATETIME NULL,
+  mfa_last_used_step BIGINT UNSIGNED NULL,
   approved_by   BIGINT UNSIGNED NULL,
   approved_at   DATETIME        NULL,
   last_login_at DATETIME        NULL,
@@ -530,4 +541,81 @@ CREATE TABLE patient_clinical_history (
   CONSTRAINT fk_patient_clinical_history_doctor
     FOREIGN KEY (doctor_id) REFERENCES doctors (id)
     ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------
+-- 18. auth_challenges — short-lived restricted authentication challenges
+-- ---------------------------------------------------------------------
+CREATE TABLE auth_challenges (
+  jti        VARCHAR(64)     NOT NULL,
+  user_id    BIGINT UNSIGNED NOT NULL,
+  purpose    ENUM('password_change', 'mfa_login', 'mfa_enrollment') NOT NULL,
+  expires_at DATETIME        NOT NULL,
+  attempts   TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  used_at    DATETIME        NULL,
+  created_at TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (jti),
+  KEY idx_auth_challenges_user_purpose (user_id, purpose),
+  KEY idx_auth_challenges_expiry (expires_at),
+  CONSTRAINT fk_auth_challenges_user
+    FOREIGN KEY (user_id) REFERENCES users (id)
+    ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------
+-- 19. user_mfa_recovery_codes — hashed single-use MFA recovery codes
+-- ---------------------------------------------------------------------
+CREATE TABLE user_mfa_recovery_codes (
+  id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id    BIGINT UNSIGNED NOT NULL,
+  code_hash  CHAR(64)        NOT NULL,
+  used_at    DATETIME        NULL,
+  created_at TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_user_mfa_recovery_code (user_id, code_hash),
+  KEY idx_user_mfa_recovery_user (user_id),
+  CONSTRAINT fk_user_mfa_recovery_user
+    FOREIGN KEY (user_id) REFERENCES users (id)
+    ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------
+-- 20. password_reset_tokens — hashed single-use email reset tokens
+-- ---------------------------------------------------------------------
+CREATE TABLE password_reset_tokens (
+  id           BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id      BIGINT UNSIGNED NOT NULL,
+  token_hash   CHAR(64)        NOT NULL,
+  expires_at   DATETIME        NOT NULL,
+  used_at      DATETIME        NULL,
+  requested_ip VARCHAR(45)     NULL,
+  created_at   TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_password_reset_token_hash (token_hash),
+  KEY idx_password_reset_user (user_id),
+  KEY idx_password_reset_expiry (expires_at),
+  CONSTRAINT fk_password_reset_user
+    FOREIGN KEY (user_id) REFERENCES users (id)
+    ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------
+-- 21. email_change_tokens — hashed single-use email change confirmations
+-- ---------------------------------------------------------------------
+CREATE TABLE email_change_tokens (
+  id           BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id      BIGINT UNSIGNED NOT NULL,
+  new_email    VARCHAR(160)    NOT NULL,
+  token_hash   CHAR(64)        NOT NULL,
+  expires_at   DATETIME        NOT NULL,
+  used_at      DATETIME        NULL,
+  requested_ip VARCHAR(45)     NULL,
+  created_at   TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_email_change_token_hash (token_hash),
+  KEY idx_email_change_user (user_id),
+  KEY idx_email_change_expiry (expires_at),
+  CONSTRAINT fk_email_change_user
+    FOREIGN KEY (user_id) REFERENCES users (id)
+    ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

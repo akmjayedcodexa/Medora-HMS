@@ -9,6 +9,9 @@ import { AuthLayout } from './layouts/AuthLayout';
 // Route-level code splitting keeps the initial login bundle small.
 const LoginPage = lazy(() => import('./pages/auth/LoginPage'));
 const RegisterPage = lazy(() => import('./pages/auth/RegisterPage'));
+const ForgotPasswordPage = lazy(() => import('./pages/auth/ForgotPasswordPage'));
+const ResetPasswordPage = lazy(() => import('./pages/auth/ResetPasswordPage'));
+const ConfirmEmailChangePage = lazy(() => import('./pages/auth/ConfirmEmailChangePage'));
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 const DoctorDashboardPage = lazy(() => import('./pages/DoctorDashboardPage'));
 const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage'));
@@ -104,7 +107,13 @@ export default function App() {
           <Route element={<AuthLayout />}>
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
+            <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+            <Route path="/reset-password" element={<ResetPasswordPage />} />
           </Route>
+        </Route>
+
+        <Route element={<AuthLayout />}>
+          <Route path="/confirm-email-change" element={<ConfirmEmailChangePage />} />
         </Route>
 
         <Route element={<RequireAuth />}>

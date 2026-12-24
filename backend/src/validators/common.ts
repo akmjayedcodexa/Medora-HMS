@@ -40,6 +40,17 @@ export const optionalPhone = z.preprocess(
     .optional(),
 );
 
+export const mfaCodeSchema = z
+  .string()
+  .trim()
+  .regex(/^\d{6}$/, 'Enter the 6-digit code from your authenticator app.');
+
+export const optionalMfaCodeSchema = z.preprocess((value) => {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value === 'string' && value.trim() === '') return undefined;
+  return typeof value === 'string' ? value.trim() : value;
+}, mfaCodeSchema.optional());
+
 export const passwordSchema = z
   .string()
   .min(8, PASSWORD_POLICY_MESSAGE)

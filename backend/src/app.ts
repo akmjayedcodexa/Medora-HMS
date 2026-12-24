@@ -28,6 +28,9 @@ import invoiceRoutes from './routes/invoiceRoutes';
 import activityLogRoutes from './routes/activityLogRoutes';
 import consultationRoutes from './routes/consultationRoutes';
 
+const DOCS_CSP =
+  "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+
 export function createApp(): Express {
   const app = express();
 
@@ -35,14 +38,24 @@ export function createApp(): Express {
   // Honour X-Forwarded-For only when a trusted reverse proxy is explicitly configured.
   if (env.trustProxy !== false) app.set('trust proxy', env.trustProxy);
 
-  // Security headers. CSP is disabled only because Swagger UI uses inline
-  // bootstrap scripts; the API itself only serves JSON and static API docs.
+  // Strict security headers for JSON APIs and managed media. Swagger UI (when
+  // enabled outside production) gets a narrowly relaxed CSP on its own routes.
   app.use(
     helmet({
-      contentSecurityPolicy: false,
+      contentSecurityPolicy: {
+        useDefaults: false,
+        directives: {
+          defaultSrc: ["'none'"],
+          baseUri: ["'none'"],
+          frameAncestors: ["'none'"],
+          formAction: ["'none'"],
+        },
+      },
       crossOriginEmbedderPolicy: false,
       crossOriginResourcePolicy: { policy: 'cross-origin' },
+      frameguard: { action: 'deny' },
       referrerPolicy: { policy: 'no-referrer' },
+      hsts: env.isProduction ? { maxAge: 15552000, includeSubDomains: true } : false,
     }),
   );
 
@@ -66,8 +79,9 @@ export function createApp(): Express {
   app.use(express.json({ limit: '1mb' }));
   app.use(cookieParser());
 
-  // Persistent doctor photos (served without auth so <img> tags work; filenames are random).
-  // Only the managed doctors photo directory is exposed, never arbitrary upload paths.
+  // Persistent doctor photos (professional directory images). Only the managed
+  // doctor directory is exposed; filenames are server-generated UUIDs. Patient
+  // and staff photos are served exclusively through authenticated API endpoints.
   ensureUploadDirs();
   app.use(
     DOCTOR_PHOTO_URL_PREFIX.replace(/\/$/, ''),
@@ -85,24 +99,39 @@ export function createApp(): Express {
     }),
   );
 
-  // Interactive API documentation
-  app.get('/api/docs.json', (_req, res) => {
-    res.json(openApiSpec);
-  });
-  app.use(
-    '/api/docs',
-    swaggerUi.serve,
-    swaggerUi.setup(openApiSpec, {
-      customSiteTitle: 'Medora HMS API Reference',
-      swaggerOptions: { persistAuthorization: true, displayRequestDuration: true },
-    }),
-  );
+  // Interactive API documentation is disabled in production unless explicitly
+  // running a non-production environment. Development/test retain access.
+  if (env.apiDocsEnabled) {
+    app.use('/api/docs', (_req, res, next) => {
+      res.setHeader('Content-Security-Policy', DOCS_CSP);
+      next();
+    });
+    app.get('/api/docs.json', (req, res, next) => {
+      if (req.path === '/api/docs.json') res.setHeader('Content-Security-Policy', DOCS_CSP);
+      res.json(openApiSpec);
+    });
+    app.use(
+      '/api/docs',
+      swaggerUi.serve,
+      swaggerUi.setup(openApiSpec, {
+        customSiteTitle: 'Medora HMS API Reference',
+        swaggerOptions: { persistAuthorization: true, displayRequestDuration: true },
+      }),
+    );
+  }
 
   app.get('/api/health', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     sendSuccess(res, { status: 'ok', service: 'Medora HMS API', timestamp: new Date().toISOString() });
   });
 
   app.use('/api', apiLimiter);
+  // Sensitive authenticated API responses must never be cached by browsers or proxies.
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Pragma', 'no-cache');
+    next();
+  });
 
   app.use('/api/auth', authRoutes);
   app.use('/api/profile', profileRoutes);

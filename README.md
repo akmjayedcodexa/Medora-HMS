@@ -51,14 +51,16 @@ The product name, brand mark (an "M" monogram crossed by a vital-sign pulse), co
 
 ### Authentication & Account Security
 
-- Staff registration with a strong-password policy; new accounts start as **pending** and require administrator approval.
-- Login with bcrypt password verification; rate limiting on failed sign-ins (10 per IP per 15 minutes) and registrations.
-- Short-lived JWT **access tokens** (15 minutes by default) held in frontend memory only.
-- JWT **refresh token** in an `HttpOnly`, `SameSite=Strict` cookie scoped to `/api/auth`; refresh-token rotation on every use.
-- Server-side token revocation (`revoked_tokens`) on logout, rotation and password change; `token_version` bumps invalidate all sessions on block/password change.
-- Every authenticated request re-checks the account in MySQL, so blocked/rejected accounts cannot keep using previously issued JWTs.
-- Current-user endpoint, own-profile update, password change, meaningful 401/403 messages and automatic session-expiry handling.
-- Pending, rejected and blocked accounts are distinguished with clear messages.
+- Configurable public registration (`REGISTRATION_ENABLED`; enabled for local development, disabled by default in production). Development preserves the pending-approval workflow; production administrators create/invite accounts from Staff & access.
+- Login with bcrypt verification, timing-safe unknown-account comparison, IP and account failure rate limits, and clear pending/rejected/blocked messages.
+- Short-lived JWT **access tokens** (15 minutes by default) held in frontend memory only; `HttpOnly; SameSite=Strict; Path=/api/auth` refresh cookie (`Secure` in production) with rotation, replay rejection and server-side revocation. Tokens carry signed assurance claims (`authTime`, `amr`, `mfaAt`); refresh preserves the original authentication time and can never satisfy recent-auth checks.
+- Temporary-password accounts receive a password-change-scoped token only; operational APIs and refresh are blocked until the password is replaced, then all temporary/old sessions are revoked.
+- TOTP multi-factor authentication (`otplib`) with QR/manual setup, AES-256-GCM encrypted secrets, one-time recovery-code hashes, restricted short-lived pre-auth challenges, replay/attempt protection, mandatory enrollment for production administrators (optional/configurable for staff and doctors), and atomic `token_version` revocation on enrollment, recovery-code use, disable/reset or security changes. Sensitive actions (password change, email change, admin role/password/MFA actions) require current password + fresh MFA step-up; middleware rejects password-only tokens for MFA-enabled or MFA-required accounts.
+- Enumeration-resistant password recovery: optional SMTP delivery (async tracked delivery, uniform generic responses and timing baseline, single-use hashed expiring tokens in URL fragments `/reset-password#token=...`, sanitized delivery-failure logs) plus administrator-assisted temporary-password recovery; password reset revokes sessions but never bypasses MFA.
+- Secure email changes: ordinary profile/account updates reject email differences; self-service changes require password + MFA step-up, email new-address ownership via a single-use hashed fragment link (`/confirm-email-change#token=...`), update linked Doctor email, revoke sessions/reset tokens/challenges and notify the old address. When SMTP is disabled, administrators can change an account email only after admin password + MFA step-up.
+- Session management: self-service sign out all sessions, administrator session revocation, role-change/MFA-policy/block/password-change/email-change invalidation, and audit coverage for security events.
+- Development-only demo login helper is loaded from a backend development-only route and is absent from production bundles/config; production startup rejects demo flags/placeholder secrets and unsafe defaults.
+- Current-user endpoint, own-profile update, password change, meaningful 401/403 messages, automatic session-expiry handling and production CSP/HSTS/no-store headers.
 
 ### Roles
 
@@ -72,7 +74,7 @@ The product name, brand mark (an "M" monogram crossed by a vital-sign pulse), co
 | Create, edit, block and unblock accounts | — | ✓ |
 | View audit logs | — | ✓ |
 
-Role checks exist in both the interface and the backend (`requireRole('admin')`). The backend always reads the current role from the database rather than trusting the token claim.
+The **Doctor** role is a scoped clinical workspace: doctors see their own dashboard, assigned/care-related patients, clinical summaries and consultation notes, but cannot access billing, financial fields, user administration or unassigned patients. Role checks exist in both the interface and backend; the backend always reads the current role/status from MySQL rather than trusting token claims.
 
 ### Core Modules
 
@@ -141,7 +143,7 @@ Role checks exist in both the interface and the backend (`requireRole('admin')`)
 ### Database
 
 - MySQL 8.4 (tested against 8.4.9), InnoDB, `utf8mb4_unicode_ci`.
-- 14 tables, foreign keys, unique constraints, check constraints, composite indexes, transactions, row-level locking and named advisory locks.
+- 21 tables (14 core business tables + security/workflow tables), foreign keys, unique constraints, check constraints, composite indexes, transactions, row-level locking and named advisory locks.
 
 ---
 
@@ -152,7 +154,7 @@ Medora HMS uses a strict three-tier architecture with independent deployable app
 ```mermaid
 flowchart LR
     Browser["Browser<br/>React 18 SPA"] -->|"HTTPS JSON /api/*<br/>Bearer access token + HttpOnly refresh cookie"| Express["Express REST API<br/>routes → controllers → services → repositories"]
-    Express -->|"Parameterised SQL / transactions"| MySQL[("MySQL 8 · InnoDB<br/>14 tables")]
+    Express -->|"Parameterised SQL / transactions"| MySQL[("MySQL 8 · InnoDB<br/>21 tables")]
     Swagger["Swagger UI<br/>/api/docs"] --- Express
 ```
 
@@ -215,9 +217,9 @@ Medora-HMS/
 │   ├── .env.example
 │   └── package.json / package-lock.json
 ├── database/
-│   ├── schema.sql                   # 14 InnoDB tables, constraints, indexes
+│   ├── schema.sql                   # 21 InnoDB tables, constraints, indexes
 │   ├── seed.sql                     # fictional demonstration data, relative to CURDATE()
-│   └── migrations/                  # non-destructive SQL migrations (profile photos, Doctor role, consultations)
+│   └── migrations/                  # non-destructive SQL migrations (photos, Doctor role, consultations, security)
 ├── docs/
 │   ├── diagrams/                    # Mermaid sources (ER, use case, architecture, auth sequence)
 │   │   └── wireframes/              # 5 editable SVG UI wireframes
@@ -235,7 +237,7 @@ Medora-HMS/
 
 ## Prerequisites
 
-- **Node.js 20+** (tested on Node 22.23.5) and npm 10+
+- **Node.js 22 LTS or newer** (tested on Node 22.23.5) and npm 10+
 - **MySQL 8.0+** (tested on MySQL 8.4.9) running locally or reachable over the network
 - Git
 - A modern browser (Chrome, Edge, Firefox or Safari)
@@ -249,6 +251,7 @@ Medora-HMS/
 npm run install:all
 
 # 2. Create backend/.env from backend/.env.example and set your MySQL credentials + JWT secrets
+#    (DEMO_CREDENTIALS_ENABLED=true enables the local-only login helper; leave false/omit for production)
 
 # 3. Create the database, apply schema.sql and load fictional demo data
 #    (non-destructive: does nothing if the database already has tables)
@@ -298,7 +301,7 @@ Open **http://localhost:5173** and sign in with a development demo account (belo
 
    `db:init` and `db:schema` are **non-destructive by default**: if the configured database already contains tables, they report the table count and change nothing. A destructive reset requires both `--reset` and `--force` (`npm run db:reset -- --force`, from the repository root) and is refused when `NODE_ENV=production` unless `ALLOW_DB_RESET=true` is set deliberately. Demo seeding is refused when `NODE_ENV=production` unless `ALLOW_DEMO_SEED=true` is set. The scripts refuse to touch anything other than the configured development database name (`DB_NAME`) and tests always use the isolated `medora_hms_test` database.
 
-   **Upgrading an existing database:** run `npm run db:migrate` (from the repository root or `backend/`). It applies the SQL files in `database/migrations/` that are not yet recorded in `schema_migrations`: `001_add_doctor_photo.sql` and `002_seed_demo_doctor_photos.sql` add/link doctor portraits; `003_doctor_role_and_profile_photos.sql` and `004_medical_history_and_consultations.sql` add the Doctor role, profile photos, medical summary fields and consultation tables; `005_seed_demo_doctor_account.sql` is intentionally a no-op retained for migration-history compatibility (ordinary migrations never create demo credentials); and `006_security_privacy_workflow_hardening.sql` adds notification resource metadata, optimistic clinical-summary versioning and clinical change history; `007_notification_patient_context.sql` records each notification's original patient context for reassignment-safe Doctor authorization. No table is dropped or truncated, existing rows and custom photos are preserved, and the command is safe to repeat. Fresh installs via `db:init`, `db:seed` or `schema.sql`/`seed.sql` already include the schema, demo doctor photos and development demo accounts. To add the documented development Doctor demo login explicitly to an existing development database, run `npm run seed-demo-doctor` (refuses production unless `ALLOW_DEMO_SEED=true` is set intentionally and never duplicates/overwrites accounts).
+   **Upgrading an existing database:** run `npm run db:migrate` (from the repository root or `backend/`). It applies the SQL files in `database/migrations/` that are not yet recorded in `schema_migrations`: `001_add_doctor_photo.sql` and `002_seed_demo_doctor_photos.sql` add/link doctor portraits; `003_doctor_role_and_profile_photos.sql` and `004_medical_history_and_consultations.sql` add the Doctor role, profile photos, medical summary fields and consultation tables; `005_seed_demo_doctor_account.sql` is intentionally a no-op retained for migration-history compatibility (ordinary migrations never create demo credentials); and `006_security_privacy_workflow_hardening.sql` adds notification resource metadata, optimistic clinical-summary versioning and clinical change history; `007_notification_patient_context.sql` records each notification's original patient context for reassignment-safe Doctor authorization; `008_production_security_hardening.sql` adds forced password-change/MFA fields, MFA recovery codes, `auth_challenges` and `password_reset_tokens`; and `009_email_change_verification.sql` adds the hashed `email_change_tokens` table. No table is dropped or truncated, existing rows and custom photos are preserved, and the command is safe to repeat. Fresh installs via `db:init`, `db:seed` or `schema.sql`/`seed.sql` already include the schema, demo doctor photos and development demo accounts. To add the documented development Doctor demo login explicitly to an existing development database, run `npm run seed-demo-doctor` (refuses production unless `ALLOW_DEMO_SEED=true` is set intentionally and never duplicates/overwrites accounts).
 
 5. Or initialize manually with the MySQL client:
 
@@ -310,7 +313,7 @@ Open **http://localhost:5173** and sign in with a development demo account (belo
 
 **Empty database behaviour:** you can run `schema.sql` without `seed.sql` (e.g. `npm run db:schema`). The application then starts with zero records: dashboards show zeros/empty states, and the first administrator must be created with `npm run create-admin -- ...`. `schema.sql` starts with `DROP TABLE IF EXISTS` statements so a **manual** `mysql < database/schema.sql` on an existing database will erase its tables — use `db:init` (safe) or a new database name unless you intend a reset.
 
-**Schema overview (14 tables):** `users`, `departments`, `doctors`, `patients`, `appointments`, `cabins`, `admissions`, `operations`, `invoices`, `invoice_items`, `invoice_payments`, `activity_logs`, `revoked_tokens`, `notifications`. See `docs/System_Design.md` for the ER diagram and 3NF analysis.
+**Schema overview (21 tables):** core tables `users`, `departments`, `doctors`, `patients`, `appointments`, `cabins`, `admissions`, `operations`, `invoices`, `invoice_items`, `invoice_payments`, `activity_logs`, `revoked_tokens`, `notifications`; clinical extensions `consultations`, `consultation_revisions`, `patient_clinical_history`; and security/workflow tables `auth_challenges`, `user_mfa_recovery_codes`, `password_reset_tokens`, `email_change_tokens` plus `schema_migrations`. See `docs/System_Design.md` for the ER diagram and 3NF analysis.
 
 ---
 
@@ -320,32 +323,40 @@ Never commit real secrets. `.gitignore` excludes `.env` and local environment fi
 
 ### Backend — `backend/.env` (copy from `backend/.env.example`)
 
+Key variables (full production rules and examples are in [`docs/Security_Configuration_Guide.md`](docs/Security_Configuration_Guide.md) and `deploy/env/backend.production.env.example`):
+
 | Variable | Example | Notes |
 | --- | --- | --- |
-| `NODE_ENV` | `development` | Use `production` to enforce strict secret checks |
+| `NODE_ENV` | `development` | `development`, `test` or `production`; production does not auto-load `.env` and enforces strict validation |
 | `PORT` | `4000` | API port |
-| `CLIENT_URL` | `http://localhost:5173` | Comma-separated list of allowed CORS origins |
-| `DB_HOST` / `DB_PORT` | `127.0.0.1` / `3306` | MySQL connection |
-| `DB_USER` / `DB_PASSWORD` | `root` / *(empty locally)* | Use a dedicated least-privilege user in production |
-| `DB_NAME` | `medora_hms` | Development database |
+| `API_HOST` | `0.0.0.0` dev/test; `127.0.0.1` production default | Bind address; production rejects wildcard/public addresses and allows loopback, RFC1918/private IPv6 or explicit private/container hostnames |
+| `APP_URL` | `http://localhost:5173` | Trusted HTTPS origin used for password-reset and email-change fragment links (`/reset-password#token=...`, `/confirm-email-change#token=...`); no path/query/fragment/credentials |
+| `CLIENT_URL` | `http://localhost:5173` | Comma-separated allowed CORS/cookie origins (HTTPS in production, no wildcards) |
+| `DB_HOST` / `DB_PORT` / `DB_USER` / `DB_PASSWORD` / `DB_NAME` | local dev values | Production requires non-empty password and a least-privilege account (not root); `DB_SSL=true` with optional `DB_SSL_CA_PATH` is required for remote DB hosts |
 | `DB_TEST_NAME` | `medora_hms_test` | Isolated test database (dropped/recreated by tests) |
-| `JWT_ACCESS_SECRET` | 96-char random hex | ≥ 32 chars; must differ from refresh secret |
-| `JWT_REFRESH_SECRET` | different 96-char random hex | ≥ 32 chars |
-| `JWT_ACCESS_EXPIRES_MINUTES` | `15` | Short-lived access tokens |
-| `JWT_REFRESH_EXPIRES_DAYS` | `7` | Refresh cookie lifetime |
-| `BCRYPT_ROUNDS` | `12` | bcrypt work factor (4–15) |
-| `COOKIE_SECURE` | `false` (defaults to `true` in production) | Must be `true` for HTTPS production deployments |
-| `TRUST_PROXY` | `0` | Number of trusted reverse-proxy hops (e.g. `1` behind Nginx/Render) so rate limits and audit logs see real client IPs |
-| `UPLOAD_ROOT` *(optional)* | `backend/uploads` | Persistent directory for uploaded doctor photos; use a mounted volume in production |
+| `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` | independent random strings | ≥32 chars/high entropy in production; rejects placeholders, repeated/periodic patterns and equal secrets |
+| `JWT_ACCESS_EXPIRES_MINUTES` / `JWT_REFRESH_EXPIRES_DAYS` | `15` / `7` | Token lifetimes |
+| `BCRYPT_ROUNDS` | `12` | 10–15 required in production |
+| `COOKIE_SECURE` | `true` in production | Must be true in production |
+| `TRUST_PROXY` | `0` (use `1` behind one Nginx hop) | Trusted proxy hops; wildcard proxy trust rejected |
+| `UPLOAD_ROOT` | `backend/uploads` (prod e.g. `/var/lib/medora-hms/uploads`) | Persistent upload storage |
+| `REGISTRATION_ENABLED` | `true` dev / `false` prod default | Public self-registration policy |
+| `DEMO_CREDENTIALS_ENABLED` | `true` local dev only | Never allowed in production; controls dev-only login helper |
+| `API_DOCS_ENABLED` | `true` dev/test | Swagger/OpenAPI are always disabled in production |
+| `MFA_REQUIRED_ROLES` | empty dev/test | Production always requires `admin`; recommended full-MFA policy `admin,staff,doctor` |
+| `MFA_ENCRYPTION_KEY` | 64 hex chars (`openssl rand -hex 32`) | Required when MFA is required (always in production); rejects placeholder, all-zero, repeated-byte and <16-distinct-byte keys |
+| `PASSWORD_RESET_TTL_MINUTES` | `30` | Email reset token expiry (5–240 minutes) |
+| `EMAIL_CHANGE_TTL_MINUTES` | `30` | Email-change verification token expiry (5–240 minutes) |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_SECURE` / `SMTP_USER` / `SMTP_PASS` / `SMTP_FROM` | unset locally | Optional; fully unset disables email recovery and self-service email change. Host + from required together, valid port/boolean, partial/invalid config rejected; TLS enforced (`secure` or STARTTLS) |
+| `LOG_LEVEL` | `info` | Structured JSON logging (`error|warn|info|debug`) |
 
-Generate secrets with `openssl rand -hex 48`. In production the backend refuses to start when JWT secrets are shorter than 32 characters, identical, or when `DB_PASSWORD` is empty.
+Generate secrets with `openssl rand -hex 48` (JWT) and `openssl rand -hex 32` (MFA key). Production startup rejects weak/placeholder/periodic/equal JWT secrets, empty DB password, root/shared DB users, remote DB without TLS, insecure cookies/HTTPS settings, invalid `APP_URL`/`CLIENT_URL`, wildcard/public `API_HOST`, missing/weak/all-zero MFA key, partial SMTP config and unsafe demo/seed flags.
 
 ### Frontend — `frontend/.env` (optional; copy from `frontend/.env.example`)
 
 | Variable | Default | Notes |
 | --- | --- | --- |
-| `VITE_API_URL` | `/api` | In development, Vite proxies `/api` and `/uploads` to `http://localhost:4000` (see `vite.config.ts`). For separately hosted production builds set the full API base URL, e.g. `https://api.example.edu/api`, and serve `/uploads` from the backend host (or the same reverse-proxy origin). |
-| `VITE_SHOW_DEMO_CREDENTIALS` | `true` in dev | Demo account hints only render in Vite dev mode. They are never shown in production builds. |
+| `VITE_API_URL` | `/api` | In development, Vite proxies `/api` and `/uploads` to `http://localhost:4000` (see `vite.config.ts`). Production is served same-origin through Nginx; do not place secrets in `VITE_*` variables. |
 
 ---
 
@@ -379,7 +390,7 @@ Useful scripts:
 | `npm run db:schema` | Safe init with empty schema only (no demo seed) |
 | `npm run db:migrate` | Non-destructive: apply unapplied SQL files from `database/migrations/` in order, tracked in `schema_migrations`; never drops data |
 | `npm run db:reset -- --force` | Destructive: drop/recreate DB, apply schema and demo seed (requires `--force`; blocked in production without `ALLOW_DB_RESET=true`) |
-| `npm run create-admin -- --name "…" --email "…" --password "…"` | Production-safe bootstrap of the first administrator (no default password) |
+| `npm run create-admin -- --name "…" --email "…"` | Production-safe bootstrap of the first administrator (hidden password prompt or protected `ADMIN_PASSWORD_FILE`; `--password` rejected) |
 | `npm run seed-demo-doctor` | Explicit development-only opt-in that adds the documented Doctor demo login to an existing database; refuses production without `ALLOW_DEMO_SEED=true` |
 | `npm test` | Run unit + functional tests |
 | `npm run test:unit` / `npm run test:functional` | Run one test project |
@@ -435,53 +446,71 @@ In local dev mode the login page offers a collapsible **Development demo account
 
 ```bash
 cd backend
-npm run create-admin -- --name "Hospital IT Lead" --email "lead@hospital.example" --password "Use-A-Strong-Unique-Password1!"
+npm run create-admin -- --name "Hospital IT Lead" --email "lead@hospital.example"
+# Enter the strong password twice at the hidden prompt (never pass --password).
 ```
 
-The script validates the password policy, hashes with bcrypt, creates an active `admin`, writes an audit entry and stores no default credentials. In production, use `npm run db:schema` (empty schema; demo seeding is refused in production unless `ALLOW_DEMO_SEED=true`) followed by `npm run create-admin -- ...`.
+The CLI validates the password policy, confirms the password without echoing, rejects duplicates and `--password` arguments, hashes with bcrypt, creates an active `admin`, writes a `user.bootstrap_admin` audit entry and stores no default credentials. For automation, `ADMIN_PASSWORD_FILE` may point to a mode-600 file; remove it afterwards.
+
+In production, use `npm run db:schema` (empty schema only; demo seeding entrypoints hard-refuse production) then `npm run db:migrate`, followed by `npm run create-admin -- ...`. The first production administrator signs in and must enroll TOTP MFA before full access is issued; see [`docs/Administrator_Setup_Guide.md`](docs/Administrator_Setup_Guide.md).
 
 ---
 
 ## Testing
 
-All automated tests use the isolated `medora_hms_test` database (dropped and recreated at test start; truncated before each functional test). Rate limiters are bypassed when `NODE_ENV=test`.
+All automated tests use the isolated `medora_hms_test` database (dropped/recreated at test start; truncated before each functional test) and an isolated upload directory (`backend/uploads-test`). Normal test mode bypasses rate limiters for determinism; dedicated tests exercise the real limiter and forgot-password route with `RATE_LIMIT_TEST_ENFORCE=true`.
 
 ```bash
 cd backend
-npm test                 # 9 suites · 83 tests
-npm run test:unit        # 8 suites · 53 unit tests
-npm run test:functional  # 1 suite  · 30 API tests
+npm test                 # 18 suites · 146 tests
+npm run test:unit        # 12 suites · 76 unit tests
+npm run test:functional  # 6 suites  · 70 functional API tests
+
+cd ../frontend
+npm test                 # 17 tests (15 resolver + 2 auth-flow)
+npm run typecheck
+npm run build
+npm run check:production-assets
+
+cd ..
+npm run test:ops         # 9 backup/restore safety tests
+bash scripts/verify-backup-restore.sh   # real disposable MySQL round trip
 ```
 
-**Last executed results (22 December 2026, local environment):**
+**Latest executed results (23–24 December 2026, local macOS environment):**
 
 | Suite type | Suites | Tests | Passed | Failed |
 | --- | ---: | ---: | ---: | ---: |
-| Unit tests | 8 | 53 | 53 | 0 |
-| Functional API tests | 1 | 30 | 30 | 0 |
-| **Total** | **9** | **83** | **83** | **0** |
+| Backend unit tests | 12 | 76 | 76 | 0 |
+| Backend functional API tests | 6 | 70 | 70 | 0 |
+| Frontend tests (resolver + auth flow) | — | 17 | 17 | 0 |
+| Operational backup/restore safety tests | — | 9 | 9 | 0 |
+| **Total** | **24** | **172** | **172** | **0** |
 
-Unit tests cover bcrypt hashing and password policy (including the 72-byte limit), fixed-precision money arithmetic (`0.10 × 3 = 0.30`), date/time and cabin-stay billing rules, JWT signing/verification and tampering, code generation, request validation schemas, doctor photo signature/MIME/size validation and managed-path safety, scheduling helpers, dashboard range resolution and database reset safety guards. Functional tests (FT-01 … FT-28 plus FT-12b/FT-13b/FT-18b regressions) cover registration, login, invalid credentials, refresh rotation, atomic concurrent replay rejection, logout revocation, CSRF header enforcement, pending/rejected/blocked restrictions, role-based access, approval, self-protection, password change invalidation, department/doctor/patient/cabin CRUD, archive/restore safeguards, doctor photo upload/replace/remove with preview-to-persistence checks, orphan cleanup, size/type rejection, persistence across a fresh app instance and initials-friendly null photo paths, appointment conflict prevention, concurrent cabin double-allocation, operation cross-module conflicts, automatic cabin/operation billing, duplicate-billing prevention, cabin tariff protection for uninvoiced stays, payment protection, payment history, live dashboard aggregation on an empty and populated database, audit logs, notifications, global search and error handling.
+The original baseline (61 unit + 44 functional + 15 frontend) remains present and passing; assertions changed only where old behaviour was insecure (generic profile/user email edits are now rejected and exercised through the secure flows). New coverage includes session assurance/`authTime`, refresh non-escalation, atomic MFA revocation, concurrent challenge/reset single-use, password+MFA step-up for password/role/reset/email actions, verified self-service and admin-assisted email changes, enumeration-resistant recovery and log redaction, config validators (MFA/JWT/URL/SMTP/`API_HOST`), Nginx sanitized log format, authenticated backup encryption, fail-closed restore and packaging.
 
 Additional verification performed:
 
-- Backend `npm run typecheck` and `npm run build` — success.
-- Frontend `npm run typecheck` and `npm run build` — success (Vite production bundle).
-- Browser QA in Chrome (Playwright-driven) at **1440 px, 1280 px, 820 px and 390 px** across 15 routes — no page errors, console errors, horizontal overflow or zero-size visible controls.
-- End-to-end UI flows (login, global search, book/complete appointment, create/pay/print invoice, register patient, admit/discharge, invoice from admission, approve registration, create/delete department, edit invoice, sidebar collapse, notification read state) — all passed.
-- Doctors directory & profile photo QA in Chrome (Playwright-driven) at 1440 px, 1280 px, 1200 px, 1024 px, 820 px and 390 px: KPI cards, combined department/specialization column, circular portraits, search/department/availability/archived filters, column sorting, pagination with rows-per-page, inline availability changes, Add doctor photo preview & client validation (type and 2 MB limit), upload persistence across reload, server-side rejection of a spoofed image, replace (old file removed), remove (initials fallback, file deleted), broken-URL fallback, and archive/restore — all passed. The dev database migration was also executed against the existing populated database twice; row counts and IDs were unchanged.
+- Backend `npm run typecheck`, `npm run build`, `npm audit` — passed; **0 vulnerabilities**.
+- Frontend `npm run typecheck`, `npm run build`, `npm run check:production-assets`, `npm audit` — passed; 87 built files contain no demo credentials/hints; **0 vulnerabilities**.
+- Database isolation checks: migration `009` applied to a legacy schema snapshot containing synthetic rows (rows preserved, 4 security tables created, repeated run applied 0), fresh `db:init` created 21 tables/0 users, and the populated development database applied only `009` with counts unchanged (7 users, 18 patients, 12 doctors, 36 appointments, 14 invoices, 9 recorded migrations).
+- Production smoke on a disposable DB/user and built API bound to `127.0.0.1`: fresh schema/migrations, seed refusal, config rejections (including all-zero MFA key, public `API_HOST`, partial SMTP), CLI bootstrap and mandatory admin MFA enrollment passed (`PRODUCTION_SMOKE_OK`).
+- Isolated encrypted backup/restore verification passed (`BACKUP_RESTORE_VERIFICATION_PASSED` with encrypted v2 artifacts, checksum, upload-byte and overwrite-guard checks). `scripts/tests/backup-safety.test.mjs` covers corruption/wrong key/tampered archives, fail-closed DB inspection, unsafe tar entries, legacy v1 explicit compatibility and partial restore reporting. **Actual Linux execution was not possible here** (macOS, no Docker/Podman); the GNU/Linux permission branch is covered by a simulated branch test and must be confirmed on the target Ubuntu host.
+- Clean release package created with `node scripts/package-release.mjs --output-dir <temp>` (354 files, SHA-256 verified) and independently verified with `scripts/verify-release-package.sh` (`npm ci` in both apps, typecheck, build, asset scan → `CLEAN_RELEASE_PACKAGE_VERIFIED`); the archive excludes `.env`, `node_modules`, `.git`, uploads, backups, logs, keys, dumps and macOS metadata.
+- Browser QA in Chrome (Playwright) with synthetic records cleaned up: 15/15 form/validation steps across all 14 `zodResolver` components (using a temporary linked QA Doctor), 5/5 temporary-password/MFA enrollment/recovery UI steps (including the new password-confirmation MFA setup dialog), 2/2 admin controlled Change email dialog + profile SMTP-disabled guard, 4/4 doctor workspace steps, 2/2 recovery screens, and production-build CSP checks across login/dashboard/doctors/billing/invoice-print/profile/admin pages with 0 errors.
+- Detailed evidence, executed commands and remaining limitations: [`docs/Final_Pre_Deployment_Audit.md`](docs/Final_Pre_Deployment_Audit.md), [`docs/Production_Readiness_Report.md`](docs/Production_Readiness_Report.md) and [`docs/Pre_Deployment_Audit.md`](docs/Pre_Deployment_Audit.md).
 
-The full test plan, 27 observed functional cases, browser QA matrix, defects found/fixed and limitations are documented in [`docs/Test_Report.md`](docs/Test_Report.md).
+The finalized academic test report is in [`docs/Test_Report.md`](docs/Test_Report.md).
 
 ---
 
 ## Swagger / API Documentation
 
-- Interactive Swagger UI: **http://localhost:4000/api/docs**
-- Raw OpenAPI JSON: **http://localhost:4000/api/docs.json**
-- Source: [`backend/openapi.yaml`](backend/openapi.yaml) (OpenAPI 3.0.3 — 45 paths, 68 operations, reusable schemas and error responses)
+- Interactive Swagger UI: **http://localhost:4000/api/docs** (development/test only)
+- Raw OpenAPI JSON: **http://localhost:4000/api/docs.json** (development/test only)
+- Source: [`backend/openapi.yaml`](backend/openapi.yaml) (OpenAPI 3.0.3 — 69 paths, 95 operations, updated schemas/security endpoints; Swagger/OpenAPI are disabled in production and return 404)
 
-In Swagger UI, call `POST /api/auth/login`, copy the returned `accessToken`, click **Authorize** and paste it to try protected endpoints.
+In development Swagger UI, call `POST /api/auth/login`, copy the returned `accessToken`, click **Authorize** and paste it to try protected endpoints. See `docs/Security_Configuration_Guide.md` for the login/MFA/restricted-token contract changes.
 
 ### API groups (all under `/api`)
 
@@ -514,47 +543,43 @@ In Swagger UI, call `POST /api/auth/login`, copy the returned `accessToken`, cli
 
 ## Security Summary
 
-- **Password storage:** bcrypt hashes (`bcryptjs`, 12 rounds by default); hashes never appear in API responses.
-- **Password policy:** 8–72 characters with uppercase, lowercase, number and special character; enforced by shared Zod schemas on registration, admin-created accounts and password change.
-- **Tokens:** HS256 JWTs with issuer/audience checks; separate access and refresh secrets; short-lived access tokens (15 min); refresh tokens rotated on every refresh; JWT IDs (`jti`) tracked in `revoked_tokens`; `token_version` column invalidates all sessions on password change or blocking.
-- **Token storage:** access token in JS memory only — no `localStorage`/`sessionStorage`; refresh token in an `HttpOnly; SameSite=Strict; Path=/api/auth` cookie (`Secure` when `COOKIE_SECURE=true`).
-- **CSRF defence for cookie endpoints:** custom `X-Requested-With: medora-web` header required on `/api/auth/refresh` and `/api/auth/logout`, plus Origin allowlist check, strict SameSite cookie and locked-down CORS.
-- **Immediate block enforcement:** every authenticated request re-loads the user from MySQL and checks status, role and `token_version`; previously issued JWTs stop working immediately when an admin blocks an account.
-- **Authorisation:** `authenticate` + `requireRole('admin')` on all user-management and audit endpoints; role from database, not token.
-- **SQL injection prevention:** all values use parameterised `?` placeholders; dynamic sort columns come from fixed whitelists; `LIKE` wildcards are escaped.
-- **XSS:** React escapes rendered content by default; no `dangerouslySetInnerHTML`; API returns JSON only.
-- **Request validation:** Zod schemas validate body and query parameters server-side, including cross-field rules (password confirmation, emergency contact pairing, date ranges, positive money, duration slots, unknown-field rejection with `.strict()`).
-- **Rate limiting:** 10 failed logins per IP per 15 min, 10 registrations per hour, 1,000 API requests per 15 min; consistent 429 error envelope.
-- **Uploads:** doctor photos are validated on both client and server; the server ignores client MIME/extension claims, checks real file signatures (JPEG/PNG/WebP) against the declared MIME type, caps size at 2 MB in memory before writing, stores files under random UUID names with server-chosen extensions in a dedicated directory, never accepts SVG/HTML/scripts, and serves them with `X-Content-Type-Options: nosniff` and a restrictive CSP. Replaced/removed uploads are deleted only after the DB transaction commits, and only server-generated filenames are eligible for deletion (seeded demo portraits are preserved).
-- **Headers & CORS:** Helmet (CSP disabled only for Swagger UI inline scripts; HSTS/noSniff/frameguard/referrer policy enabled), `x-powered-by` removed, CORS restricted to configured origins with credentials.
-- **Safe errors:** central error handler returns known operational errors; unexpected errors are logged server-side and returned as generic 500 responses.
-- **Secrets:** `.env` ignored; `.env.example` contains placeholders; production startup rejects weak/missing secrets and empty DB password.
-- **Admin safeguards:** cannot block own account, cannot change own admin role, final active administrator cannot be blocked/demoted, admin-created temporary passwords shown once and never stored in plaintext.
+- **Password storage/policy:** bcrypt hashes (`bcryptjs`, 12 rounds by default); password state never exposed. Policy is 8–72 characters with at least one uppercase, lowercase, digit and special character; multi-byte inputs over bcrypt's 72-byte limit are rejected, never silently truncated.
+- **Environment isolation:** development demonstration data/login helper only; test uses `medora_hms_test` + `uploads-test`; production never auto-loads `.env`, requires explicit high-entropy secrets/HTTPS/MFA key, validates SMTP/URLs/`API_HOST` (loopback default `127.0.0.1`, wildcard/public rejected), disables Swagger and demo helpers, refuses unsafe flags, and initializes schema-only with hard production seed refusal. Clean release packaging excludes local secrets, uploads, logs, keys, dumps, `node_modules`, `.git` and build metadata.
+- **Provisioning:** secure interactive `create-admin` (hidden password + confirmation, protected password file option, no CLI password arguments, no default password, audit log). Temporary passwords force a scoped first-login change before normal APIs or refresh work.
+- **Multi-factor authentication:** TOTP with QR/manual enrollment, AES-256-GCM encrypted secrets, hashed single-use recovery codes, short-lived restricted challenges with attempt/replay protection and single-use transaction consumption, mandatory production admin enrollment, atomic `token_version` invalidation on enrollment/recovery/disable/reset, `amr`/`authTime` assurance enforcement on every request, and password + fresh TOTP step-up for sensitive actions (MFA changes, password change, email change, admin role/password/MFA actions).
+- **Tokens/sessions:** HS256 JWTs with issuer/audience checks, separate access/refresh secrets, 15-minute access token, rotated refresh token in `HttpOnly; SameSite=Strict; Path=/api/auth` cookie (`Secure` in production), in-memory frontend access token only, server-side revocation/`token_version`, per-request DB status/role/MFA-policy checks, and signed assurance claims (`authTime`, `amr`, `mfaAt`) preserved across refresh. `requireRecentAuth` checks actual `authTime` only, so refresh cannot bypass re-authentication.
+- **CSRF/CORS:** custom `X-Requested-With: medora-web` header plus Origin allowlist for cookie endpoints, strict SameSite cookie, restricted credentialed CORS.
+- **Authorization/privacy:** server-side RBAC and Doctor care-scope checks preserved; patient/staff photos authenticated with no-store responses; staff/doctor restrictions on clinical/financial fields covered by tests.
+- **Recovery:** email reset links use hashed single-use expiring tokens in URL fragments (`/reset-password#token=...`), async tracked delivery with uniform generic responses/timing for known and unknown emails, rate limiting and trusted `APP_URL`; delivery failures are logged sanitized and never change public status. Administrator-assisted reset requires admin password + MFA step-up, issues a one-time temporary password requiring first-login change. MFA remains enforced after password reset.
+- **Email changes:** ordinary profile/account updates reject email edits. Self-service requires current password + MFA step-up, sends a single-use hashed fragment link to the new address, synchronizes linked Doctor email, invalidates sessions/reset tokens/challenges, notifies the old address, and enforces uniqueness inside the transaction. With SMTP disabled, admin-assisted email change requires admin password + MFA step-up; when SMTP is enabled admin direct bypass is refused.
+- **Input/API security:** parameterised SQL with allowlisted sort columns, Zod validation server-side, strict schemas for privilege-sensitive endpoints, production generic errors (no stack/SQL/path leakage), structured JSON logging with secret-key redaction, and internal-only redirect targets.
+- **Rate limiting:** login per IP/account (10/15 min failed), registration (10/h), forgot-password (5/15 min), reset submit (10/15 min), email-change confirmation (10/15 min), MFA verify (10/15 min + 5-attempt challenge cap), refresh (120/15 min), sensitive actions (60/15 min), API (5,000/15 min). Single API instance requirement documented for multi-instance deployments.
+- **Headers/CSP/logging:** Helmet strict API CSP + HSTS in production + DENY framing/nosniff/referrer policy + no-store API responses; Nginx example adds a tested frontend CSP compatible with MUI inline styles, local fonts, charts, blob profile photos, QR data URLs and printing, denies sensitive extensions, disables server tokens and uses a sanitized access-log format without query strings, Referer, Authorization or Cookie. Structured logger redacts secret keys and sanitizes URLs/tokens/emails/error messages; sensitive token links use URL fragments and `no-referrer`.
+- **Uploads:** server-side magic-byte/MIME validation, 5 MB limit, dimension checks, JPEG 512×512 re-encoding, random server filenames, path/traversal guards, post-commit cleanup and initials fallback; rejects SVG/HTML/executables. Patient/staff photos are authenticated; doctor professional directory images are served only from the managed random-name folder (documented boundary).
+- **Backups:** encrypted format v2 uses authenticated AES-256-GCM with scrypt and key-file permission checks (macOS/Linux platforms), verified plaintext-free staging, atomic publish, cleanup on failure, SHA-256 manifest and retention. Production requires encryption; dev unencrypted requires explicit `BACKUP_ALLOW_UNENCRYPTED=true`. Restore fails closed on DB inspection errors and validates manifest/checksum/decryption/archive types before mutations, requires explicit overwrite/production/upload confirmations, reports partial restores honestly, and supports legacy v1 OpenSSL CBC only with `--allow-legacy-v1`.
+- **Admin safeguards:** cannot block own account, cannot reset own password/MFA through admin endpoints, cannot demote/block the final active administrator; admin security actions (role change, password reset, MFA reset, assisted email change) require the admin's current password and fresh TOTP step-up when MFA is enabled; demo/seed scripts hard-refuse production runtime.
 
 ---
 
 ## Deployment Information
 
-The project is deployment-ready as two independent Node/static applications plus MySQL. **No cloud deployment has been performed as part of this repository**, so no live public URL is claimed.
+Medora HMS is prepared for a Linux VPS deployment with HTTPS/Nginx in front of the Express API and private MySQL. **No actual deployment, push or commit was performed as part of this workspace.**
 
-Recommended topology:
-
-| Component | Suggested hosting | Notes |
-| --- | --- | --- |
-| MySQL 8 | Managed MySQL (e.g. university DB server, cloud RDS) | Private network, automated backups, least-privilege app user |
-| Backend API | Node 20/22 process behind HTTPS reverse proxy (Nginx, Render, Railway, Azure App Service, etc.) | `npm ci && npm run build && npm start`; set `NODE_ENV=production`, strong JWT secrets, `DB_PASSWORD`, `COOKIE_SECURE=true`, `CLIENT_URL=https://your-frontend`; mount a persistent volume at `backend/uploads` (or set `UPLOAD_ROOT`), back it up alongside MySQL, and proxy `/uploads` to the API |
-| Frontend SPA | Static hosting / CDN (Nginx, Vercel, Netlify, etc.) | `npm ci && VITE_API_URL=https://api.example.edu/api npm run build`; serve `frontend/dist`, rewrite unknown paths to `index.html` for client-side routing |
-| Database schema | Run once during provisioning; `npm run db:migrate` for upgrades | `npm run db:schema` then `npm run create-admin -- ...`; never load `seed.sql` into production |
+- Deployment configuration templates: [`deploy/`](deploy/) — Nginx site + security headers, systemd unit, MySQL least-privilege account example, production environment template.
+- Full runbook: [`docs/Production_Deployment_Guide.md`](docs/Production_Deployment_Guide.md)
+- Security configuration and auth contract changes: [`docs/Security_Configuration_Guide.md`](docs/Security_Configuration_Guide.md)
+- Administrator setup / MFA recovery: [`docs/Administrator_Setup_Guide.md`](docs/Administrator_Setup_Guide.md)
+- Backup/restore: [`docs/Backup_and_Recovery_Guide.md`](docs/Backup_and_Recovery_Guide.md)
 
 Production checklist:
 
-1. Generate two independent 48-byte hex JWT secrets.
-2. Use a dedicated MySQL user limited to the application database (no `DROP DATABASE` in production; apply pending changes with `npm run db:migrate` after reviewing them).
-3. Mount persistent storage for uploaded doctor photos (`backend/uploads/doctors` or `UPLOAD_ROOT`) and include it in backups.
-4. Terminate TLS at the proxy; ensure the refresh cookie is `Secure` and the frontend/API share a site (or use appropriate `SameSite`/domain configuration).
-5. Configure SMTP/monitoring externally if required (not included; notifications are in-app only).
-6. Rotate demo credentials/remove demonstration users.
-7. Back up MySQL and the uploads directory regularly; the app uses transactions, but backups remain essential.
+1. Provision MySQL 8 privately with separate least-privilege runtime and migration accounts (never root) and TLS for remote hosts; initialize an empty schema with `npm run db:schema && npm run db:migrate`.
+2. Create the first administrator with `npm run create-admin -- --name ... --email ...` (hidden password prompt) and complete mandatory TOTP MFA enrollment at first sign-in.
+3. Generate independent high-entropy JWT secrets and a dedicated `MFA_ENCRYPTION_KEY`; keep production env outside Git and outside the frontend bundle. Set `COOKIE_SECURE=true`, HTTPS `APP_URL`/`CLIENT_URL`, `API_HOST=127.0.0.1`, `TRUST_PROXY=1` behind a single Nginx hop, `MFA_REQUIRED_ROLES=admin,staff,doctor` for PHI-grade policy, and leave `REGISTRATION_ENABLED=false` unless required. Avoid partial SMTP configuration.
+4. Build backend/frontend from lockfiles; run `npm run check:production-assets`; serve the frontend from Nginx with the provided CSP/security headers; proxy `/api` and managed `/uploads` to `127.0.0.1:4000`; run the API as non-root with systemd and persistent `UPLOAD_ROOT`.
+5. Configure SMTP only if self-service email password recovery and self-service email changes are desired; otherwise both remain safely disabled and administrator-assisted reset/email-change workflows are used.
+6. Schedule authenticated encrypted (AES-256-GCM v2) backups of MySQL + uploads with `BACKUP_ENCRYPTION_KEY_FILE`, copy them off-server, store the backup and MFA encryption keys separately, and perform periodic restore drills into isolated databases/temp upload dirs. Verify the Linux permission branch and Nginx/systemd/TLS/firewall on the target Ubuntu host.
+7. Package with `npm run package:release` and verify with `scripts/verify-release-package.sh` before transfer; keep a single API instance unless a shared rate-limit store is added; review remaining limitations in [`docs/Final_Pre_Deployment_Audit.md`](docs/Final_Pre_Deployment_Audit.md) before handling any real patient data.
 
 ---
 
@@ -566,6 +591,13 @@ Production checklist:
 | [`docs/System_Design.md`](docs/System_Design.md) | Three-tier architecture, ER diagram, 3NF normalisation analysis, API specification, authentication workflow, UI wireframes, key implementation details, security and deployment design. Editable `docs/System_Design.docx` also included. |
 | [`docs/Test_Report.md`](docs/Test_Report.md) | Test plan, 41 unit tests, 27 functional test cases with expected/observed results, browser QA matrix, defects found/fixed with severity, limitations. Editable `docs/Test_Report.docx` also included. |
 | [`docs/Presentation_Outline.md`](docs/Presentation_Outline.md) | Slide-by-slide outline, 10-minute live demonstration script, potential defense questions and answers. Editable `docs/Medora_HMS_Presentation.pptx` also included. |
+| [`docs/Production_Deployment_Guide.md`](docs/Production_Deployment_Guide.md) | Linux VPS/Nginx/HTTPS/systemd/MySQL deployment runbook, verification and rollback. |
+| [`docs/Administrator_Setup_Guide.md`](docs/Administrator_Setup_Guide.md) | Secure administrator provisioning, first-login MFA, staff/doctor management, recovery and break-glass procedure. |
+| [`docs/Security_Configuration_Guide.md`](docs/Security_Configuration_Guide.md) | Environment variable rules, production validations, auth contract changes, MFA/password recovery/session semantics, headers and rate limits. |
+| [`docs/Backup_and_Recovery_Guide.md`](docs/Backup_and_Recovery_Guide.md) | Encrypted backup/restore tooling, retention/off-site strategy, key recovery and verification evidence. |
+| [`docs/Pre_Deployment_Audit.md`](docs/Pre_Deployment_Audit.md) | First project-wide security/readiness audit, control matrix, executed commands/results and residual risks. |
+| [`docs/Final_Pre_Deployment_Audit.md`](docs/Final_Pre_Deployment_Audit.md) | Follow-up audit remediation evidence (items 1–10, A–W), final executed commands/results, Linux limitation and staging recommendation. |
+| [`docs/Production_Readiness_Report.md`](docs/Production_Readiness_Report.md) | Final implementation report, file/feature inventory, verification, limitations and deployment recommendation. |
 | [`docs/diagrams/`](docs/diagrams/) | Mermaid sources for ER, use case, architecture and authentication sequence diagrams; five editable SVG wireframes. |
 | [`docs/screenshots/`](docs/screenshots/) | Real screenshots of the implemented UI at desktop, 1280 px, tablet and mobile widths. |
 
@@ -603,17 +635,17 @@ A sample contribution split for the existing work: **Member A** — database sch
 
 ## Project Limitations & Future Work
 
-- **Payments are recorded, not processed:** no payment gateway integration; "Mark as paid" records a full payment and method/reference. Partial payments, refunds and credit notes are not implemented.
-- **Single currency (CNY ¥)** is displayed; amounts are stored as exact `DECIMAL(12,2)` and no currency conversion exists.
-- **In-app notifications only:** no email/SMS/push delivery.
-- **Single hospital / single timezone:** the system models one hospital site and uses server/local time without timezone conversion.
-- **Appointment calendar** displays up to 200 appointments per month range; very high-volume months would need virtualisation or server-side day aggregation.
-- **No real-time websockets:** notifications refresh on a 30-second interval and on focus/action; data is refetched after mutations.
-- **Password reset** is administrator-assisted only (no self-service email reset).
-- **Doctor profile photos only:** uploads are limited to optional doctor portraits (JPEG/PNG/WebP, max 2 MB) with initials fallback; general document attachments (e.g. lab reports, consent forms) are not implemented, and printable invoices are generated from structured data.
-- **Testing scope:** 83 automated backend tests and Playwright browser QA on Chromium; no sustained load testing, penetration testing, or multi-browser matrix was executed. Rate-limit 429 paths are implemented but disabled in test mode, so they were not asserted by automated tests. Uploaded images are signature/MIME validated but not re-encoded (no image-processing dependency).
-- **Production hardening ideas:** audit log tamper-evidence (hash chaining), granular permissions, paginated audit export, Docker/CI pipeline, advanced migration tooling (rollback/dry-run), virus scanning or image re-encoding for uploads, structured logging/metrics.
-- **Deployment:** deployment guidance is provided, but no live cloud deployment was performed in this workspace.
+- **Payments are recorded, not processed:** no payment gateway integration; partial payments, refunds and credit notes are not implemented.
+- **Single currency (CNY ¥)**; amounts stored as exact `DECIMAL(12,2)` with no conversion.
+- **Single hospital / single timezone**; in-app notifications only (except optional password-reset email delivery). SMTP configuration/delivery depends on an external provider.
+- **Single API instance assumption for rate limiting:** in-memory counters require a shared store (e.g. Redis) before horizontal scaling.
+- **Doctor directory photos remain public professionally:** managed `/uploads/doctors/` assets with random server names preserve existing UI/tests; patient/staff photos are authenticated/no-store. Fresh production databases contain no demo photos.
+- **Audit tamper evidence:** API insert-only/admin read-only, but not cryptographically chained/WORM-protected against a database administrator.
+- **Password minimum remains 8** for compatibility with existing accounts/tests; stronger passphrases are recommended and the 72-byte bcrypt limit is enforced.
+- **Hosting/external services not provisioned:** Nginx/systemd/TLS/live MySQL TLS/SMTP/off-site backup storage configurations are provided as templates and tested in local harnesses; live VPS installation, real SMTP deliverability and off-site restore drills require owner setup. Actual Linux execution of the backup permission branch was not available in this macOS workspace (no Docker/Podman); it was verified through a simulated platform/stat test and must be confirmed on the target Ubuntu host.
+- **Real-world compliance:** not certified for hospital/PHI production use; independent security assessment, privacy/healthcare compliance review, operational monitoring and incident response are required.
+- **Testing scope:** 172 automated tests (146 backend, 17 frontend, 9 operations) plus Chrome browser QA and production smoke; no sustained load testing, third-party penetration test or multi-browser matrix was executed. Authenticator interoperability was tested with RFC-compatible generated codes, not every physical app. Clean release packaging and isolated backup/restore were verified locally.
+- **Remaining hardening ideas:** shared rate-limit store, audit hash chaining/external log shipping, granular permissions/approvals, CI/CD pipeline, containerized deployment, background job monitoring.
 
 ---
 

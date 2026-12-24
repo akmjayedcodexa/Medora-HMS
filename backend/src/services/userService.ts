@@ -12,13 +12,20 @@ import {
   updateLinkedDoctorIdentity,
   updateUserAdminFields,
   updateUserPhoto,
+  updateUserPasswordState,
+  clearUserMfa,
   UserRow,
 } from '../repositories/userRepository';
+import { deleteRecoveryCodes } from '../repositories/mfaRecoveryRepository';
+import { invalidateUserChallenges } from '../repositories/authChallengeRepository';
+import { invalidatePasswordResetTokensForUser } from '../repositories/passwordResetRepository';
+import { invalidateEmailChangeTokensForUser } from '../repositories/emailChangeRepository';
 import * as doctorRepo from '../repositories/doctorRepository';
 import { AppError } from '../utils/AppError';
 import { generateTemporaryPassword } from '../utils/codes';
 import { hashPassword } from '../utils/password';
 import { audit } from './auditService';
+import { verifySensitiveStepUp } from './stepUpService';
 import { notifyUser } from './notificationService';
 import { CreateUserInput, ListUsersQuery, UpdateUserInput } from '../validators/userValidators';
 import { saveProfilePhoto, type ProfilePhotoKind, type UploadedPhotoFile } from '../utils/profilePhoto';
@@ -30,6 +37,7 @@ import {
 interface Context {
   userId: number | null;
   ipAddress?: string | null;
+  tokenVersion?: number;
 }
 
 function isDuplicateEntry(error: unknown): boolean {
@@ -83,7 +91,12 @@ export async function getUser(id: number) {
   return toPublicUser(user);
 }
 
-export async function createUser(input: CreateUserInput, ctx: Context, photoFile?: UploadedPhotoFile) {
+export async function createUser(
+  input: CreateUserInput,
+  ctx: Context,
+  photoFile?: UploadedPhotoFile,
+  options: { mustChangePassword?: boolean } = {},
+) {
   const existing = await findUserByEmail(input.email);
   if (existing) {
     throw AppError.conflict('An account with this email address already exists.', 'EMAIL_IN_USE', [
@@ -143,6 +156,7 @@ export async function createUser(input: CreateUserInput, ctx: Context, photoFile
             approvedBy: ctx.userId,
             doctorId,
             photoPath: savedPhotoKind === 'user' ? savedPhotoPath : null,
+            mustChangePassword: options.mustChangePassword ?? Boolean(temporaryPassword),
           },
           conn,
         );
@@ -202,14 +216,7 @@ export async function createUser(input: CreateUserInput, ctx: Context, photoFile
 }
 
 export async function updateUser(id: number, input: UpdateUserInput, ctx: Context, photoOptions: { file?: UploadedPhotoFile } = {}) {
-  const { removePhoto, ...fields } = input;
-  const existingEmailOwner = await findUserByEmail(fields.email);
-  if (existingEmailOwner && existingEmailOwner.id !== id) {
-    throw AppError.conflict('An account with this email address already exists.', 'EMAIL_IN_USE', [
-      { field: 'email', message: 'This email is already registered.' },
-    ]);
-  }
-
+  const { removePhoto, currentPassword, mfaCode, ...fields } = input;
   let savedNewPath: string | null = null;
   let savedKind: ProfilePhotoKind | null = null;
   const cleanup: { old?: { kind: ProfilePhotoKind; path: string } } = {};
@@ -221,6 +228,12 @@ export async function updateUser(id: number, input: UpdateUserInput, ctx: Contex
       await lockActiveAdminsForUpdate(conn);
       const target = await findUserByIdForUpdate(id, conn);
       if (!target) throw AppError.notFound('User');
+      if (fields.email !== target.email) {
+        throw AppError.conflict(
+          'Email address changes require the dedicated verified email-change workflow.',
+          'EMAIL_CHANGE_REQUIRES_DEDICATED_FLOW',
+        );
+      }
 
       let role = fields.role;
       let fullName = fields.fullName;
@@ -260,6 +273,20 @@ export async function updateUser(id: number, input: UpdateUserInput, ctx: Contex
         }
       }
 
+      if (target.role !== role) {
+        // Sensitive role/permission changes require fresh password (and MFA when
+        // enabled) step-up by the acting administrator.
+        if (!ctx.userId) throw AppError.unauthorized('Authentication is required.', 'AUTH_REQUIRED');
+        const actor = await findUserByIdForUpdate(ctx.userId, conn);
+        if (!actor || actor.status !== 'active' || actor.role !== 'admin') {
+          throw AppError.forbidden('Administrator authorization is required.', 'INSUFFICIENT_ROLE');
+        }
+        if (ctx.tokenVersion !== undefined && actor.tokenVersion !== ctx.tokenVersion) {
+          throw AppError.unauthorized('Your session is no longer valid. Please sign in again.', 'SESSION_INVALIDATED');
+        }
+        await verifySensitiveStepUp(actor, currentPassword, mfaCode, conn, 'INVALID_ADMIN_PASSWORD');
+      }
+
       // Email conflict re-check inside the transaction for concurrent edits.
       const emailOwner = await findUserByEmail(email, conn);
       if (emailOwner && emailOwner.id !== id) {
@@ -293,6 +320,13 @@ export async function updateUser(id: number, input: UpdateUserInput, ctx: Contex
       }
 
       await updateUserAdminFields(id, { fullName, email, role }, conn);
+      if (target.role !== role) {
+        // A role change must not leave previously issued sessions or challenges
+        // with the old privileges/assurance level.
+        await incrementTokenVersion(id, conn);
+        await invalidateUserChallenges(id, conn);
+        await invalidateEmailChangeTokensForUser(id, conn);
+      }
 
       await audit(
         {
@@ -421,8 +455,10 @@ export async function blockUser(id: number, ctx: Context) {
       }
     }
     await repo.updateUserStatus(id, 'blocked', null, conn);
-    // Invalidate every previously issued access and refresh token.
+    // Invalidate every previously issued access/refresh token and pending challenge.
     await incrementTokenVersion(id, conn);
+    await invalidateUserChallenges(id, conn);
+    await invalidateEmailChangeTokensForUser(id, conn);
     await audit(
       {
         userId: ctx.userId,
@@ -536,6 +572,116 @@ export async function removeOwnPhoto(userId: number, ctx: { ipAddress?: string |
   });
   await cleanupObsoleteProfilePhoto(kind, currentPath, 'self profile photo removal');
   return getCurrentUser(userId);
+}
+
+async function verifyAdminActorInTransaction(conn: Parameters<typeof findUserByIdForUpdate>[1], ctx: Context): Promise<UserRow> {
+  if (!ctx.userId) throw AppError.unauthorized('Authentication is required.', 'AUTH_REQUIRED');
+  const actor = await findUserByIdForUpdate(ctx.userId, conn);
+  if (!actor || actor.status !== 'active' || actor.role !== 'admin') {
+    throw AppError.forbidden('Administrator authorization is required.', 'INSUFFICIENT_ROLE');
+  }
+  if (ctx.tokenVersion !== undefined && actor.tokenVersion !== ctx.tokenVersion) {
+    throw AppError.unauthorized('Your session is no longer valid. Please sign in again.', 'SESSION_INVALIDATED');
+  }
+  return actor;
+}
+
+/** Administrator-assisted password recovery: issues a one-time temporary password that must be changed at first login. */
+export async function resetUserPasswordByAdmin(id: number, currentPassword: string, ctx: Context, mfaCode?: string) {
+  const temporaryPassword = generateTemporaryPassword(16);
+  const passwordHash = await hashPassword(temporaryPassword);
+  const updated = await withTransaction(async (conn) => {
+    const actor = await verifyAdminActorInTransaction(conn, ctx);
+    if (id === ctx.userId) {
+      throw AppError.conflict('Use Profile settings to change your own password.', 'CANNOT_RESET_OWN_PASSWORD');
+    }
+    await verifySensitiveStepUp(actor, currentPassword, mfaCode, conn, 'INVALID_ADMIN_PASSWORD');
+    const target = await findUserByIdForUpdate(id, conn);
+    if (!target) throw AppError.notFound('User');
+    if (target.status === 'rejected') {
+      throw AppError.conflict('Rejected registrations cannot receive an assisted password reset.', 'USER_NOT_ACTIVE');
+    }
+    await updateUserPasswordState(id, passwordHash, true, conn);
+    await incrementTokenVersion(id, conn);
+    await invalidatePasswordResetTokensForUser(id, conn);
+    await invalidateEmailChangeTokensForUser(id, conn);
+    await invalidateUserChallenges(id, conn);
+    await audit(
+      {
+        userId: ctx.userId,
+        action: 'user.password_reset_by_admin',
+        resourceType: 'user',
+        resourceId: id,
+        description: `Administrator issued a temporary password for ${displayName(target)} (${target.email}); all sessions were revoked`,
+        ipAddress: ctx.ipAddress ?? null,
+      },
+      conn,
+    );
+    const refreshed = await findUserByIdForUpdate(id, conn);
+    if (!refreshed) throw AppError.notFound('User');
+    return toPublicUser(refreshed);
+  });
+  return { user: updated, temporaryPassword };
+}
+
+/** Administrator-assisted MFA reset after re-verifying the administrator's password/MFA. */
+export async function resetUserMfaByAdmin(id: number, currentPassword: string, ctx: Context, mfaCode?: string) {
+  return withTransaction(async (conn) => {
+    const actor = await verifyAdminActorInTransaction(conn, ctx);
+    if (id === ctx.userId) {
+      throw AppError.conflict('Manage your own MFA from Profile settings. Ask another administrator for emergency reset.', 'CANNOT_RESET_OWN_MFA');
+    }
+    await verifySensitiveStepUp(actor, currentPassword, mfaCode, conn, 'INVALID_ADMIN_PASSWORD');
+    const target = await findUserByIdForUpdate(id, conn);
+    if (!target) throw AppError.notFound('User');
+    if (!Boolean(target.mfaEnabled)) {
+      throw AppError.conflict('This account does not have MFA enabled.', 'MFA_NOT_ENABLED');
+    }
+    await clearUserMfa(id, conn);
+    await deleteRecoveryCodes(id, conn);
+    await invalidateUserChallenges(id, conn);
+    await invalidateEmailChangeTokensForUser(id, conn);
+    await incrementTokenVersion(id, conn);
+    await audit(
+      {
+        userId: ctx.userId,
+        action: 'user.mfa_reset',
+        resourceType: 'user',
+        resourceId: id,
+        description: `Administrator reset MFA for ${displayName(target)} (${target.email}); all sessions were revoked`,
+        ipAddress: ctx.ipAddress ?? null,
+      },
+      conn,
+    );
+    const refreshed = await findUserByIdForUpdate(id, conn);
+    if (!refreshed) throw AppError.notFound('User');
+    return toPublicUser(refreshed);
+  });
+}
+
+/** Revoke all active sessions for a managed account. */
+export async function revokeUserSessions(id: number, ctx: Context) {
+  return withTransaction(async (conn) => {
+    const target = await findUserByIdForUpdate(id, conn);
+    if (!target) throw AppError.notFound('User');
+    await incrementTokenVersion(id, conn);
+    await invalidateUserChallenges(id, conn);
+    await invalidateEmailChangeTokensForUser(id, conn);
+    await audit(
+      {
+        userId: ctx.userId,
+        action: 'user.sessions_revoked',
+        resourceType: 'user',
+        resourceId: id,
+        description: `Administrator revoked all active sessions for ${displayName(target)} (${target.email})`,
+        ipAddress: ctx.ipAddress ?? null,
+      },
+      conn,
+    );
+    const refreshed = await findUserById(id, conn);
+    if (!refreshed) throw AppError.notFound('User');
+    return toPublicUser(refreshed);
+  });
 }
 
 /** Used by authService for login/session checks. */

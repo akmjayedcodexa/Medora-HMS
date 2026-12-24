@@ -1,0 +1,55 @@
+# Medora HMS — example systemd service.
+# Install as /etc/systemd/system/medora-hms-api.service after adjusting paths.
+# Create a dedicated non-root user, e.g.:
+#   sudo useradd --system --home /opt/medora-hms --shell /usr/sbin/nologin medora
+#   sudo install -d -o medora -g medora -m 750 /var/lib/medora-hms/uploads /var/log/medora-hms
+# Environment file must be readable only by root/medora (chmod 600) and contain
+# production values only; never commit it to Git.
+
+[Unit]
+Description=Medora HMS API (Express)
+Documentation=file:///opt/medora-hms/docs/Production_Deployment_Guide.md
+After=network-online.target mysql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=medora
+Group=medora
+WorkingDirectory=/opt/medora-hms/backend
+Environment=NODE_ENV=production
+EnvironmentFile=/etc/medora-hms/backend.env
+ExecStart=/usr/bin/node dist/server.js
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+KillSignal=SIGTERM
+KillMode=mixed
+
+# Logging: backend emits structured JSON to stdout/stderr; journald handles rotation.
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=medora-hms-api
+
+# Least-privilege hardening. Upload storage is the only writable application path.
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+MemoryDenyWriteExecute=false
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ReadWritePaths=/var/lib/medora-hms/uploads /var/log/medora-hms
+UMask=0027
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

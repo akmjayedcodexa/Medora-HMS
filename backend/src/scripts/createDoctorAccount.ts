@@ -66,6 +66,7 @@ async function main(): Promise<void> {
     process.exit(1);
   }
   const password = arg('password') ?? process.env.DOCTOR_ACCOUNT_PASSWORD ?? generateTemporaryPassword(16);
+  const generatedPassword = !arg('password') && !process.env.DOCTOR_ACCOUNT_PASSWORD;
   if (!isStrongPassword(password)) {
     console.error(`Password does not meet policy: ${PASSWORD_POLICY_MESSAGE}`);
     process.exit(1);
@@ -73,6 +74,8 @@ async function main(): Promise<void> {
   const result = await createUser(
     { fullName: doctor.fullName, email, role: 'doctor', doctorId: doctor.id, password },
     { userId: null, ipAddress: null },
+    undefined,
+    { mustChangePassword: generatedPassword },
   );
   console.log(`Created Doctor account for ${result.user.fullName} (${result.user.email}) linked to ${doctor.doctorCode} (${doctor.id}).`);
   if (!arg('password') && !process.env.DOCTOR_ACCOUNT_PASSWORD) {
